@@ -44,7 +44,7 @@
                 <div class="note-meta">
                     <span>Starki</span>
                     <!-- generated:note-dates:start -->
-<span class="note-dates"><span>发布 <time datetime="2026-09-09">2026.09.09</time></span><span>更新 <time datetime="2026-09-27">2026.09.27</time></span></span>
+<span class="note-dates"><span>发布 <time datetime="2026-09-09">2026.09.09</time></span><span>更新 <time datetime="2026-10-11">2026.10.11</time></span></span>
 <!-- generated:note-dates:end -->
                     <span>示例使用 C++17</span>
                 </div>
@@ -91,8 +91,9 @@
                 <ol>
                     <li><a href="#scope-storage-lifetime">3.1 作用域、存储期与生命周期</a></li>
                     <li><a href="#q09">3.2 new、delete 与原始存储</a></li>
-                    <li><a href="#pointer-states">3.3 空指针、野指针与悬垂指针</a></li>
-                    <li><a href="#q10">3.4 悬垂引用与非拥有型视图</a></li>
+                    <li><a href="#reallocation">3.3 realloc 与指针更新</a></li>
+                    <li><a href="#pointer-states">3.4 空指针、野指针与悬垂指针</a></li>
+                    <li><a href="#q10">3.5 悬垂引用与非拥有型视图</a></li>
                 </ol>
             </details></li>
             <li><details class="note-toc-branch"><summary aria-label="展开或收起：4. 资源管理与智能指针"><a href="#ownership">4. 资源管理与智能指针</a></summary>
@@ -696,10 +697,18 @@ int main() {
 <div class="note-table-wrap" role="region" aria-label="分配与释放配对" tabindex="0"><table><caption>分配与释放配对</caption><thead><tr><th scope="col">取得方式</th><th scope="col">释放方式</th><th scope="col">是否调用类的构造 / 析构</th></tr></thead><tbody><tr><td><code>new T</code></td><td><code>delete p</code></td><td>是</td></tr><tr><td><code>new T[n]</code></td><td><code>delete[] p</code></td><td>是，针对数组元素</td></tr><tr><td><code>malloc</code></td><td><code>free</code></td><td>否，只管理原始存储</td></tr></tbody></table></div>
 <p><strong>失败处理：</strong>普通 new 分配失败时通常抛出 <code>std::bad_alloc</code> 异常；malloc 和 <code>new (std::nothrow)</code> 的分配失败返回空指针。若已分配存储但对象构造失败，通常调用匹配的释放函数归还存储。</p>
 <p><strong>placement new</strong> 用 <code>new (buffer) T(args)</code> 在已有字节空间中构造对象，不再另找存储。调用者须保证大小和对齐，并分别安排对象析构与存储归还。普通 delete/free 可接受空指针，但不能重复释放，也不会把其他指针副本自动清空。</p>
+<p>new 表达式不保证直接调用 malloc；malloc/free 不运行类的构造与析构。对齐要求超出普通分配接口的保证时，应选择适合的对齐分配方式，并匹配释放接口。free 的非空参数必须是仍有效、可由它释放的分配起始指针，不能传内部偏移指针。分配器复用和页面归还见<a href="../operating-systems/index.html#native-allocation">用户态动态内存分配</a>与<a href="../operating-systems/index.html#free-and-rss">free 与 RSS</a>。</p>
+</div>
+
+<div class="note-lesson" id="reallocation">
+<h4>3.3 realloc 与指针更新</h4>
+<p><strong>realloc</strong> 只适用于 malloc 系列取得的存储，不能用于 new 得到的对象。扩缩时可能原地完成，也可能分配新块、复制保留范围并释放旧块；不会调用类的拷贝、移动或析构函数，不适合直接搬动需要这些操作的 C++ 对象。</p>
+<p>对非零的新大小，失败返回空指针，旧块仍有效；先用临时变量接收结果，成功后再更新拥有者，避免丢失唯一旧指针。成功后以返回值作为有效地址，重新建立内部指针和其他借用，即使返回的地址数值没变也遵守这一规则。请求大小的计算需检查溢出；零大小的行为有标准与实现差异，最好显式 free 并单独处理。</p>
+<p class="note-source">参考：<a href="https://timsong-cpp.github.io/cppwp/n4659/c.malloc" target="_blank" rel="noreferrer">C++17：C 库内存分配接口</a> · <a href="https://man7.org/linux/man-pages/man3/malloc.3.html" target="_blank" rel="noreferrer">malloc / free / realloc 契约</a>。</p>
 </div>
 
 <div class="note-lesson" id="pointer-states">
-<h4>3.3 空指针、野指针与悬垂指针</h4>
+<h4>3.4 空指针、野指针与悬垂指针</h4>
 <p>判断指针能否使用，要分别确认它是否初始化、是否指向目标，以及目标是否仍然有效。“野指针”是工程中的俗称，使用范围并不统一；这里用它特指未初始化或没有建立合法指向的指针，并把目标失效后的指针单独称为<strong>悬垂指针（悬空指针）</strong>。</p>
 <div class="note-table-wrap" role="region" aria-label="三种指针状态" tabindex="0"><table><caption>三种指针状态</caption><thead><tr><th scope="col">状态</th><th scope="col">产生方式</th><th scope="col">使用边界与处理</th></tr></thead><tbody>
 <tr><th scope="row">空指针</th><td><code>int* p = nullptr;</code>，明确表示没有目标。</td><td>可判空、赋值；不能解引用。初始化为空让“尚无目标”成为明确状态。</td></tr>
@@ -735,7 +744,7 @@ int main() {
 </div>
 
 <div class="note-lesson" id="q10">
-<h4>3.4 悬垂引用与非拥有型视图</h4>
+<h4>3.5 悬垂引用与非拥有型视图</h4>
 <p>上一节的悬垂问题同样适用于引用和视图。返回局部对象引用、释放后继续用旧指针、容器重分配后使用旧引用，都需要从目标生命周期解释。</p>
 <p><strong>string_view</strong>用起点和长度描述字符范围，不复制、不拥有字符。<code>std::string_view v = std::string("abc");</code> 中的临时 string 在语句结束后销毁，v 随即悬垂。</p>
 <p><strong>临时对象</strong>通常在创建它的完整表达式结束时销毁，例如上一例的分号处。直接写 <code>const std::string&amp; r = std::string("abc");</code> 可将该临时对象的生命期延长到 r 的生命期；这个效果不能靠后续引用继续传递，也不适用于返回局部对象引用。</p>
@@ -909,7 +918,7 @@ true</code></pre>
 <h4>4.5 内存泄漏与长期持有</h4>
 <p><strong>内存泄漏</strong>是分配的存储没有在应释放时得到释放，常因丢失释放责任或强引用环；<strong>长期持有</strong>则是对象仍被缓存、任务等保存，但业务上已不需要。两者都能造成持续增长，修复方法取决于拥有关系。</p>
 <div class="note-table-wrap" role="region" aria-label="常见原因" tabindex="0"><table><caption>常见原因</caption><thead><tr><th scope="col">类型</th><th scope="col">处理方向</th></tr></thead><tbody><tr><td>丢失释放责任</td><td>用 RAII 明确拥有者，检查 release 和异常路径。</td></tr><tr><td>强引用环</td><td>调整拥有关系，观察关系使用 weak_ptr。</td></tr><tr><td>不必要的长期持有</td><td>清理回调/容器条目，设置缓存淘汰和解绑规则。</td></tr></tbody></table></div>
-<p><strong>智能指针不能判断业务上是否仍需要对象。</strong>只要拥有关系存在，资源就会保留。内存占用上涨也可能来自容量预留、缓存或分配器保留；应结合对象数量、分配来源和引用关系判断。分配器为什么保留空闲块，见<a href="../native-memory-allocation/index.html#free">free 与页面归还</a>。</p>
+<p><strong>智能指针不能判断业务上是否仍需要对象。</strong>只要拥有关系存在，资源就会保留。内存占用上涨也可能来自容量预留、缓存或分配器保留；应结合对象数量、分配来源和引用关系判断。分配器为什么保留空闲块，见<a href="../operating-systems/index.html#free-and-rss">free 与页面归还</a>。</p>
 </div>
 <p class="note-source">相关规则：<a href="https://eel.is/c++draft/unique.ptr" target="_blank" rel="noreferrer">unique_ptr</a> · <a href="https://eel.is/c++draft/util.smartptr.shared" target="_blank" rel="noreferrer">shared_ptr</a> · <a href="https://eel.is/c++draft/util.smartptr.weak" target="_blank" rel="noreferrer">weak_ptr</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rr-raii" target="_blank" rel="noreferrer">RAII</a>。</p>
 <p class="note-source">C++17 固定版本对照：<a href="https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2017/n4659.pdf" target="_blank" rel="noreferrer">N4659</a> 中的 [unique.ptr] / [util.smartptr.shared]（智能指针）；PDF 内可按方括号节名查找。上面的 eel.is 链接为当前工作草案。</p>

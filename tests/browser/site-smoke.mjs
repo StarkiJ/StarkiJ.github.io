@@ -88,8 +88,6 @@ try {
         assert.ok((await evaluate(client, "document.querySelectorAll('.note-toc a').length")) > 3);
         await visit("/notes/index.html", "document.querySelector('.note-search')?.hidden === false");
     }
-    await visit("/notes/compiler-ir/index.html#hgraph", "document.querySelector('#hgraph a') !== null");
-    assert.equal(await evaluate(client, "document.querySelector('#hgraph a').getAttribute('href')"), "../art-runtime/index.html#hgraph");
 
     assert.deepEqual(runtimeErrors, []);
     console.log("Site browser smoke tests passed");

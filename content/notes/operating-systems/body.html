@@ -82,12 +82,35 @@ p = mmap(NULL, 2 * page_size, PROT_READ | PROT_WRITE,
 写入 p[page_size]         → 访问另一页，实际提交方式依配置
 munmap(p, 2 * page_size)  → 解除映射，所有旧地址别名停止使用</code></pre>
 <p>通常让内核选择地址；随意使用 MAP_FIXED 可能覆盖已有映射。文件偏移须满足页对齐要求，解除映射的起始地址也有对齐约束，页大小应查询平台。文件映射建立后可以关闭原文件描述符，映射不会因此自动消失；越过文件有效范围访问则可能产生 SIGBUS，不能把 mmap 当作无限扩展的字节数组。</p>
-<p>malloc 管理细粒度块，可能复用已映射空间，也可能向系统申请新映射。free 交还给分配器，munmap 则解除进程映射；两者的操作对象和成本不同，详见<a href="../native-memory-allocation/index.html#layers">原生分配层次</a>。</p>
+<p>映射之上还可以有用户态分配器：malloc 把已有空间划分成更小的块，必要时再向系统申请空间。二者的职责与释放方式见<a href="#malloc-and-mmap">malloc 与 mmap 的区别</a>。</p>
 <p class="note-source">参考：<a href="https://man7.org/linux/man-pages/man2/mmap.2.html" target="_blank" rel="noreferrer">mmap / munmap</a> · <a href="https://man7.org/linux/man-pages/man2/msync.2.html" target="_blank" rel="noreferrer">文件映射同步</a>。</p>
 <h3 id="stack-and-heap">2.5 线程栈与动态分配</h3>
 <p><strong>线程栈</strong>通常承担调用帧和未被优化消除的局部存储；<strong>动态分配器</strong>管理可复用内存块，并按需向系统申请映射或扩展相关区域。new 一般先申请存储再构造对象，不等于每次都调用内核。free/delete 释放到分配器后，页可能暂时仍保留。</p>
-<p>对象释放、分配器保留和页面归还分别讨论，见<a href="../native-memory-allocation/index.html#layers">原生内存的层次</a>与<a href="../native-memory-allocation/index.html#free">free 与页面归还</a>；GC 堆上限问题见<a href="../managed-memory-gc/index.html#heap-limits">扩堆与 OOM</a>。</p>
+<p>需要分开看三层：语言负责对象的构造与销毁，用户态分配器负责存储块的复用，操作系统负责虚拟地址映射、页权限与驻留页面。取得连续虚拟地址不要求物理页连续，取得存储也不等于所有页已经驻留。C++ 的分配配对与生命周期见<a href="../cpp-interview-roadmap/index.html#q09">new、delete 与原始存储</a>；托管堆的容量限制见<a href="../managed-memory-gc/index.html#heap-limits">扩堆与 OOM</a>。</p>
 <p class="note-source">参考：<a href="https://man7.org/linux/man-pages/man2/mmap.2.html" target="_blank" rel="noreferrer">mmap 与页映射</a> · <a href="https://docs.kernel.org/filesystems/proc.html" target="_blank" rel="noreferrer">内存统计</a>。</p>
+<h3 id="malloc-and-mmap">2.6 malloc / free 与 mmap / munmap 的区别</h3>
+<p><strong>malloc 是 C 库的动态分配接口，mmap 是操作系统的内存映射接口。</strong>分配器可以用 mmap 取得空间，再在其中管理许多 malloc 块；两者处在不同层次。</p>
+<div class="note-table-wrap" role="region" aria-label="malloc 与 mmap 的区别" tabindex="0"><table><caption>用户态分配与系统映射</caption><thead><tr><th scope="col">比较项</th><th scope="col">malloc / free</th><th scope="col">mmap / munmap（Linux）</th></tr></thead><tbody>
+<tr><th scope="row">操作对象</th><td>分配器管理的存储块，按字节请求</td><td>虚拟地址范围，映射和解除映射按页管理</td></tr>
+<tr><th scope="row">主要用途</th><td>普通动态数据和缓冲区，适合复用大量不同大小的块</td><td>匿名内存、文件映射、共享映射，以及显式控制页权限</td></tr>
+<tr><th scope="row">取得空间</th><td>可直接复用空闲块，不必每次执行系统调用；失败返回空指针</td><td>请求内核建立映射；失败返回 MAP_FAILED</td></tr>
+<tr><th scope="row">释放含义</th><td>交还分配器，原调用者不能继续使用；页面可能保留</td><td>解除指定映射，原地址范围不能继续通过该映射访问</td></tr>
+</tbody></table></div>
+<p>Linux 上，分配器还可能通过 <code>brk</code> 调整进程的 program break 来扩展或收缩传统堆区域。具体使用 brk 还是 mmap、何时归还空间，由实现和配置决定；不能把 malloc 当成固定的系统调用路径，也不应把“大于某个大小必走 mmap”当作通用规则。malloc 得到的指针仍用 free 释放，不由调用者猜测底层来源后改用 munmap。</p>
+<p class="note-source">参考：<a href="https://man7.org/linux/man-pages/man3/malloc.3.html" target="_blank" rel="noreferrer">malloc / free 与底层内存来源</a> · <a href="https://man7.org/linux/man-pages/man2/brk.2.html" target="_blank" rel="noreferrer">brk 与 program break</a> · <a href="https://man7.org/linux/man-pages/man2/mmap.2.html" target="_blank" rel="noreferrer">mmap / munmap</a>。</p>
+<h3 id="native-allocation">2.7 用户态分配器：复用、切分与合并</h3>
+<p>操作系统按页管理空间，程序却常只需要几十或几百字节。<strong>分配器在较大的地址范围内管理小块</strong>，记录大小、占用状态等元数据，并处理对齐与并发。元数据的存放位置属于实现细节，不保证都在用户指针前面。</p>
+<ol><li>分配时，把请求换算为满足对齐和管理要求的大小，优先寻找可复用的空闲块。</li><li>合适的空闲块较大时，可以切分，把剩余部分继续留作空闲存储；已有空间不足时再向操作系统申请。</li><li>free 时，通过指针和管理信息找回对应块，标记为可复用；相邻空闲块可能在当时或稍后合并。</li></ol>
+<p>线程缓存可以减少共享锁竞争，多个分配区域也能让不同线程分散操作；代价是空闲块可能暂留在各处，增加保留内存。具体缓存、分组和合并策略随分配器变化；复习时先理解这些权衡，无需背某一版本的内部结构名称。</p>
+<h3 id="allocation-fragmentation">2.8 内部碎片与外部碎片</h3>
+<p><strong>内部碎片</strong>是块内部因对齐、大小分组等留下的未用空间；<strong>外部碎片</strong>是空闲块被存活块隔开，难以满足连续地址空间的请求。分配器元数据另有管理开销。</p>
+<p>简化例子，忽略对齐和元数据：三个相邻块各占 64 字节，释放首尾两块后，共有 128 字节空闲，但中间块仍在使用。在这段已管理空间内，无法直接交付一个连续的 96 字节块；若中间块也释放，合并后才可能满足请求。这里要求的是虚拟地址连续，不是物理页连续。</p>
+<p>普通 native 分配器不知道应用复制或保存了哪些裸指针，通常不能自行搬动仍在使用的块来整理空间。C++ 的<a href="../cpp-interview-roadmap/index.html#reallocation">realloc</a> 由调用者接收新指针并更新借用；移动 GC 则依赖<a href="../managed-memory-gc/index.html#forwarding">引用定位与修复</a>。</p>
+<h3 id="free-and-rss">2.9 free 后，为什么 RSS 不一定下降</h3>
+<p><strong>业务不再使用对象、分配器收回存储块、操作系统收回驻留页面是不同事件。</strong>free 后空闲块可能留作下次复用，也可能与存活块共处一页，无法直接归还整页。独立映射满足相应释放路径时可以解除映射；其他空闲区域也可能在满足条件后归还页面。</p>
+<details class="note-review-question"><summary>经典问题：释放了大量内存，RSS 没降，是泄漏吗？</summary><p>不能只凭 RSS 判断。应同时观察业务存活量、分配器保留量和驻留页；对照重复负载下的趋势、分配与释放记录，确认是否仍有未释放的存储。已经调用 free 不保证 RSS 下降，RSS 没降也不能证明仍有同等大小的活对象。</p></details>
+<p>排查分配性能时，先看大小分布、分配频率、峰值同时存活量，以及线程之间的分配与释放关系，再判断成本来自缓存、竞争、系统调用还是缺页。分配快慢与保留内存需要一起衡量。</p>
+<p class="note-source">参考：<a href="https://man7.org/linux/man-pages/man3/malloc_trim.3.html" target="_blank" rel="noreferrer">满足条件时归还空闲页</a> · <a href="https://docs.kernel.org/filesystems/proc.html" target="_blank" rel="noreferrer">进程驻留内存统计</a>。</p>
 </section>
 <section id="allocation" aria-labelledby="allocation-title"><h2 id="allocation-title">3. 进程创建与写时复制</h2>
 <p>进程创建将<a href="#process-thread">执行流与资源</a>和<a href="#virtual-memory">地址空间</a>联系起来。下面以 Linux 的 fork 为例。</p>

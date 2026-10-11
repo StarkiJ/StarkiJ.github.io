@@ -44,7 +44,7 @@
                 <div class="note-meta">
                     <span>Starki</span>
                     <!-- generated:note-dates:start -->
-<span class="note-dates"><span>发布 <time datetime="2026-09-13">2026.09.13</time></span><span>更新 <time datetime="2026-09-21">2026.09.21</time></span></span>
+<span class="note-dates"><span>发布 <time datetime="2026-09-13">2026.09.13</time></span><span>更新 <time datetime="2026-10-11">2026.10.11</time></span></span>
 <!-- generated:note-dates:end -->
                     <span>概念 · 机制 · 经典问题</span>
                 </div>
@@ -158,7 +158,7 @@
 <p>栈帧保存一次调用所需的执行状态，GC 需要按当前执行位置识别其中的引用。JVM 的局部变量与操作数栈、DEX 的虚拟寄存器及运行时帧适配，统一见<a href="../jvm-hotspot/index.html#bytecode">字节码与执行模型</a>和<a href="../jvm-hotspot/index.html#runtime-cooperation">执行状态与元数据</a>；这里关注这些存储中的对象引用如何参与根扫描。</p>
 <h4 id="memory-accounting">容量、使用量与物理占用</h4>
 <p>预留地址范围表示为后续使用留出虚拟地址；已提交容量表示运行时已提交使用的部分，并不等于所有页面都已驻留。已分配空间可能包含尚未回收的垃圾，存活量则要结合某轮存活判定理解。RSS 统计进程驻留页，PSS 按比例分摊共享页；比较它们时要保持采样时机和统计范围一致。</p>
-<p>观察内存时至少分清：<strong>预留地址范围、已提交容量、已分配空间、回收后存活量、进程 RSS/PSS</strong>。对象失去引用、GC 回收对象存储、运行时把页面归还操作系统是不同事件。GC 后堆使用量下降，进程物理占用未必立即下降；虚拟地址连续也不要求物理页连续。地址与驻留基础见<a href="../operating-systems/index.html#virtual-memory">虚拟内存</a>，分配器缓存见<a href="../native-memory-allocation/index.html#free">free 与页面归还</a>。</p>
+<p>观察内存时至少分清：<strong>预留地址范围、已提交容量、已分配空间、回收后存活量、进程 RSS/PSS</strong>。对象失去引用、GC 回收对象存储、运行时把页面归还操作系统是不同事件。GC 后堆使用量下降，进程物理占用未必立即下降；虚拟地址连续也不要求物理页连续。地址与驻留基础见<a href="../operating-systems/index.html#virtual-memory">虚拟内存</a>，分配器缓存见<a href="../operating-systems/index.html#free-and-rss">free 与页面归还</a>。</p>
 </section>
 
 <section id="allocation" aria-labelledby="allocation-title">
@@ -390,11 +390,11 @@ exit() ：停止显示页面，却没有注销同一个 listener</code></pre>
 <p class="note-source">参考：<a href="https://help.eclipse.org/latest/topic/org.eclipse.mat.ui.help/concepts/shallowretainedheap.html" target="_blank" rel="noreferrer">MAT：Shallow / Retained Heap</a> · <a href="https://help.eclipse.org/latest/topic/org.eclipse.mat.ui.help/concepts/dominatortree.html" target="_blank" rel="noreferrer">MAT：Dominator Tree</a>。</p>
 </section>
 <section id="review" aria-labelledby="review-title"><h3 id="review-title">GC 与编译器、ABI 的协作</h3>
-<p><strong>要点回顾：</strong>三色标记用白、灰、黑表达发现和扫描状态，颜色不等于对象当前是否可达。应用修改引用，既可能让尚需保留的对象逃过扫描，也可能让本轮已保留的对象变成浮动垃圾；前者必须由正确的标记协议防止，后者可留待后续收集。STW 阻止应用在协调窗口内修改对象图，并发阶段则依靠相应屏障与根处理协议。移动对象后，G1 在疏散暂停中更新引用，ZGC / ART CC 则使用各自的读屏障等机制协调并发访问；不能把读屏障视为所有移动 GC 的共同步骤。</p><details class="note-review-question"><summary>复习问题：GC 为什么需要编译器和 ABI 配合？</summary><p>GC 需要知道机器状态里哪些值是引用；编译器生成安全点信息并插入所选收集器需要的屏障，调用约定又规定值如何跨调用保存。异常展开需要恢复上一帧，但 DWARF CFI 描述恢复规则，OopMap 描述对象引用位置，二者不是同一份信息。</p></details><details class="note-review-question"><summary>复习问题：malloc 的指针为什么通常不能这样搬？</summary><p>普通 native 调用者可以复制、隐藏裸指针，分配器没有完整根集合和编译器屏障协作，不能擅自移动已交付的活块。realloc 可以返回新地址，但必须由调用者更新使用方式；详见<a href="../native-memory-allocation/index.html">malloc 专题</a>。</p></details><p>复习时画出漏标交错、浮动垃圾的时间顺序与旧新地址映射；比较收集器时，分别看暂停阶段、并发工作、屏障开销和迁移所需空间。</p>
+<p><strong>要点回顾：</strong>三色标记用白、灰、黑表达发现和扫描状态，颜色不等于对象当前是否可达。应用修改引用，既可能让尚需保留的对象逃过扫描，也可能让本轮已保留的对象变成浮动垃圾；前者必须由正确的标记协议防止，后者可留待后续收集。STW 阻止应用在协调窗口内修改对象图，并发阶段则依靠相应屏障与根处理协议。移动对象后，G1 在疏散暂停中更新引用，ZGC / ART CC 则使用各自的读屏障等机制协调并发访问；不能把读屏障视为所有移动 GC 的共同步骤。</p><details class="note-review-question"><summary>复习问题：GC 为什么需要编译器和 ABI 配合？</summary><p>GC 需要知道机器状态里哪些值是引用；编译器生成安全点信息并插入所选收集器需要的屏障，调用约定又规定值如何跨调用保存。异常展开需要恢复上一帧，但 DWARF CFI 描述恢复规则，OopMap 描述对象引用位置，二者不是同一份信息。</p></details><details class="note-review-question"><summary>复习问题：malloc 的指针为什么通常不能这样搬？</summary><p>普通 native 调用者可以复制、隐藏裸指针，分配器没有完整根集合和编译器屏障协作，不能擅自移动已交付的活块。realloc 可以返回新地址，但必须由调用者更新使用方式；分配器整理的限制见<a href="../operating-systems/index.html#allocation-fragmentation">碎片与对象移动</a>，指针更新规则见<a href="../cpp-interview-roadmap/index.html#reallocation">realloc</a>。</p></details><p>复习时画出漏标交错、浮动垃圾的时间顺序与旧新地址映射；比较收集器时，分别看暂停阶段、并发工作、屏障开销和迁移所需空间。</p>
 </section>
 </section>
 <section id="related" aria-labelledby="related-title"><h2 id="related-title">延伸阅读</h2>
-<ul><li><a href="../jni-references/index.html">JNI：调用边界、引用与生命周期</a></li><li><a href="../jvm-hotspot/index.html#dynamic-compilation">动态编译与运行时状态</a></li><li><a href="../program-execution/index.html#unwind">异常展开与机器状态恢复</a></li><li><a href="../native-memory-allocation/index.html">原生内存分配</a></li><li><a href="../art-runtime/index.html">ART 编译与 Android 应用启动</a></li></ul>
+<ul><li><a href="../jni-references/index.html">JNI：调用边界、引用与生命周期</a></li><li><a href="../jvm-hotspot/index.html#dynamic-compilation">动态编译与运行时状态</a></li><li><a href="../program-execution/index.html#unwind">异常展开与机器状态恢复</a></li><li><a href="../operating-systems/index.html#native-allocation">用户态动态内存分配</a></li><li><a href="../art-runtime/index.html">ART 编译与 Android 应用启动</a></li></ul>
 </section>
 <!-- generated:note-body:end -->
 </div></div></article><p class="note-end"><a class="back-link" href="../index.html">← 返回笔记</a></p></main><footer class="site-footer"><p>Made by Starki.</p></footer></body></html>

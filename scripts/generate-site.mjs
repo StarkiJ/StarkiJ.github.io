@@ -10,25 +10,6 @@ const files = await walk();
 const changes = [];
 const noteBySlug = new Map(notes.map(note => [note.slug, note]));
 const noteKinds = { overview: "综述", topic: "专题", practice: "实践" };
-const relocations = content.noteRelocations || [];
-const relocationBySlug = new Map(relocations.map(item => [item.slug, item]));
-if (relocationBySlug.size !== relocations.length) throw new Error("Duplicate relocated note slug");
-for (const item of relocations) {
-    if (!/^[a-z0-9-]+$/.test(item.slug) || noteBySlug.has(item.slug) ||
-        (item.target && !noteBySlug.has(item.target)) || !item.title || !item.sections?.length) {
-        throw new Error(`Invalid note relocation: ${item.slug}`);
-    }
-    if (!files.includes(path.join(workspace, "notes", item.slug, "index.html"))) throw new Error(`Missing relocation page: ${item.slug}`);
-    const anchors = new Set();
-    for (const section of item.sections) {
-        if (!section.label || !/^[a-z0-9-]+$/.test(section.anchor) ||
-            !/^[a-z0-9-]+$/.test(section.targetAnchor) ||
-            !noteBySlug.has(section.target || item.target) || anchors.has(section.anchor)) {
-            throw new Error(`Invalid relocation section in ${item.slug}`);
-        }
-        anchors.add(section.anchor);
-    }
-}
 if (noteBySlug.size !== notes.length) throw new Error("Duplicate note slug in site-content.json");
 for (const slug of content.featured) {
     if (!noteBySlug.has(slug)) throw new Error(`Unknown featured note: ${slug}`);
@@ -169,36 +150,6 @@ function readingGuide(file, note) {
     return `<aside class="note-reading-guide" aria-label="复习提示"><p><strong>复习提示</strong> ${text(note.reading)}</p>${links ? `<p>相关基础：${links}</p>` : ""}${parts.length > 1 ? `<nav class="note-parts" aria-label="分部直达">${parts.join("")}</nav>` : ""}</aside>`;
 }
 
-function relocationPage(file, item) {
-    const destinations = new Set(item.sections.map(section => section.target || item.target));
-    const singleTarget = destinations.size === 1 ? [...destinations][0] : null;
-    const destination = singleTarget && noteBySlug.get(singleTarget);
-    const canonical = singleTarget ? `<link rel="canonical" href="${attr(`${content.origin}/notes/${singleTarget}/index.html`)}">` : "";
-    const title = `${item.title} · 内容已迁移`;
-    const sections = item.sections.map(section => `<section id="${attr(section.anchor)}" aria-labelledby="${attr(section.anchor)}-title">
-<h2 id="${attr(section.anchor)}-title">${text(section.label)}</h2>
-<p>${noteLink(file, { slug: section.target || item.target, anchor: section.targetAnchor, label: `阅读：${section.label}` })}</p>
-</section>`).join("\n");
-    return `<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="robots" content="noindex,follow"><meta name="description" content="${attr(item.title)}已迁移，可按原章节继续阅读。">
-<meta name="theme-color" content="#f7faf8"><title>${text(title)}</title>
-${canonical}<link rel="icon" href="../../images/head.jpg">
-<link rel="stylesheet" href="../../styles.css"><link rel="stylesheet" href="../notes.css"></head>
-<body class="note-page"><a class="note-skip" href="#note-content">跳到正文</a>
-<header class="site-header site-header--sticky"><div class="site-header-inner">
-<a class="brand" href="../../index.html" aria-label="Starki 主页"><img src="../../images/head.jpg" alt="Starki 的头像" width="42" height="42"><span>Starki</span></a>
-${navigation(file, "")}</div></header>
-<main class="note-shell" id="note-content" tabindex="-1">
-<nav class="note-breadcrumb" aria-label="面包屑导航"><a href="../../index.html">主页</a><span aria-hidden="true">/</span><a href="../index.html">笔记</a><span aria-hidden="true">/</span><span aria-current="page">内容已整合</span></nav>
-<header class="note-header"><p class="eyebrow">章节迁移</p><h1 id="note-title">${text(item.title)}</h1>
-<p class="note-deck">${destination ? `本篇已迁移至${noteLink(file, { slug: singleTarget, label: destination.title })}。` : "本篇内容已按主题迁移至新笔记。"}可按原章节继续阅读。</p></header>
-<div class="note-body">${sections}</div>
-<p class="note-end"><a class="back-link" href="../index.html">← 返回笔记</a></p></main>
-<footer class="site-footer"><p>Made by Starki.</p></footer></body></html>
-`;
-}
-
 async function save(file, source, result) {
     if (source.replaceAll("\r\n", "\n") === result.replaceAll("\r\n", "\n")) return;
     changes.push(relative(file));
@@ -217,10 +168,6 @@ for (const file of files.filter(isOwnedPage)) {
         if (!result.includes('src="./note-search.mjs"')) result = result.replace("</head>", '<script type="module" src="./note-search.mjs"></script></head>');
     } else if (relative(file).startsWith("notes/")) {
         const slug = relative(file).split("/")[1];
-        if (relocationBySlug.has(slug)) {
-            await save(file, source, relocationPage(file, relocationBySlug.get(slug)));
-            continue;
-        }
         const note = noteBySlug.get(slug);
         if (!note) throw new Error(`Note missing from site-content.json: ${slug}`);
         const title = note.title + " · Starki 笔记";

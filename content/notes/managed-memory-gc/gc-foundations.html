@@ -19,7 +19,7 @@
 <p>栈帧保存一次调用所需的执行状态，GC 需要按当前执行位置识别其中的引用。JVM 的局部变量与操作数栈、DEX 的虚拟寄存器及运行时帧适配，统一见<a href="../jvm-hotspot/index.html#bytecode">字节码与执行模型</a>和<a href="../jvm-hotspot/index.html#runtime-cooperation">执行状态与元数据</a>；这里关注这些存储中的对象引用如何参与根扫描。</p>
 <h4 id="memory-accounting">容量、使用量与物理占用</h4>
 <p>预留地址范围表示为后续使用留出虚拟地址；已提交容量表示运行时已提交使用的部分，并不等于所有页面都已驻留。已分配空间可能包含尚未回收的垃圾，存活量则要结合某轮存活判定理解。RSS 统计进程驻留页，PSS 按比例分摊共享页；比较它们时要保持采样时机和统计范围一致。</p>
-<p>观察内存时至少分清：<strong>预留地址范围、已提交容量、已分配空间、回收后存活量、进程 RSS/PSS</strong>。对象失去引用、GC 回收对象存储、运行时把页面归还操作系统是不同事件。GC 后堆使用量下降，进程物理占用未必立即下降；虚拟地址连续也不要求物理页连续。地址与驻留基础见<a href="../operating-systems/index.html#virtual-memory">虚拟内存</a>，分配器缓存见<a href="../native-memory-allocation/index.html#free">free 与页面归还</a>。</p>
+<p>观察内存时至少分清：<strong>预留地址范围、已提交容量、已分配空间、回收后存活量、进程 RSS/PSS</strong>。对象失去引用、GC 回收对象存储、运行时把页面归还操作系统是不同事件。GC 后堆使用量下降，进程物理占用未必立即下降；虚拟地址连续也不要求物理页连续。地址与驻留基础见<a href="../operating-systems/index.html#virtual-memory">虚拟内存</a>，分配器缓存见<a href="../operating-systems/index.html#free-and-rss">free 与页面归还</a>。</p>
 </section>
 
 <section id="allocation" aria-labelledby="allocation-title">

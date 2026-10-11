@@ -145,7 +145,7 @@ true</code></pre>
 <h4>4.5 内存泄漏与长期持有</h4>
 <p><strong>内存泄漏</strong>是分配的存储没有在应释放时得到释放，常因丢失释放责任或强引用环；<strong>长期持有</strong>则是对象仍被缓存、任务等保存，但业务上已不需要。两者都能造成持续增长，修复方法取决于拥有关系。</p>
 <div class="note-table-wrap" role="region" aria-label="常见原因" tabindex="0"><table><caption>常见原因</caption><thead><tr><th scope="col">类型</th><th scope="col">处理方向</th></tr></thead><tbody><tr><td>丢失释放责任</td><td>用 RAII 明确拥有者，检查 release 和异常路径。</td></tr><tr><td>强引用环</td><td>调整拥有关系，观察关系使用 weak_ptr。</td></tr><tr><td>不必要的长期持有</td><td>清理回调/容器条目，设置缓存淘汰和解绑规则。</td></tr></tbody></table></div>
-<p><strong>智能指针不能判断业务上是否仍需要对象。</strong>只要拥有关系存在，资源就会保留。内存占用上涨也可能来自容量预留、缓存或分配器保留；应结合对象数量、分配来源和引用关系判断。分配器为什么保留空闲块，见<a href="../native-memory-allocation/index.html#free">free 与页面归还</a>。</p>
+<p><strong>智能指针不能判断业务上是否仍需要对象。</strong>只要拥有关系存在，资源就会保留。内存占用上涨也可能来自容量预留、缓存或分配器保留；应结合对象数量、分配来源和引用关系判断。分配器为什么保留空闲块，见<a href="../operating-systems/index.html#free-and-rss">free 与页面归还</a>。</p>
 </div>
 <p class="note-source">相关规则：<a href="https://eel.is/c++draft/unique.ptr" target="_blank" rel="noreferrer">unique_ptr</a> · <a href="https://eel.is/c++draft/util.smartptr.shared" target="_blank" rel="noreferrer">shared_ptr</a> · <a href="https://eel.is/c++draft/util.smartptr.weak" target="_blank" rel="noreferrer">weak_ptr</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rr-raii" target="_blank" rel="noreferrer">RAII</a>。</p>
 <p class="note-source">C++17 固定版本对照：<a href="https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2017/n4659.pdf" target="_blank" rel="noreferrer">N4659</a> 中的 [unique.ptr] / [util.smartptr.shared]（智能指针）；PDF 内可按方括号节名查找。上面的 eel.is 链接为当前工作草案。</p>

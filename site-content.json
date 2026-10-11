@@ -82,9 +82,9 @@
           "slug": "operating-systems",
           "title": "操作系统：进程、内存与同步",
           "cardTitle": "操作系统基础",
-          "summary": "从进程与系统调用，到地址转换、TLB、缓存、缺页和 mmap，再理解通信、同步与信号。",
+          "summary": "从进程与系统调用，到地址转换、缺页、mmap 和动态内存分配，再理解通信、同步与信号。",
           "kind": "overview",
-          "reading": "进程与线程、虚拟内存、通信、同步和信号可按题目跳读；访存相关的地址转换、TLB、缓存和缺页适合结合一次访问分析。",
+          "reading": "进程与线程、虚拟内存、动态分配、通信、同步和信号可按题目跳读；先区分对象、分配器与页面，再分析 malloc / mmap、碎片和 RSS。",
           "prerequisites": [],
           "chapters": [
             {
@@ -108,6 +108,22 @@
               "label": "mmap 与按需触页"
             },
             {
+              "anchor": "malloc-and-mmap",
+              "label": "malloc 与 mmap 的区别"
+            },
+            {
+              "anchor": "native-allocation",
+              "label": "分配器复用、切分与合并"
+            },
+            {
+              "anchor": "allocation-fragmentation",
+              "label": "内部碎片与外部碎片"
+            },
+            {
+              "anchor": "free-and-rss",
+              "label": "free 与驻留内存"
+            },
+            {
               "anchor": "allocation",
               "label": "进程创建与写时复制"
             },
@@ -125,7 +141,7 @@
             }
           ],
           "published": "2026-09-08",
-          "updated": "2026-09-18"
+          "updated": "2026-10-11"
         },
         {
           "slug": "computer-architecture",
@@ -266,6 +282,10 @@
               "label": "生命周期、资源管理与拷贝移动"
             },
             {
+              "anchor": "reallocation",
+              "label": "realloc 与指针更新"
+            },
+            {
               "anchor": "generic-and-library",
               "label": "泛型编程与标准库"
             },
@@ -283,7 +303,7 @@
             }
           ],
           "published": "2026-09-09",
-          "updated": "2026-09-27"
+          "updated": "2026-10-11"
         },
         {
           "slug": "cpp-shared-ptr",
@@ -429,7 +449,7 @@
             }
           ],
           "published": "2026-09-13",
-          "updated": "2026-09-19"
+          "updated": "2026-10-11"
         },
         {
           "slug": "jvm-hotspot",
@@ -546,40 +566,6 @@
           "updated": "2026-09-21"
         },
         {
-          "slug": "native-memory-allocation",
-          "title": "原生内存分配：malloc、碎片与回收",
-          "summary": "区分对象、分配器与虚拟内存，沿 glibc 分配和释放路径理解缓存、碎片与驻留内存。",
-          "kind": "topic",
-          "reading": "先区分对象生命周期与虚拟内存，再沿 malloc / free 的路径分析性能和碎片。",
-          "prerequisites": [
-            {
-              "slug": "operating-systems",
-              "anchor": "virtual-memory",
-              "label": "虚拟地址与物理内存"
-            }
-          ],
-          "chapters": [
-            {
-              "anchor": "layers",
-              "label": "malloc、new、虚拟内存各负责什么"
-            },
-            {
-              "anchor": "allocation",
-              "label": "一次分配经过哪些路径"
-            },
-            {
-              "anchor": "free",
-              "label": "free 怎么知道大小，为什么不立刻还内存"
-            },
-            {
-              "anchor": "tradeoffs",
-              "label": "碎片、并发与 realloc"
-            }
-          ],
-          "published": "2026-09-13",
-          "updated": "2026-09-18"
-        },
-        {
           "slug": "managed-memory-gc",
           "title": "垃圾回收基础：可达性、并发与对象移动",
           "summary": "建立托管内存与 GC 的共同模型，再按需进入 HotSpot 和 ART 的实现章节。",
@@ -607,7 +593,7 @@
             }
           ],
           "published": "2026-09-13",
-          "updated": "2026-09-21"
+          "updated": "2026-10-11"
         },
         {
           "slug": "jni-references",
@@ -673,9 +659,8 @@
           ]
         },
         {
-          "title": "内存管理与垃圾回收",
+          "title": "垃圾回收",
           "notes": [
-            "native-memory-allocation",
             "managed-memory-gc"
           ]
         },
@@ -724,544 +709,6 @@
           ],
           "published": "2026-09-18",
           "updated": "2026-09-18"
-        }
-      ]
-    }
-  ],
-  "noteRelocations": [
-    {
-      "slug": "jvm-gc",
-      "title": "JVM GC：三色标记、STW 与读屏障",
-      "target": "managed-memory-gc",
-      "sections": [
-        {
-          "anchor": "interview-map",
-          "label": "阅读前提与专题范围",
-          "targetAnchor": "scope"
-        },
-        {
-          "anchor": "scope",
-          "label": "讨论范围与阅读前提",
-          "targetAnchor": "scope"
-        },
-        {
-          "anchor": "tricolor",
-          "label": "三色标记：用不变量解释漏标",
-          "targetAnchor": "tricolor"
-        },
-        {
-          "anchor": "stw",
-          "label": "STW、安全点与并发阶段",
-          "targetAnchor": "stw"
-        },
-        {
-          "anchor": "barriers",
-          "label": "SATB、增量更新与读屏障",
-          "targetAnchor": "barriers"
-        },
-        {
-          "anchor": "forwarding",
-          "label": "转发地址：移动对象但保留身份",
-          "targetAnchor": "forwarding"
-        },
-        {
-          "anchor": "review",
-          "label": "要点回顾与运行时协作",
-          "targetAnchor": "review"
-        }
-      ]
-    },
-    {
-      "slug": "art-memory-gc",
-      "title": "ART 内存与 GC",
-      "target": "managed-memory-gc",
-      "sections": [
-        {
-          "anchor": "roots",
-          "label": "可达性与 GC Roots",
-          "targetAnchor": "roots"
-        },
-        {
-          "anchor": "collectors",
-          "label": "回收算法与并发复制",
-          "targetAnchor": "collectors"
-        },
-        {
-          "anchor": "art-cc",
-          "label": "ART 并发复制的实现阶段",
-          "targetAnchor": "art-cc",
-          "target": "art-runtime"
-        },
-        {
-          "anchor": "generations",
-          "label": "Young、Full 与卡表",
-          "targetAnchor": "generations"
-        },
-        {
-          "anchor": "spaces",
-          "label": "堆空间与引用表示",
-          "targetAnchor": "spaces",
-          "target": "art-runtime"
-        },
-        {
-          "anchor": "oom",
-          "label": "OOM 与应用侧排查",
-          "targetAnchor": "oom"
-        },
-        {
-          "anchor": "related",
-          "label": "延伸阅读",
-          "targetAnchor": "related"
-        }
-      ]
-    },
-    {
-      "slug": "managed-runtime",
-      "title": "托管运行时：字节码、类与线程",
-      "sections": [
-        {
-          "anchor": "scope",
-          "label": "阅读范围与实现边界",
-          "target": "jvm-hotspot",
-          "targetAnchor": "scope"
-        },
-        {
-          "anchor": "classes-and-execution",
-          "label": "一、程序表示、类型与执行",
-          "target": "jvm-hotspot",
-          "targetAnchor": "classes-and-execution"
-        },
-        {
-          "anchor": "bytecode",
-          "label": "1. 从字节码到运行时状态",
-          "target": "jvm-hotspot",
-          "targetAnchor": "bytecode"
-        },
-        {
-          "anchor": "representations",
-          "label": "文件表示、运行时元数据与对象",
-          "target": "jvm-hotspot",
-          "targetAnchor": "representations"
-        },
-        {
-          "anchor": "stack-vs-registers",
-          "label": "同一次加法怎样执行",
-          "target": "jvm-hotspot",
-          "targetAnchor": "stack-vs-registers"
-        },
-        {
-          "anchor": "class-loading",
-          "label": "2. 类加载器与类身份",
-          "target": "jvm-hotspot",
-          "targetAnchor": "class-loading"
-        },
-        {
-          "anchor": "class-identity",
-          "label": "同名为什么不一定是同一个类",
-          "target": "jvm-hotspot",
-          "targetAnchor": "class-identity"
-        },
-        {
-          "anchor": "delegation",
-          "label": "委派是查找策略，边界是类型一致性",
-          "target": "jvm-hotspot",
-          "targetAnchor": "delegation"
-        },
-        {
-          "anchor": "class-initialization",
-          "label": "3. 链接、初始化与失败状态",
-          "target": "jvm-hotspot",
-          "targetAnchor": "class-initialization"
-        },
-        {
-          "anchor": "linking-stages",
-          "label": "先区分职责，再讨论发生时机",
-          "target": "jvm-hotspot",
-          "targetAnchor": "linking-stages"
-        },
-        {
-          "anchor": "initialization-triggers",
-          "label": "用可观察顺序理解主动使用",
-          "target": "jvm-hotspot",
-          "targetAnchor": "initialization-triggers"
-        },
-        {
-          "anchor": "loading-failures",
-          "label": "按第一次失败定位",
-          "target": "jvm-hotspot",
-          "targetAnchor": "loading-failures"
-        },
-        {
-          "anchor": "method-execution",
-          "label": "4. 方法解析、分派与异常",
-          "target": "jvm-hotspot",
-          "targetAnchor": "method-execution"
-        },
-        {
-          "anchor": "dispatch",
-          "label": "编译期选签名，运行时选适用目标",
-          "target": "jvm-hotspot",
-          "targetAnchor": "dispatch"
-        },
-        {
-          "anchor": "managed-exceptions",
-          "label": "Java throw 怎样找到处理器",
-          "target": "jvm-hotspot",
-          "targetAnchor": "managed-exceptions"
-        },
-        {
-          "anchor": "threads-and-cooperation",
-          "label": "二、共享状态与运行时协作",
-          "target": "jvm-hotspot",
-          "targetAnchor": "threads-and-cooperation"
-        },
-        {
-          "anchor": "java-memory-model",
-          "label": "5. Java 内存模型、监视器与线程",
-          "target": "jvm-hotspot",
-          "targetAnchor": "java-memory-model"
-        },
-        {
-          "anchor": "happens-before",
-          "label": "内存区域与内存模型回答不同问题",
-          "target": "jvm-hotspot",
-          "targetAnchor": "happens-before"
-        },
-        {
-          "anchor": "safe-publication",
-          "label": "发布对象之前的写入",
-          "target": "jvm-hotspot",
-          "targetAnchor": "safe-publication"
-        },
-        {
-          "anchor": "monitors-and-wait",
-          "label": "互斥、等待与唤醒",
-          "target": "jvm-hotspot",
-          "targetAnchor": "monitors-and-wait"
-        },
-        {
-          "anchor": "thread-states",
-          "label": "语言状态、内核状态与安全点状态",
-          "target": "jvm-hotspot",
-          "targetAnchor": "thread-states"
-        },
-        {
-          "anchor": "runtime-cooperation",
-          "label": "6. 解释、编译与 native 怎样协作",
-          "target": "jvm-hotspot",
-          "targetAnchor": "runtime-cooperation"
-        },
-        {
-          "anchor": "execution-entries",
-          "label": "入口适配与执行状态",
-          "target": "jvm-hotspot",
-          "targetAnchor": "execution-entries"
-        },
-        {
-          "anchor": "runtime-metadata",
-          "label": "看似都是“栈信息”，用途并不一样",
-          "target": "jvm-hotspot",
-          "targetAnchor": "runtime-metadata"
-        },
-        {
-          "anchor": "related",
-          "label": "延伸阅读",
-          "target": "jvm-hotspot",
-          "targetAnchor": "related"
-        }
-      ]
-    },
-    {
-      "slug": "compiler-ir",
-      "title": "编译器：IR、代码生成与动态优化",
-      "sections": [
-        {
-          "anchor": "compiler-foundations",
-          "label": "一、IR、优化与代码生成",
-          "target": "llvm-compiler",
-          "targetAnchor": "compiler-foundations"
-        },
-        {
-          "anchor": "pipeline",
-          "label": "1. 编译阶段与中间表示",
-          "target": "llvm-compiler",
-          "targetAnchor": "pipeline"
-        },
-        {
-          "anchor": "cfg",
-          "label": "2. 基本块与控制流图",
-          "target": "llvm-compiler",
-          "targetAnchor": "cfg"
-        },
-        {
-          "anchor": "dataflow",
-          "label": "从 CFG 计算支配与活跃性",
-          "target": "llvm-compiler",
-          "targetAnchor": "dataflow"
-        },
-        {
-          "anchor": "ssa",
-          "label": "3. SSA 与 phi",
-          "target": "llvm-compiler",
-          "targetAnchor": "ssa"
-        },
-        {
-          "anchor": "phi-loop",
-          "label": "循环里的 phi：静态一次定义，动态反复执行",
-          "target": "llvm-compiler",
-          "targetAnchor": "phi-loop"
-        },
-        {
-          "anchor": "phi-and-select",
-          "label": "phi、select 与优化收益",
-          "target": "llvm-compiler",
-          "targetAnchor": "phi-and-select"
-        },
-        {
-          "anchor": "hgraph",
-          "label": "3.1 ART HGraph：把 CFG 与 SSA 落到编译器对象",
-          "target": "art-runtime",
-          "targetAnchor": "hgraph"
-        },
-        {
-          "anchor": "lowering",
-          "label": "4. phi 消除与寄存器分配",
-          "target": "llvm-compiler",
-          "targetAnchor": "lowering"
-        },
-        {
-          "anchor": "linear-scan",
-          "label": "线性扫描：按活跃区间起点分配",
-          "target": "llvm-compiler",
-          "targetAnchor": "linear-scan"
-        },
-        {
-          "anchor": "graph-coloring",
-          "label": "图着色：不能共用寄存器的值连边",
-          "target": "llvm-compiler",
-          "targetAnchor": "graph-coloring"
-        },
-        {
-          "anchor": "instruction-selection",
-          "label": "从值运算到目标指令",
-          "target": "llvm-compiler",
-          "targetAnchor": "instruction-selection"
-        },
-        {
-          "anchor": "register-allocation-example",
-          "label": "跨调用活值为什么需要保存",
-          "target": "llvm-compiler",
-          "targetAnchor": "register-allocation-example"
-        },
-        {
-          "anchor": "optimization",
-          "label": "5. 优化的前提与代价",
-          "target": "llvm-compiler",
-          "targetAnchor": "optimization"
-        },
-        {
-          "anchor": "memory-dependencies",
-          "label": "有两个相同 load，为什么不一定能合并",
-          "target": "llvm-compiler",
-          "targetAnchor": "memory-dependencies"
-        },
-        {
-          "anchor": "escape-analysis",
-          "label": "逃逸、标量替换与锁消除",
-          "target": "jvm-hotspot",
-          "targetAnchor": "escape-analysis"
-        },
-        {
-          "anchor": "dynamic-compilation",
-          "label": "二、动态编译与运行时优化",
-          "target": "jvm-hotspot",
-          "targetAnchor": "dynamic-compilation"
-        },
-        {
-          "anchor": "jit",
-          "label": "6. 解释执行、AOT、JIT 与热点统计",
-          "target": "jvm-hotspot",
-          "targetAnchor": "jit"
-        },
-        {
-          "anchor": "hotspot-tiers",
-          "label": "HotSpot C1 / C2：为什么分层",
-          "target": "jvm-hotspot",
-          "targetAnchor": "hotspot-tiers"
-        },
-        {
-          "anchor": "aot-optimization",
-          "label": "AOT 编译怎样做优化",
-          "target": "jvm-hotspot",
-          "targetAnchor": "aot-optimization"
-        },
-        {
-          "anchor": "hotness",
-          "label": "热点统计与编译调度",
-          "target": "jvm-hotspot",
-          "targetAnchor": "hotness"
-        },
-        {
-          "anchor": "code-cache",
-          "label": "Profile 与代码缓存",
-          "target": "jvm-hotspot",
-          "targetAnchor": "code-cache"
-        },
-        {
-          "anchor": "inline-cache",
-          "label": "7. Inline cache、类型反馈与反优化",
-          "target": "jvm-hotspot",
-          "targetAnchor": "inline-cache"
-        },
-        {
-          "anchor": "type-feedback",
-          "label": "类型反馈怎样支持内联和反优化",
-          "target": "jvm-hotspot",
-          "targetAnchor": "type-feedback"
-        },
-        {
-          "anchor": "osr-deoptimization",
-          "label": "8. OSR 与反优化：执行到一半怎样切换",
-          "target": "jvm-hotspot",
-          "targetAnchor": "osr-deoptimization"
-        },
-        {
-          "anchor": "osr-entry",
-          "label": "方法入口与循环入口不是同一个状态",
-          "target": "jvm-hotspot",
-          "targetAnchor": "osr-entry"
-        },
-        {
-          "anchor": "deopt-state",
-          "label": "反优化恢复的是语义状态",
-          "target": "jvm-hotspot",
-          "targetAnchor": "deopt-state"
-        },
-        {
-          "anchor": "henvironment",
-          "label": "8.1 ART HEnvironment：恢复信息怎样从图走到运行时",
-          "target": "art-runtime",
-          "targetAnchor": "henvironment"
-        },
-        {
-          "anchor": "compilation-evidence",
-          "label": "9. 用证据区分预热、编译与反优化",
-          "target": "jvm-hotspot",
-          "targetAnchor": "compilation-evidence"
-        },
-        {
-          "anchor": "related",
-          "label": "延伸阅读",
-          "target": "llvm-compiler",
-          "targetAnchor": "related"
-        }
-      ]
-    },
-    {
-      "slug": "art-compilation-startup",
-      "title": "ART 编译与 Android 应用启动",
-      "sections": [
-        {
-          "anchor": "execution",
-          "label": "1. DEX 与方法执行状态",
-          "target": "art-runtime",
-          "targetAnchor": "execution"
-        },
-        {
-          "anchor": "build-artifacts",
-          "label": "1.1 构建工具、DEX 与运行时分别做什么",
-          "target": "art-runtime",
-          "targetAnchor": "build-artifacts"
-        },
-        {
-          "anchor": "profiles",
-          "label": "2. Profile、dex2oat 与编译产物",
-          "target": "art-runtime",
-          "targetAnchor": "profiles"
-        },
-        {
-          "anchor": "profile-pipeline",
-          "label": "2.1 热度采集与编译调度",
-          "target": "art-runtime",
-          "targetAnchor": "profile-pipeline"
-        },
-        {
-          "anchor": "dex2oat-output",
-          "label": "2.2 dex2oat 与编译产物",
-          "target": "art-runtime",
-          "targetAnchor": "dex2oat-output"
-        },
-        {
-          "anchor": "compiled-code-lifetime",
-          "label": "2.3 编译代码与 Profile 生命周期",
-          "target": "art-runtime",
-          "targetAnchor": "compiled-code-lifetime"
-        },
-        {
-          "anchor": "profile-kinds",
-          "label": "2.4 运行时反馈与不同 Profile",
-          "target": "art-runtime",
-          "targetAnchor": "profile-kinds"
-        },
-        {
-          "anchor": "artifact-validity",
-          "label": "2.5 编译产物、过滤器与有效性",
-          "target": "art-runtime",
-          "targetAnchor": "artifact-validity"
-        },
-        {
-          "anchor": "startup",
-          "label": "3. 应用启动中的运行环境与编译状态",
-          "target": "art-runtime",
-          "targetAnchor": "startup"
-        },
-        {
-          "anchor": "startup-execution",
-          "label": "3.1 启动路径与方法执行",
-          "target": "art-runtime",
-          "targetAnchor": "startup-execution"
-        },
-        {
-          "anchor": "zygote-sharing",
-          "label": "3.2 Zygote 预加载与写时复制",
-          "target": "art-runtime",
-          "targetAnchor": "zygote-sharing"
-        },
-        {
-          "anchor": "startup-costs",
-          "label": "3.3 编译状态与启动成本",
-          "target": "art-runtime",
-          "targetAnchor": "startup-costs"
-        },
-        {
-          "anchor": "tradeoffs",
-          "label": "4. 启动优化与验证",
-          "target": "art-runtime",
-          "targetAnchor": "tradeoffs"
-        },
-        {
-          "anchor": "compilation-tradeoffs",
-          "label": "4.1 JIT 阈值与提前编译的取舍",
-          "target": "art-runtime",
-          "targetAnchor": "compilation-tradeoffs"
-        },
-        {
-          "anchor": "startup-measurement",
-          "label": "4.2 启动指标与对照验证",
-          "target": "art-runtime",
-          "targetAnchor": "startup-measurement"
-        },
-        {
-          "anchor": "startup-experiment",
-          "label": "4.3 一次可以复查的启动对照",
-          "target": "art-runtime",
-          "targetAnchor": "startup-experiment"
-        },
-        {
-          "anchor": "related",
-          "label": "延伸阅读",
-          "target": "art-runtime",
-          "targetAnchor": "startup-related"
         }
       ]
     }
