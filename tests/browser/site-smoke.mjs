@@ -26,6 +26,34 @@ try {
     await new Promise(resolve => setTimeout(resolve, 450));
     assert.equal(await evaluate(client, "document.querySelector('#resultPanel').hidden"), true);
 
+    await visit("/tools/family-atlas/", "document.querySelector('#count')?.textContent === '0 人'");
+    await evaluate(client, `
+        for (const name of ["甲", "乙"]) {
+            document.getElementById("add-person").click();
+            document.getElementById("person-name").value = name;
+            document.getElementById("person-form").requestSubmit();
+        }
+        const range = document.getElementById("tree-range");
+        range.value = "0";
+        range.dispatchEvent(new Event("input"));
+        const search = document.getElementById("search");
+        search.value = "甲";
+        search.dispatchEvent(new Event("input"));
+        document.getElementById("show-query").click();
+        for (const [id, name] of [["origin", "甲"], ["destination", "乙"]]) {
+            document.getElementById(id).focus();
+            Array.from(document.getElementById(id + "-list").children).find(item => item.textContent === name).click();
+        }
+        window.beforeAtlasReload = true;
+    `);
+    await client.send("Page.reload");
+    await waitFor(client, "!window.beforeAtlasReload && document.querySelector('#count')?.textContent === '2 人'", "Family atlas did not reload");
+    assert.deepEqual(await evaluate(client, `[
+        document.getElementById("show-query").getAttribute("aria-pressed"),
+        ...["origin", "destination", "viewpoint", "tree-range", "search"].map(id => document.getElementById(id).value),
+        document.querySelectorAll("#roster button").length
+    ]`), ["true", "甲", "乙", "乙", "0", "甲", 1]);
+
     await visit("/games/gobang/index.html", "typeof window.GobangAI === 'object' && document.querySelector('#gameStatus').textContent.length > 0");
     for (const difficulty of ["normal", "medium", "hard"]) {
         await evaluate(client, `

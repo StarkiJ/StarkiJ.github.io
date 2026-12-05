@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="在本地记录家人，浏览局部家谱，查询两人之间的亲属关系。">
+    <title>亲属关系簿 | Starki</title>
+    <link rel="canonical" href="https://starkij.github.io/tools/family-atlas/index.html">
+    <link rel="icon" href="../../images/head.jpg">
+    <link rel="stylesheet" href="../../styles.css">
+    <link rel="stylesheet" href="./style.css">
+    <script src="./tree-layout.js" defer></script>
+    <script src="./core.js" defer></script>
+    <script src="./tree-view.js" defer></script>
+    <script src="./app.js" defer></script>
+</head>
+<body>
+    <header class="site-header site-header--sticky">
+        <div class="site-header-inner">
+            <a class="brand" href="../../index.html" aria-label="Starki 主页">
+                <img src="../../images/head.jpg" alt="Starki 的头像" width="42" height="42">
+                <span>Starki</span>
+            </a>
+            <nav class="site-nav" aria-label="站点导航">
+                <a href="../../index.html#about">关于</a>
+                <a class="is-active" href="../../index.html#tools" aria-current="location">工具</a>
+                <a href="../../index.html#games">游戏</a>
+                <a href="../../notes/index.html">笔记</a>
+                <a href="https://github.com/StarkiJ" target="_blank" rel="me noreferrer">GitHub</a>
+            </nav>
+        </div>
+    </header>
+    <main class="tool-shell atlas">
+        <a class="back-link" href="../../index.html#tools">返回工具</a>
+        <header class="tool-hero atlas-head">
+            <div>
+                <h1>亲属关系簿</h1>
+                <p>选择一位成员，以此人的视角查看辈分和称呼。</p>
+            </div>
+            <div class="backup">
+                <span id="save-status" role="status">仅保存在此浏览器</span>
+                <div class="actions">
+                    <button id="export" type="button">导出备份</button>
+                    <button id="import" type="button">导入备份</button>
+                    <input type="file" accept=".json,application/json" id="backup-file" hidden>
+                </div>
+            </div>
+        </header>
+        <p id="notice" class="notice" role="alert" hidden></p>
+        <div class="workspace">
+            <section class="panel main-panel" aria-label="家谱与关系查询">
+                <div class="toolbar">
+                    <div class="switch" aria-label="视图">
+                        <button type="button" id="show-tree" aria-pressed="true">局部家谱</button>
+                        <button type="button" id="show-query" aria-pressed="false">查两人关系</button>
+                    </div>
+                    <div id="viewpoint-label" class="field member-picker">
+                        <label for="viewpoint">查看视角</label>
+                        <input id="viewpoint" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="viewpoint-list" autocomplete="off" placeholder="搜索姓名">
+                        <ul id="viewpoint-list" role="listbox" aria-label="查看视角候选" hidden></ul>
+                    </div>
+                    <label id="tree-range-label" class="field">显示范围（步）<input id="tree-range" type="number" inputmode="numeric" min="0" step="1" value="3" required></label>
+                </div>
+                <div id="tree-start" class="detail">
+                    <p id="start-message"></p>
+                    <button type="button" class="primary" id="first-person">添加第一位成员</button>
+                </div>
+                <section id="tree-view" aria-label="当前人物家谱">
+                    <div class="tree-scroll" aria-label="当前视角的家谱" tabindex="0">
+                        <div class="map" id="generations"></div>
+                    </div>
+                    <div class="detail">
+                        <section class="family-summary" aria-labelledby="family-summary-title">
+                            <h2 id="family-summary-title">直接关系</h2>
+                            <dl id="family-summary"></dl>
+                        </section>
+                        <div class="actions">
+                            <button id="shared-parents" type="button" hidden>添加共同父母</button>
+                            <button id="edit-orders" type="button" hidden>填写手足序号</button>
+                        </div>
+                        <form id="profile-form" aria-labelledby="detail-title">
+                            <div class="section-head"><h2 id="detail-title"></h2></div>
+                            <div id="profile-fields" class="person-fields"></div>
+                            <p class="notice" id="profile-error" role="alert" hidden></p>
+                            <div class="actions form-footer">
+                                <button type="button" id="delete" class="danger">删除人物</button>
+                                <button type="submit" id="save-profile" class="primary" disabled>保存档案</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+                <section id="query-view" class="query" aria-label="查询两人关系" hidden>
+                    <h2>两人之间的关系</h2>
+                    <div class="query-inputs">
+                        <div class="field member-picker">
+                            <label for="origin">起点</label>
+                            <input id="origin" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="origin-list" autocomplete="off" placeholder="搜索姓名">
+                            <ul id="origin-list" role="listbox" aria-label="起点候选" hidden></ul>
+                        </div>
+                        <div class="field member-picker">
+                            <label for="destination">终点</label>
+                            <input id="destination" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destination-list" autocomplete="off" placeholder="搜索姓名">
+                            <ul id="destination-list" role="listbox" aria-label="终点候选" hidden></ul>
+                        </div>
+                    </div>
+                    <div id="route" aria-live="polite"></div>
+                    <div id="route-tree" class="tree-scroll" role="region" aria-label="最短关系路径树状图" tabindex="0" hidden>
+                        <div id="route-map" class="map"></div>
+                    </div>
+                </section>
+            </section>
+            <aside class="panel directory">
+                <div class="section-head"><h2>人物名册</h2><span id="count"></span></div>
+                <label class="field"><span class="sr-label">搜索名册</span><input id="search" type="search" placeholder="搜索姓名"></label>
+                <div id="roster"></div>
+                <button type="button" id="add-person">新增人物</button>
+            </aside>
+        </div>
+        <template id="tree-key">
+            <div class="tree-key" role="group" aria-label="家谱图例">
+                <span class="swatch" data-gender="male">男</span><span class="swatch" data-gender="female">女</span><span class="swatch">未记录</span>
+                <span class="parent">父母与子女</span><span class="partner">夫妻</span><span class="sibling">手足</span>
+            </div>
+        </template>
+        <dialog id="kin-dialog" aria-labelledby="kin-title" aria-describedby="kin-description">
+            <form method="dialog">
+                <div class="section-head"><h2 id="kin-title"></h2><button>关闭</button></div>
+                <p id="kin-description"></p>
+            </form>
+        </dialog>
+        <dialog id="parents-dialog" aria-labelledby="parents-title">
+            <form id="parents-form">
+                <div class="section-head"><h2 id="parents-title">添加共同父母</h2><button id="close-parents" type="button">取消</button></div>
+                <fieldset>
+                    <legend>子女</legend>
+                    <label class="field"><span class="sr-label">搜索子女</span><input id="children-search" type="search" placeholder="搜索子女姓名"></label>
+                    <div id="children-choices" class="family-choices"></div>
+                </fieldset>
+                <fieldset>
+                    <legend>父母</legend>
+                    <label class="field"><span class="sr-label">搜索父母</span><input id="parents-search" type="search" placeholder="搜索父母姓名"></label>
+                    <div id="parents-choices" class="family-choices"></div>
+                    <div id="new-parents"></div>
+                    <button type="button" id="new-parent">新建父母档案</button>
+                </fieldset>
+                <p id="parents-preview" class="hint" role="status"></p>
+                <p id="parents-error" class="notice" role="alert" hidden></p>
+                <div class="actions form-footer"><button type="submit" class="primary" id="save-parents">保存</button></div>
+            </form>
+        </dialog>
+        <dialog id="order-dialog" aria-labelledby="order-title">
+            <form id="order-form">
+                <div class="section-head"><h2 id="order-title">手足序号</h2><button id="close-orders" type="button">关闭</button></div>
+                <p class="hint">1 为老大，未知可留空。</p>
+                <div id="order-list"></div>
+                <p id="order-error" class="notice" role="alert" hidden></p>
+                <div class="actions form-footer"><button class="primary" type="submit">保存序号</button></div>
+            </form>
+        </dialog>
+    </main>
+
+    <template id="pencil-icon">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm9-9 4 4"/>
+        </svg>
+    </template>
+    <template id="person-fields">
+        <div class="profile-grid">
+            <label class="field">姓名<input id="person-name" name="name" required maxlength="100"></label>
+            <label class="field">性别<select id="gender" name="gender"><option value="">未记录</option><option value="female">女</option><option value="male">男</option></select></label>
+            <label class="field">手足序号<input id="birth-order" name="birthOrder" inputmode="numeric" pattern="[1-9][0-9]*" placeholder="1 为老大"></label>
+            <label class="field">出生年<input id="year" name="year" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="1990"></label>
+            <label class="field">出生月<input id="month" name="month" inputmode="numeric" maxlength="2" pattern="[0-9]{1,2}" placeholder="1–12"></label>
+            <label class="field">出生日<input id="day" name="day" inputmode="numeric" maxlength="2" pattern="[0-9]{1,2}" placeholder="1–31"></label>
+        </div>
+        <label class="field note-field">备注<textarea id="note" name="note" rows="2" maxlength="4000"></textarea></label>
+    </template>
+
+    <dialog id="editor" aria-labelledby="editor-title">
+        <form id="person-form">
+            <div class="section-head"><h2 id="editor-title">人物档案</h2><button id="cancel" type="button">关闭</button></div>
+            <div id="connection">
+                <label class="field"><span id="role-label">与中心人物的关系</span><select id="role" required>
+                    <option value="" disabled>选择具体关系</option>
+                    <option value="parent">父母</option><option value="child">子女</option>
+                    <option value="sibling">兄弟姐妹</option><option value="partner">配偶</option>
+                </select></label>
+                <p id="derived-hint" class="hint" hidden></p>
+                <div id="member-field" class="field member-picker">
+                    <label for="existing">关联人物</label>
+                    <input id="existing" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="existing-list" autocomplete="off" placeholder="搜索姓名">
+                    <ul id="existing-list" role="listbox" aria-label="关联人物候选" hidden></ul>
+                </div>
+                <details id="shared-family" hidden>
+                    <summary id="shared-title"></summary>
+                    <div id="shared-options"></div>
+                    <div id="other-parent-field" class="field member-picker">
+                        <label for="other-parent">从名册补选共同父辈</label>
+                        <input id="other-parent" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="other-parent-list" autocomplete="off" placeholder="搜索姓名">
+                        <ul id="other-parent-list" role="listbox" aria-label="共同父辈候选" hidden></ul>
+                    </div>
+                    <p class="hint" id="shared-hint"></p>
+                </details>
+            </div>
+            <div id="fields" class="person-fields"></div>
+            <section id="new-relations" hidden aria-labelledby="new-relations-title">
+                <div class="section-head"><h3 id="new-relations-title">直接关系</h3><button type="button" id="add-link-row">添加关系</button></div>
+                <div id="link-rows"></div>
+            </section>
+            <p class="notice" id="form-error" role="alert" hidden></p>
+            <div class="actions form-footer"><button type="button" id="manage-parents" hidden>批量关联或新建父母</button><button type="button" id="unlink" class="danger" hidden>解除关系</button><button class="primary" type="submit">保存</button></div>
+        </form>
+    </dialog>
+</body>
+</html>
