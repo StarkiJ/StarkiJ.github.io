@@ -449,6 +449,17 @@ assert.strictEqual(
     "overnight shift duration should cross midnight"
 );
 
+assert.strictEqual(
+    overnightCalculation.results[0].work.averageWeeklyNetHours, 5,
+    "22:00–06:00 should deduct both breaks from the eight-hour shift"
+);
+
+for (const [end, netHours] of [["19:00", 8], ["19:15", 7.25], ["00:00", 12]]) {
+    const shift = stateWithSchedule(1, [{ week: 1, weekday: 1, start: "09:00", end }]);
+    assert.strictEqual(core.calculateAll(shift).results[0].work.averageWeeklyNetHours, netHours,
+        "09:00–" + end + " should deduct dinner only after the cutoff");
+}
+
 var badOvertimeState = stateWithSchedule(1, [
     { week: 1, weekday: 1, start: "09:00", end: "17:00" }
 ]);
@@ -474,12 +485,14 @@ assert.ok(
 );
 
 badOvertimeState.offers[0].overtime.end = "06:00";
+var overnightOvertime = core.calculateAll(badOvertimeState);
 assert.strictEqual(
-    issueCodes(core.calculateAll(badOvertimeState).validation.errors)
-        .indexOf("invalid_overtime_shift"),
+    issueCodes(overnightOvertime.validation.errors).indexOf("invalid_overtime_shift"),
     -1,
     "overnight extra shifts should remain valid"
 );
+assert.strictEqual(overnightOvertime.results[0].work.averageWeeklyNetHours, (6 * 52 + 5) / 52,
+    "one overnight extra shift should add five net hours to the year");
 
 var rawWarningState = {
     version: core.VERSION,

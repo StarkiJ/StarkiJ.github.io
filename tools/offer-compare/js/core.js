@@ -49,10 +49,17 @@
 
     function dayWorkHours(day, settings) {
         var presence = durationHours(day.start, day.end);
+        var start = parseTime(day.start);
         var end = parseTime(day.end);
         var threshold = parseTime(settings.dinnerThreshold);
         var lunch = settings.lunchBreakHours;
-        var dinner = end !== null && threshold !== null && end > threshold
+        var dinner;
+
+        // Keep an overnight end on the same continuous timeline as its start.
+        if (start !== null && end !== null && end < start) {
+            end += 1440;
+        }
+        dinner = end !== null && threshold !== null && end > threshold
             ? settings.dinnerBreakHours
             : 0;
 
