@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="../../styles.css?v=d04265a42fda">
     <link rel="stylesheet" href="./css/base.css?v=c282f5aa557a">
     <link rel="stylesheet" href="./css/controls.css?v=69fd12ea668a">
-    <link rel="stylesheet" href="./css/layout.css?v=c89e16206ee7">
+    <link rel="stylesheet" href="./css/layout.css?v=932c5cef5774">
     <link rel="stylesheet" href="./css/settings.css?v=1dfe8154c1c7">
     <link rel="stylesheet" href="./css/dialog.css?v=e5dca5ef38d9">
     <link rel="stylesheet" href="./css/editor.css?v=d3d0e78ed58b">
@@ -68,12 +68,12 @@
                             <div class="field-label-row">
                                 <label for="taxYear">税务年份</label>
                                 <button class="field-help" type="button"
-                                    data-tooltip="决定采用哪一年的个税与奖金政策。"
-                                    aria-label="税务年份说明：决定采用哪一年的个税与奖金政策。">?</button>
+                                    data-tooltip="决定个税与奖金政策年份。公积金按当地公布的该年度标准年化估算。"
+                                    aria-label="税务年份说明：决定个税与奖金政策年份。公积金按当地公布的该年度标准年化估算。">?</button>
                             </div>
                             <input type="number" id="taxYear" name="taxYear" value="2026" min="1970" max="2100"
                                 step="1" inputmode="numeric" aria-describedby="taxYearHint" data-testid="tax-year">
-                            <p class="visually-hidden" id="taxYearHint">决定适用的个税与奖金政策年份。</p>
+                            <p class="visually-hidden" id="taxYearHint">决定个税与奖金政策年份。公积金按当地公布的该年度标准年化估算。</p>
                         </div>
 
                         <div class="field">
@@ -127,7 +127,7 @@
                     <summary id="assumptionSummary">查看全局默认假设</summary>
                     <div class="assumption-content">
                         <p>这些假设让信息不完整的 Offer 也能立即得到参考结果。修改上方设置或 Offer 后会自动重新计算。</p>
-                        <ul>
+                        <ul id="assumptionList">
                             <li>按中国大陆居民个人、完整工作一个自然年估算。</li>
                             <li>使用所选年份的税务口径，基本减除费用按每年 60,000 元；公开示例固定采用 2026 年。</li>
                             <li>专项附加扣除使用上方设置，其他依法扣除和其他综合所得默认按 0 元。</li>
@@ -136,7 +136,7 @@
                             <li>未提供的股票、签字费、餐补、打车等按 0 元。</li>
                             <li>未提供的额外班次和加班费按 0；付费加班工资基数留空时使用 Offer 月薪，并按默认计薪日和计薪小时折算。</li>
                             <li>个人社保未填写时使用上方默认比例，按月薪全额缴纳 12 个月，不套用城市缴费基数上下限。</li>
-                            <li>公积金比例未知时按 0%；已知时个人与单位同率，按月薪全额缴纳 12 个月，不套用城市缴存上限。</li>
+                            <li>公积金个人与单位同率，比例未知时按 0%。手动基数优先，留空按月薪估算，有城市预设时按当地该年度的上限封顶。</li>
                             <li>排班未提供时按周一至周五 09:00–18:00；年度固定按 52 周折算，不扣法定节假日、调休和年假。</li>
                             <li>Offer 休息时长留空时，每个工作日默认扣除 2 小时午休，19:00 后下班再扣除 1 小时晚休。</li>
                         </ul>
@@ -298,6 +298,23 @@
                     </section>
                 </div>
 
+                <details class="assumption-panel" open>
+                    <summary id="housingFundPresetsTitle">各城市公积金缴存标准</summary>
+                    <div class="housing-fund-presets">
+                        <table aria-labelledby="housingFundPresetsTitle">
+                            <thead><tr>
+                                <th scope="col">城市</th><th scope="col">月基数上限<span class="preset-unit">（元）</span></th>
+                                <th scope="col">适用期间</th>
+                            </tr></thead>
+                            <tbody id="housingFundPresetRows"></tbody>
+                            <tbody id="housingFundPresetMoreRows" hidden></tbody>
+                        </table>
+                        <button class="preset-more" id="toggleHousingFundPresets" type="button"
+                            aria-expanded="false" aria-controls="housingFundPresetMoreRows" hidden>显示更多城市</button>
+                        <p id="housingFundPresetEmpty" hidden>该年度暂无城市预设，基数留空时按月薪估算。</p>
+                    </div>
+                </details>
+
                 <aside class="inline-notice" aria-labelledby="disclaimer-title">
                     <h3 id="disclaimer-title">参考说明</h3>
                     <p>结果用于 Offer 横向比较，不构成税务、法律或劳动关系建议。实际到手金额会受工作城市、社保基数上下限、奖金兑现与计税资格等因素影响；请以合同、工资单及主管部门口径为准。</p>
@@ -356,19 +373,21 @@
 
     <script src="./js/domain.js?v=69e883601730"></script>
     <script src="./js/tax-policy.js?v=7bf5097917b4"></script>
-    <script src="./js/state.js?v=2aea564b2f1c"></script>
+    <script src="./js/housing-fund-policy.js?v=c0ff84223411"></script>
+    <script src="./js/state.js?v=0a448d5ac002"></script>
     <script src="./js/serialization.js?v=2dec1d7ad868"></script>
-    <script src="./js/core.js?v=85d15d84906c"></script>
+    <script src="./js/core.js?v=97e88d0c1cf9"></script>
     <script src="./js/data.js?v=6633d0c7b726"></script>
     <script src="./js/model.js?v=008879a89892"></script>
     <script src="./js/selectors.js?v=ee3fd3281835"></script>
-    <script src="./js/ui-helpers.js?v=6d5439c7ae00"></script>
-    <script src="./js/tax-view.js?v=4cd47ea5e53b"></script>
-    <script src="./js/offer-editor.js?v=715459283663"></script>
+    <script src="./js/ui-helpers.js?v=ae98cd3692e4"></script>
+    <script src="./js/tax-view.js?v=2ecdf2e0aad2"></script>
+    <script src="./js/offer-editor.js?v=2033f9b21f5e"></script>
     <script src="./js/offer-order.js?v=69235d357270"></script>
     <script src="./js/storage.js?v=a27cd32b6c90"></script>
-    <script src="./js/comparison-view.js?v=0750403fe004"></script>
-    <script src="./js/app.js?v=a69e2d65f409"></script>
+    <script src="./js/comparison-view.js?v=bcabdc2d0cba"></script>
+    <script src="./js/settings-view.js?v=8b51987949a8"></script>
+    <script src="./js/app.js?v=27af7c924282"></script>
 </body>
 
 </html>

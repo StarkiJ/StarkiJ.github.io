@@ -7,10 +7,10 @@
     var selectors = window.OfferCompareSelectors;
     var ui = window.OfferCompareUi;
     // Check dependencies before reading their exports or initializing controls.
-    if (!core || !model || !selectors || !ui ||
+    if (!core || !model || !selectors || !ui || !window.OfferCompareHousingFundPolicy ||
             !window.OfferCompareEditor || !window.OfferCompareOrder ||
             !window.OfferCompareTaxView || !window.OfferCompareStorage ||
-            !window.OfferCompareComparisonView) {
+            !window.OfferCompareComparisonView || !window.OfferCompareSettingsView) {
         var application = document.getElementById("offerComparator");
         application.setAttribute("aria-busy", "false");
         application.removeAttribute("inert");
@@ -21,7 +21,6 @@
     var storage = window.OfferCompareStorage.create({ core: core });
     var numberFormatter = ui.numberFormatter;
     var clone = ui.clone;
-    var createElement = ui.createElement;
     var createUniqueOfferId = ui.createUniqueOfferId;
     var parseNumericInput = ui.parseNumericInput;
     var formatMoney = ui.formatMoney;
@@ -44,14 +43,11 @@
     var elements = {
         application: document.getElementById("offerComparator"),
         settingsPanel: document.getElementById("settingsPanel"),
-        settingsSummaryMeta: document.getElementById("settingsSummaryMeta"),
         settingsForm: document.getElementById("settingsForm"),
         taxYear: document.getElementById("taxYear"),
         socialSecurityRate: document.getElementById("socialSecurityRate"),
         annualSpecialDeduction: document.getElementById("annualSpecialDeduction"),
         hoursBasisControls: document.querySelectorAll("[data-hours-basis-control]"),
-        assumptionPanel: document.getElementById("assumptionPanel"),
-        assumptionSummary: document.getElementById("assumptionSummary"),
         dataSourceLabel: document.getElementById("dataSourceLabel"),
         copyOfferButton: document.getElementById("copyOfferButton"),
         deleteOfferButton: document.getElementById("deleteOfferButton"),
@@ -76,8 +72,7 @@
         resultStatus: document.getElementById("resultStatus"),
         sortMetric: document.getElementById("sortMetric"),
         sortDirection: document.getElementById("sortDirection"),
-        comparisonTableBody: document.getElementById("comparisonTableBody"),
-        hoursColumnHeading: document.getElementById("hoursColumnHeading")
+        comparisonTableBody: document.getElementById("comparisonTableBody")
     };
 
     var fieldValidation = ui.createFieldValidation(elements.settingsForm);
@@ -227,7 +222,7 @@
         offerMode = "";
         if (wasOrder) {
             orderEditor.stop();
-            renderResults(latestCalculation);
+            renderResults();
         }
         syncOfferMode();
         elements.orderStatus.textContent = "";
@@ -350,24 +345,12 @@
         });
     }
 
-    function updateSettingsSummary() {
-        var settings = latestCalculation
-            ? latestCalculation.state.settings
-            : state.settings;
-
-        elements.settingsSummaryMeta.textContent =
-            settings.year + " · 默认社保 " +
-            Number((settings.socialInsuranceRate * 100).toFixed(3)) + "%";
-    }
-
     function renderSettings() {
         elements.taxYear.value = state.settings.year;
         elements.socialSecurityRate.value = ratePercentValue(
             state.settings.socialInsuranceRate
         );
         elements.annualSpecialDeduction.value = state.settings.specialAdditionalDeduction;
-        syncHoursBasisControls();
-        updateSettingsSummary();
     }
 
     function syncHoursBasisControls() {
@@ -398,6 +381,7 @@
         }
     });
     var comparisonView = window.OfferCompareComparisonView.create({ elements: elements, taxView: taxView });
+    var settingsView = window.OfferCompareSettingsView.create();
 
     function controlsForValidationIssue(validationIssue) {
         var settingsControls = {
@@ -432,35 +416,20 @@
         });
     }
 
-    function recalculateCurrentState() {
-        latestCalculation = core.calculateAll(state);
-        return latestCalculation;
-    }
-
-    function renderResults(calculation) {
-        if (calculation) {
-            latestCalculation = calculation;
-        } else if (!latestCalculation) {
-            recalculateCurrentState();
-        }
+    function renderResults() {
         var views = selectors.createComparisonViews(latestCalculation);
-        var errors = latestCalculation.validation.errors;
-
-        if (errors.length) {
-            elements.settingsPanel.open = true;
-        }
-
         comparisonView.render(latestCalculation, views, sortViews(views));
         renderResultControls();
-        renderFieldValidation(latestCalculation);
-
     }
 
     function commitStateAndRefresh(options) {
-        var calculation = recalculateCurrentState();
-
-        updateSettingsSummary();
-        renderResults(calculation);
+        latestCalculation = core.calculateAll(state);
+        settingsView.render(latestCalculation);
+        if (latestCalculation.validation.errors.length) {
+            elements.settingsPanel.open = true;
+        }
+        renderResults();
+        renderFieldValidation(latestCalculation);
         if (!options || options.save !== false) {
             saveStateSoon(options && options.saveImmediately);
         }
@@ -687,7 +656,7 @@
         uiState.sortKey = elements.sortMetric.value;
         uiState.sortDirection = elements.sortDirection.value;
         saveViewPreferences();
-        renderResults(latestCalculation);
+        renderResults();
     }
 
     elements.sortMetric.addEventListener("change", whenApplicationReady(handleSortChange));

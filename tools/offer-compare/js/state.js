@@ -273,6 +273,88 @@
         return { path: path, code: code, message: message };
     }
 
+    var offerNumberRules = {
+        pay: {
+            monthlySalary: {
+                maximum: 1000000000, step: 100,
+                code: "invalid_monthly_salary",
+                message: "月薪必须是有效金额，且以 100 元为步长。"
+            },
+            salaryMonths: {
+                minimum: 12, maximum: 60, step: 0.1, stepBase: 12,
+                code: "invalid_salary_months",
+                message: "总薪数必须是 12–60，且以 0.1 为步长。"
+            },
+            otherAnnualCash: {
+                nullable: true, minimum: 0, maximum: 1000000000, step: 100,
+                code: "invalid_other_annual_cash",
+                message: "其他年现金必须留空或填写非负金额，且以 100 元为步长。"
+            }
+        },
+        offer: {
+            socialInsuranceRate: {
+                nullable: true, minimum: 0, maximum: 1, step: 0.001,
+                code: "invalid_offer_social_insurance_rate",
+                message: "个人社保比例必须留空或填写 0%–100%，且以 0.1% 为步长。"
+            },
+            housingFundRate: {
+                minimum: 0, maximum: 1, step: 0.001,
+                code: "invalid_housing_fund_rate",
+                message: "公积金比例必须是 0%–100%，且以 0.1% 为步长。"
+            },
+            housingFundBaseMonthly: {
+                nullable: true, minimum: 0, maximum: 1000000000, step: 0.01,
+                code: "invalid_housing_fund_base_monthly",
+                message: "公积金月缴存基数必须留空或填写非负金额，最多两位小数。"
+            }
+        },
+        schedule: {
+            cycleWeeks: {
+                minimum: 1, maximum: MAX_CYCLE_WEEKS, integer: true,
+                code: "invalid_cycle_weeks",
+                message: "循环周数必须是 1–" + MAX_CYCLE_WEEKS + " 之间的整数。"
+            },
+            lunchBreakHours: {
+                nullable: true, minimum: 0, maximum: 8, step: 0.25,
+                code: "invalid_lunch_break_hours",
+                message: "午休时长必须留空或填写 0–8 小时，且以 0.25 小时为步长。"
+            },
+            dinnerBreakHours: {
+                nullable: true, minimum: 0, maximum: 8, step: 0.25,
+                code: "invalid_dinner_break_hours",
+                message: "晚休时长必须留空或填写 0–8 小时，且以 0.25 小时为步长。"
+            }
+        },
+        overtime: {
+            shiftsPerYear: {
+                minimum: 0, maximum: 366, integer: true,
+                code: "invalid_overtime_shifts",
+                message: "额外班次必须是 0–366 之间的整数。"
+            },
+            payMultiplier: {
+                minimum: 0, maximum: 10, step: 0.5,
+                code: "invalid_overtime_multiplier",
+                message: "加班费倍率必须是 0–10，且以 0.5 为步长。"
+            },
+            paidHours: {
+                minimum: 0, maximum: 24, step: 0.5,
+                code: "invalid_overtime_paid_hours",
+                message: "每次计薪小时必须是 0–24，且以 0.5 小时为步长。"
+            },
+            payBaseMonthly: {
+                nullable: true, minimum: 0, maximum: 1000000000, step: 100,
+                code: "invalid_overtime_pay_base",
+                message: "加班月薪基数必须留空或填写非负金额，且以 100 元为步长。"
+            }
+        }
+    };
+
+    function validateNumberGroup(errors, raw, path, rules) {
+        Object.keys(rules).forEach(function (key) {
+            validateRawNumber(errors, raw, key, path + "." + key, rules[key]);
+        });
+    }
+
     function matchesNumberStep(value, step, base) {
         var steps;
 
@@ -280,7 +362,7 @@
             return true;
         }
         steps = (value - (Number.isFinite(base) ? base : 0)) / step;
-        return Math.abs(steps - Math.round(steps)) < 1e-8;
+        return Math.abs(steps - Math.round(steps)) < Math.max(1e-8, Number.EPSILON * Math.abs(steps));
     }
 
     function validateRawNumber(errors, container, key, path, constraints) {
@@ -426,181 +508,10 @@
                 : null;
             var seenDays = new Set();
 
-            validateRawNumber(
-                errors,
-                rawPay,
-                "monthlySalary",
-                path + ".pay.monthlySalary",
-                {
-                    maximum: 1000000000,
-                    step: 100,
-                    code: "invalid_monthly_salary",
-                    message: "月薪必须是有效金额，且以 100 元为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawPay,
-                "salaryMonths",
-                path + ".pay.salaryMonths",
-                {
-                    minimum: 12,
-                    maximum: 60,
-                    step: 0.1,
-                    stepBase: 12,
-                    code: "invalid_salary_months",
-                    message: "总薪数必须是 12–60，且以 0.1 为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawPay,
-                "otherAnnualCash",
-                path + ".pay.otherAnnualCash",
-                {
-                    nullable: true,
-                    minimum: 0,
-                    maximum: 1000000000,
-                    step: 100,
-                    code: "invalid_other_annual_cash",
-                    message: "其他年现金必须留空或填写非负金额，且以 100 元为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawOffer,
-                "socialInsuranceRate",
-                path + ".socialInsuranceRate",
-                {
-                    nullable: true,
-                    minimum: 0,
-                    maximum: 1,
-                    step: 0.001,
-                    code: "invalid_offer_social_insurance_rate",
-                    message: "个人社保比例必须留空或填写 0%–100%，且以 0.1% 为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawOffer,
-                "housingFundRate",
-                path + ".housingFundRate",
-                {
-                    minimum: 0,
-                    maximum: 1,
-                    step: 0.001,
-                    code: "invalid_housing_fund_rate",
-                    message: "公积金比例必须是 0%–100%，且以 0.1% 为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawOffer,
-                "housingFundBaseMonthly",
-                path + ".housingFundBaseMonthly",
-                {
-                    nullable: true,
-                    minimum: 0,
-                    maximum: 1000000000,
-                    step: 100,
-                    code: "invalid_housing_fund_base_monthly",
-                    message: "公积金月缴存基数必须留空或填写非负金额，且以 100 元为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawSchedule,
-                "cycleWeeks",
-                path + ".schedule.cycleWeeks",
-                {
-                    minimum: 1,
-                    maximum: MAX_CYCLE_WEEKS,
-                    integer: true,
-                    code: "invalid_cycle_weeks",
-                    message: "循环周数必须是 1–" + MAX_CYCLE_WEEKS + " 之间的整数。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawSchedule,
-                "lunchBreakHours",
-                path + ".schedule.lunchBreakHours",
-                {
-                    nullable: true,
-                    minimum: 0,
-                    maximum: 8,
-                    step: 0.25,
-                    code: "invalid_lunch_break_hours",
-                    message: "午休时长必须留空或填写 0–8 小时，且以 0.25 小时为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawSchedule,
-                "dinnerBreakHours",
-                path + ".schedule.dinnerBreakHours",
-                {
-                    nullable: true,
-                    minimum: 0,
-                    maximum: 8,
-                    step: 0.25,
-                    code: "invalid_dinner_break_hours",
-                    message: "晚休时长必须留空或填写 0–8 小时，且以 0.25 小时为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawOvertime,
-                "shiftsPerYear",
-                path + ".overtime.shiftsPerYear",
-                {
-                    minimum: 0,
-                    maximum: 366,
-                    integer: true,
-                    code: "invalid_overtime_shifts",
-                    message: "额外班次必须是 0–366 之间的整数。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawOvertime,
-                "payMultiplier",
-                path + ".overtime.payMultiplier",
-                {
-                    minimum: 0,
-                    maximum: 10,
-                    step: 0.5,
-                    code: "invalid_overtime_multiplier",
-                    message: "加班费倍率必须是 0–10，且以 0.5 为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawOvertime,
-                "paidHours",
-                path + ".overtime.paidHours",
-                {
-                    minimum: 0,
-                    maximum: 24,
-                    step: 0.5,
-                    code: "invalid_overtime_paid_hours",
-                    message: "每次计薪小时必须是 0–24，且以 0.5 小时为步长。"
-                }
-            );
-            validateRawNumber(
-                errors,
-                rawOvertime,
-                "payBaseMonthly",
-                path + ".overtime.payBaseMonthly",
-                {
-                    nullable: true,
-                    minimum: 0,
-                    maximum: 1000000000,
-                    step: 100,
-                    code: "invalid_overtime_pay_base",
-                    message: "加班月薪基数必须留空或填写非负金额，且以 100 元为步长。"
-                }
-            );
+            validateNumberGroup(errors, rawPay, path + ".pay", offerNumberRules.pay);
+            validateNumberGroup(errors, rawOffer, path, offerNumberRules.offer);
+            validateNumberGroup(errors, rawSchedule, path + ".schedule", offerNumberRules.schedule);
+            validateNumberGroup(errors, rawOvertime, path + ".overtime", offerNumberRules.overtime);
 
             if (offer.pay.monthlySalary <= 0) {
                 errors.push(issue(path + ".pay.monthlySalary", "missing_salary", "月薪必须大于 0。"));

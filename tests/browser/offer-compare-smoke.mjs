@@ -101,6 +101,11 @@ async function run() {
         assert.equal(initialized.inertProperty, false);
         assert.equal(initialized.taxYear, "2026");
         assert.equal(initialized.offerCount, 4);
+        assert.equal(await evaluate(client, `document.querySelector('#housingFundPresetsTitle').parentElement.open`), true);
+        assert.equal(await evaluate(client, `document.querySelector('#housingFundPresetRows').rows.length`), 10);
+        assert.equal(await evaluate(client, `document.querySelector('#housingFundPresetMoreRows').rows.length`), 9);
+        assert.equal(await evaluate(client, `document.querySelector('#housingFundPresetMoreRows').hidden`), true);
+        assert.match(await evaluate(client, `document.querySelector('#housingFundPresetRows').textContent`), /上海37,7312026\.07 – 2027\.06/);
         assert.deepStrictEqual(await evaluate(client, `[
             document.querySelector('#sortMetric').value,
             document.querySelector('#sortDirection').value

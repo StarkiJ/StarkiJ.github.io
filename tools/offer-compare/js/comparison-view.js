@@ -8,12 +8,13 @@
         var createTaxCell = options.taxView.createTaxCell;
 
         function appendMetricCell(row, value, formattedValue, best) {
+            var isBest = selectors.isBest(value, best);
             var cell = createElement(
                 "td",
-                selectors.isBest(value, best) ? "metric-best" : "",
+                isBest ? "metric-best" : "",
                 formattedValue
             );
-            if (selectors.isBest(value, best)) {
+            if (isBest) {
                 cell.appendChild(createElement("span", "visually-hidden", "（最佳）"));
             }
             row.appendChild(cell);
@@ -131,31 +132,8 @@
             );
         }
 
-        function renderAssumptions(calculation) {
-            var content = elements.assumptionPanel.querySelector(".assumption-content");
-            var existingList = content ? content.querySelector("ul") : null;
-            var list = document.createElement("ul");
-
-            calculation.assumptions.forEach(function (assumption) {
-                var item = document.createElement("li");
-                var label = createElement("strong", "", assumption.category + " · " + assumption.label + "：");
-                item.append(label, document.createTextNode(assumption.value));
-                list.appendChild(item);
-            });
-
-            elements.assumptionSummary.textContent =
-                "查看 " + calculation.assumptions.length + " 项全局默认假设";
-            if (existingList) {
-                existingList.replaceWith(list);
-            } else if (content) {
-                content.appendChild(list);
-            }
-        }
-
         function render(calculation, views, sortedViews) {
             var errors = calculation.validation.errors;
-            elements.hoursColumnHeading.textContent = "周工时";
-            renderAssumptions(calculation);
 
             if (!views.length) {
                 elements.resultSummary.classList.remove("comparison-summary");

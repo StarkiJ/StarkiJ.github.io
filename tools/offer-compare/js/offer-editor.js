@@ -232,7 +232,7 @@
             return wrap;
         }
 
-        function scheduleSummaryText(offer, calculatedOffer) {
+        function scheduleSummaryText(calculatedOffer) {
             var weeklyHours = settings.primaryHoursBasis === "net"
                 ? calculatedOffer.work.averageWeeklyNetHours
                 : calculatedOffer.work.averageWeeklyPresenceHours;
@@ -242,7 +242,7 @@
                 numberFormatter.format(weeklyHours) + " 小时";
         }
 
-        function createScheduleEditor(offer, calculatedOffer) {
+        function createScheduleEditor(offer) {
             var details = createElement("details", "schedule-details overtime-details");
             var summary = createElement("summary", "", "额外班次与加班费");
             var content = createElement("div", "schedule-details__content");
@@ -351,21 +351,56 @@
             });
             var section = createElement("section", "offer-edit-section");
             var heading = createElement("h3", "", "工作安排");
-            var hours = createElement("p", "schedule-summary", scheduleSummaryText(offer, calculatedOffer));
+            var hours = createElement("p", "schedule-summary");
             section.append(heading, hours, controls, createScheduleMatrix(offer), details);
             return section;
         }
 
-        function calculate() {
-            calculation = core.calculateAll({ version: core.VERSION, settings: settings, offers: [draft] });
-            return calculation;
+        function createCityField(offer) {
+            var field = createInputField(offer, {
+                label: "城市",
+                path: "city",
+                value: offer.city,
+                hint: "可选择已收录的缴存城市，或直接输入城市名，可带“市”字。"
+            });
+            var input = field.querySelector("input");
+            var choices = document.createElement("datalist");
+            choices.id = input.id + "-choices";
+            core.housingFundCities(settings.year).forEach(function (city) {
+                var option = document.createElement("option");
+                option.value = city;
+                choices.appendChild(option);
+            });
+            input.setAttribute("list", choices.id);
+            field.appendChild(choices);
+            return field;
+        }
+
+        function createHousingFundBaseField(offer) {
+            var field = createInputField(offer, {
+                label: "公积金月缴存基数（元）",
+                type: "number",
+                path: "housingFundBaseMonthly",
+                value: offer.housingFundBaseMonthly,
+                min: 0,
+                max: 1000000000,
+                step: 0.01,
+                nullable: true,
+                hint: "留空按月薪估算，有城市预设时封顶。手动填写优先，0 元也有效。城市上限见“计算方法”。"
+            });
+            var input = field.querySelector("input");
+            var note = createElement("small", "housing-fund-note");
+            note.id = input.id + "-note";
+            input.setAttribute("aria-describedby", note.id);
+            field.appendChild(note);
+            return field;
         }
 
         function renderFields() {
             var offer = draft;
             var grid = createElement("div", "offer-card__grid");
-            calculate();
-            grid.append(
+            var basicGrid = createElement("div", "offer-card__grid");
+            basicGrid.append(
             createInputField(offer, {
                 label: "公司",
                 path: "company",
@@ -377,12 +412,9 @@
                 value: offer.department,
                 hint: "可选；留空时只显示公司名，不影响任何计算。"
             }),
-            createInputField(offer, {
-                label: "城市",
-                path: "city",
-                value: offer.city,
-                hint: "没有可靠的全国通用缴费基数上下限；城市未知时使用“通用”，个人社保按月薪估算，公积金可单独填写缴存基数。"
-            }),
+            createCityField(offer)
+            );
+            grid.append(
             createInputField(offer, {
                 label: "月薪（元）",
                 type: "number",
@@ -426,18 +458,7 @@
                 step: 0.1,
                 percent: true
             }),
-            createInputField(offer, {
-                label: "公积金月缴存基数（元）",
-                type: "number",
-                path: "housingFundBaseMonthly",
-                value: offer.housingFundBaseMonthly,
-                min: 0,
-                max: 1000000000,
-                step: 100,
-                nullable: true,
-                placeholder: "默认按月薪 " + numberFormatter.format(offer.pay.monthlySalary) + " 元",
-                hint: "留空按月薪全额计算；填写后仅用于个人和单位公积金，不改变月薪收入。"
-            }),
+            createHousingFundBaseField(offer),
             createInputField(offer, {
                 label: "其他年现金（元）",
                 type: "number",
@@ -462,13 +483,11 @@
             );
 
             var basic = createElement("section", "offer-edit-section");
-            var basicGrid = createElement("div", "offer-card__grid");
-            Array.from(grid.children).slice(0, 3).forEach(function (field) { basicGrid.appendChild(field); });
             basic.append(createElement("h3", "", "基本信息"), basicGrid);
             var pay = createElement("section", "offer-edit-section");
             pay.append(createElement("h3", "", "薪酬待遇"), grid);
             var scrollTop = fields.scrollTop;
-            fields.replaceChildren(basic, pay, createScheduleEditor(offer, calculation.results[0]));
+            fields.replaceChildren(basic, pay, createScheduleEditor(offer));
             fields.scrollTop = scrollTop;
             refresh();
         }
@@ -483,8 +502,7 @@
             var invalidCycle = !cycle.validity.valid && action !== "apply-template"
                 ? cycle.value : null;
             var scrollTop = fields.scrollTop;
-            calculate();
-            var next = createScheduleEditor(draft, calculation.results[0]);
+            var next = createScheduleEditor(draft);
             previous.replaceWith(next);
             values.forEach(function (entry) {
                 var control = Array.from(next.querySelectorAll("[data-path]")).find(function (candidate) {
@@ -517,13 +535,15 @@
         }
 
         function refresh() {
-            calculate();
+            calculation = core.calculateAll({ version: core.VERSION, settings: settings, offers: [draft] });
             fieldValidation.clear();
             var housingFundBase = fields.querySelector('[data-path="housingFundBaseMonthly"]');
-            if (housingFundBase) {
-                housingFundBase.placeholder = "默认按月薪 " +
-                    numberFormatter.format(draft.pay.monthlySalary) + " 元";
-            }
+            var inputs = calculation.results[0].tax.inputs;
+            housingFundBase.placeholder = (inputs.housingFundBaseSource === "cap" ? "按城市上限 " : "默认按月薪 ") +
+                numberFormatter.format(inputs.housingFundBaseMonthly) + " 元";
+            var note = fields.querySelector(".housing-fund-note");
+            note.textContent = ui.housingFundEditorNote(inputs);
+            note.hidden = !note.textContent;
             fields.querySelectorAll("input, select").forEach(function (control) {
                 if (control.dataset.path === "company") {
                     control.setCustomValidity(control.value.trim() ? "" : "请填写公司名称。");
@@ -550,7 +570,7 @@
                 preview.appendChild(item);
             });
             var summary = fields.querySelector(".schedule-summary");
-            if (summary) { summary.textContent = scheduleSummaryText(draft, calculation.results[0]); }
+            if (summary) { summary.textContent = scheduleSummaryText(calculation.results[0]); }
             status.classList.toggle("is-error", hasErrors);
             status.textContent = hasErrors
                 ? "请检查标出的输入。" + (calculation.validation.errors[0] ? calculation.validation.errors[0].message : "")

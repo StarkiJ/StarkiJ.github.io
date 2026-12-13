@@ -7,7 +7,8 @@ const { createDocument } = require("../helpers/dom.js");
 
 const source = fs.readFileSync(path.join(__dirname, "../../tools/offer-compare/js/app.js"), "utf8");
 const dependencies = [
-    "Core", "Model", "Selectors", "Ui", "Editor", "Order", "TaxView", "Storage", "ComparisonView"
+    "Core", "Model", "Selectors", "Ui", "Editor", "Order", "TaxView", "Storage",
+    "ComparisonView", "SettingsView", "HousingFundPolicy"
 ];
 
 for (const missing of dependencies) {

@@ -115,10 +115,17 @@
             );
             appendTaxFormula(
                 body,
+                "公积金月缴存基数",
+                formatPreciseMoney(inputs.housingFundBaseMonthly) + " · " + ui.housingFundBaseNote(inputs)
+            );
+            appendTaxFormula(
+                body,
                 "个人公积金（Offer 比例）",
-                formatPreciseMoney(inputs.housingFundBaseMonthly) + " × " +
-                    formatRate(inputs.housingFundRate) + " × " +
-                    numberFormatter.format(inputs.housingFundMonths) + " = " +
+                (inputs.housingFundRule ? "每月" + ui.housingFundRounding[inputs.housingFundRule.rounding] : "") + "（" +
+                    formatPreciseMoney(inputs.housingFundBaseMonthly) + " × " +
+                    formatRate(inputs.housingFundRate) + "）= " +
+                    formatPreciseMoney(inputs.housingFundMonthlyContribution) + "/月，" +
+                    numberFormatter.format(inputs.housingFundMonths) + " 个月合计 " +
                     formatPreciseMoney(inputs.employeeHousingFund)
             );
             appendTaxFormula(

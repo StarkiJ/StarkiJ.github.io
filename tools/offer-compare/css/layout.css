@@ -50,6 +50,48 @@
     margin-top: 7px;
 }
 
+.housing-fund-presets { overflow-x: auto; }
+.housing-fund-presets table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+.housing-fund-presets :is(th, td) {
+    padding: 0.55rem 0.35rem;
+    border-bottom: 1px solid var(--line);
+    text-align: center;
+}
+.housing-fund-presets thead th {
+    color: var(--muted);
+    background: var(--surface-strong);
+    font-size: 0.875rem;
+}
+.housing-fund-presets td {
+    word-break: keep-all;
+}
+.preset-more:not([hidden]) {
+    display: block;
+    margin: 2px auto 0;
+    min-height: 28px;
+    padding: 2px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--teal-dark);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+}
+.preset-more:hover { text-decoration: underline; }
+
+@media (max-width: 600px) {
+    .housing-fund-presets table { font-size: 0.875rem; }
+    .housing-fund-presets :is(th, td) { padding-inline: 0.125rem; }
+    .housing-fund-presets .preset-unit { display: block; }
+}
+
 .offer-page {
     --sticky-header-height: 63px;
 }
@@ -95,6 +137,10 @@
 
 .assumption-panel > :last-child {
     margin-bottom: 12px;
+}
+
+.assumption-panel > .housing-fund-presets:has(.preset-more:not([hidden])) {
+    margin-bottom: 2px;
 }
 
 .offer-actions {
@@ -198,15 +244,25 @@
 }
 
 .collapsible-tool-content {
+    --method-row-gap: 14px;
     min-width: 0;
-    padding: 14px 20px 20px;
+    padding: var(--method-row-gap) 20px 20px;
+}
+
+.method-content {
+    display: grid;
+    row-gap: var(--method-row-gap);
+}
+.method-content > .inline-notice {
+    margin-top: 0;
+    padding-block-start: var(--method-row-gap);
 }
 
 .method-grid {
     display: grid;
     min-width: 0;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    gap: var(--method-row-gap) 10px;
     margin-top: 0;
 }
 
@@ -295,7 +351,8 @@
     }
 
     .collapsible-tool-content {
-        padding: 12px 15px 16px;
+        --method-row-gap: 12px;
+        padding: var(--method-row-gap) 15px 16px;
     }
 
     .method-grid {

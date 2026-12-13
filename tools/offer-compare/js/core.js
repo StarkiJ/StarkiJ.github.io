@@ -4,12 +4,13 @@
     var api = factory(
         commonJs ? require("./domain.js") : root.OfferCompareDomain,
         commonJs ? require("./tax-policy.js") : root.OfferCompareTaxPolicy,
+        commonJs ? require("./housing-fund-policy.js") : root.OfferCompareHousingFundPolicy,
         commonJs ? require("./state.js") : root.OfferCompareState,
         commonJs ? require("./serialization.js") : root.OfferCompareSerialization
     );
     if (commonJs) { module.exports = api; }
     if (root) { root.OfferCompareCore = api; }
-}(typeof globalThis !== "undefined" ? globalThis : this, function (domain, taxPolicy, state, serialization) {
+}(typeof globalThis !== "undefined" ? globalThis : this, function (domain, taxPolicy, housingFundPolicy, state, serialization) {
     "use strict";
 
     var {
@@ -264,8 +265,8 @@
                 key: "housing-fund-default",
                 category: "三险一金",
                 label: "住房公积金规则",
-                value: "比例未知时按 0%；已知时个人与单位使用相同比例，缴存基数留空则按月薪全额缴纳 " +
-                    settings.housingFundMonths + " 个月，不套用城市缴存上限"
+                value: "个人与单位同率，比例未知时按 0%。手动基数优先；留空按月薪估算，有城市预设时按上限封顶。" +
+                    "按所选年份的当地缴存标准估算，缴纳 " + settings.housingFundMonths + " 个月。"
             },
             {
                 key: "schedule-and-year-defaults",
@@ -298,9 +299,7 @@
         var socialInsuranceRate = offer.socialInsuranceRate === null
             ? settings.socialInsuranceRate
             : offer.socialInsuranceRate;
-        var housingFundBaseMonthly = offer.housingFundBaseMonthly === null
-            ? offer.pay.monthlySalary
-            : offer.housingFundBaseMonthly;
+        var housingFund = housingFundPolicy.calculate(offer, settings.year);
         var annualOvertimePay = calculateAnnualOvertimePay(offer, settings);
         var annualBaseSalary = offer.pay.monthlySalary * 12;
         var annualBonus = offer.pay.monthlySalary * Math.max(0, offer.pay.salaryMonths - 12);
@@ -308,8 +307,7 @@
             offer.pay.otherAnnualCash + annualOvertimePay;
         var employeeSocialInsurance = offer.pay.monthlySalary *
             socialInsuranceRate * settings.socialInsuranceMonths;
-        var employeeHousingFund = housingFundBaseMonthly *
-            offer.housingFundRate * settings.housingFundMonths;
+        var employeeHousingFund = housingFund.monthlyContribution * settings.housingFundMonths;
         var employerHousingFund = employeeHousingFund;
         var baselineDeductions = settings.basicDeduction +
             settings.specialAdditionalDeduction +
@@ -403,7 +401,10 @@
             socialInsuranceRate: socialInsuranceRate,
             socialInsuranceMonths: settings.socialInsuranceMonths,
             employeeHousingFund: employeeHousingFund,
-            housingFundBaseMonthly: housingFundBaseMonthly,
+            housingFundBaseMonthly: housingFund.base,
+            housingFundBaseSource: housingFund.source,
+            housingFundRule: housingFund.rule,
+            housingFundMonthlyContribution: housingFund.monthlyContribution,
             housingFundRate: offer.housingFundRate,
             housingFundMonths: settings.housingFundMonths,
             baselineDeductions: baselineDeductions,
@@ -492,6 +493,9 @@
         createDefaultState: state.createDefaultState,
         validateState: state.validateState,
         stringifyState: serialization.stringifyState,
-        calculateAll: calculateAll
+        calculateAll: calculateAll,
+        housingFundCities: function (year) {
+            return housingFundPolicy.rulesForYear(year).map(function (rule) { return rule.city; });
+        }
     };
 }));

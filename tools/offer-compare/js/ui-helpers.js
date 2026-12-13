@@ -138,6 +138,43 @@
         return numberFormatter.format((Number.isFinite(value) ? value : 0) * 100) + "%";
     }
 
+    function housingFundEditorNote(inputs) {
+        var rule = inputs.housingFundRule;
+        if (inputs.housingFundBaseSource === "manual" && rule && inputs.housingFundBaseMonthly > rule.cap) {
+            return "高于" + rule.city + "参考上限 " + numberFormatter.format(rule.cap) + " 元";
+        }
+        return "";
+    }
+
+    function housingFundPeriod(rule) {
+        var start = rule.year + "." + String(rule.startMonth).padStart(2, "0");
+        if (rule.provisional || rule.openEnded) {
+            return start + (rule.provisional ? " 起（暂行）" : " 起");
+        }
+        var endYear = rule.startMonth === 1 ? rule.year : rule.year + 1;
+        var endMonth = rule.startMonth === 1 ? 12 : rule.startMonth - 1;
+        return start + " – " + endYear + "." + String(endMonth).padStart(2, "0");
+    }
+
+    var housingFundRounding = Object.freeze({
+        round: "四舍五入到元", ceil: "向上取整到元", cent: "估算到分"
+    });
+
+    function housingFundBaseNote(inputs) {
+        var rule = inputs.housingFundRule;
+        var manual = inputs.housingFundBaseSource === "manual";
+        if (!rule) {
+            return manual ? "手动填写" : "按月薪估算（该城市和年度暂无预设）";
+        }
+        var period = rule.year + " 年 " + rule.startMonth + " 月起";
+        var reference = rule.city + " " + period + (rule.provisional ? "暂行上限 " : "上限 ") +
+            numberFormatter.format(rule.cap) + " 元";
+        if (manual) {
+            return "手动填写" + (inputs.housingFundBaseMonthly > rule.cap ? "，高于" : "；参考") + reference;
+        }
+        return (inputs.housingFundBaseSource === "cap" ? "按城市上限封顶" : "按月薪估算") + "（" + reference + "）";
+    }
+
     function ratePercentValue(value) {
         return Number.isFinite(value)
             ? Number((value * 100).toFixed(3))
@@ -182,6 +219,10 @@
         formatMoney: formatMoney,
         formatPreciseMoney: formatPreciseMoney,
         formatRate: formatRate,
+        housingFundBaseNote: housingFundBaseNote,
+        housingFundEditorNote: housingFundEditorNote,
+        housingFundPeriod: housingFundPeriod,
+        housingFundRounding: housingFundRounding,
         ratePercentValue: ratePercentValue,
         formatHours: formatHours,
         formatHourly: formatHourly,
