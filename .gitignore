@@ -10,3 +10,8 @@ Thumbs.db
 !/tools/family-atlas/data/README.md
 
 /docs/Interview/
+
+# The local notebook lives in a separate repository beside this one.
+/notes/
+/content/notes/
+/StarkiJ.notes/

@@ -12,6 +12,9 @@ async function visit(path, ready) {
 try {
     // Headless Edge can leave the test tab in the background and skip focus events.
     await client.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await visit("/index.html", "document.querySelector('.home-shell') && document.readyState === 'complete'");
+    assert.equal(await evaluate(client, `document.querySelector('#notes, .site-nav a[href*="notes"]') === null`), true);
+    assert.equal(await evaluate(client, `Array.from(document.scripts).some(script => script.src.includes("StarkiJ.notes"))`), false);
     await visit("/tools/text-diff/index.html", "typeof window.TextDiffCore === 'object'");
     const readStats = side => evaluate(client, `Array.from(document.querySelectorAll('#${side}TextStats dd'), e => Number(e.textContent))`);
     const emptyStats = [0, 0, 0, 0, 0];
@@ -127,19 +130,6 @@ try {
         assert.equal(await evaluate(client, "gameState"), "playing");
         await evaluate(client, "document.querySelector('#pauseButton').click()");
         assert.equal(await evaluate(client, "gameState"), "paused");
-    }
-
-    await visit("/notes/index.html", "document.querySelector('.note-search')?.hidden === false");
-    for (const [query, slug] of [["ART", "art-runtime"], ["JVM", "jvm-hotspot"], ["LLVM", "llvm-compiler"]]) {
-        await evaluate(client, `
-            document.querySelector('#note-search-input').value = ${JSON.stringify(query)};
-            document.querySelector('#note-search-input').dispatchEvent(new Event('input'));
-        `);
-        await waitFor(client, `document.querySelector('#note-search-results a')?.getAttribute('href') === './${slug}/index.html'`, `${query} search did not lead to its article`);
-        await visit(`/notes/${slug}/index.html`, "document.querySelector('#note-title') !== null");
-        assert.ok((await evaluate(client, "document.querySelector('#note-title').textContent")).startsWith(query));
-        assert.ok((await evaluate(client, "document.querySelectorAll('.note-toc a').length")) > 3);
-        await visit("/notes/index.html", "document.querySelector('.note-search')?.hidden === false");
     }
 
     assert.deepEqual(runtimeErrors, []);

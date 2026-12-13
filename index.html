@@ -17,7 +17,6 @@
     <link rel="canonical" href="https://starkij.github.io/index.html">
     <link rel="icon" href="images/head.jpg">
     <link rel="stylesheet" href="styles.css">
-    <script src="home.js" defer></script>
     <script type="application/ld+json">
         {
             "@context": "https://schema.org",
@@ -27,6 +26,7 @@
             "sameAs": ["https://github.com/StarkiJ"]
         }
     </script>
+    <script src="./site-navigation.js" defer></script>
 </head>
 
 <body class="home-page">
@@ -40,7 +40,6 @@
                 <a href="#about">关于</a>
                 <a href="#tools">工具</a>
                 <a href="#games">游戏</a>
-                <a href="#notes">笔记</a>
                 <a href="https://github.com/StarkiJ" target="_blank" rel="me noreferrer">GitHub</a>
             </nav>
         </div>
@@ -159,43 +158,6 @@
                     </div>
                 </a>
             </div>
-        </section>
-
-        <section class="section-block" id="notes" aria-labelledby="notes-title">
-            <div class="section-heading">
-                <p class="section-kicker">Notes</p>
-                <h2 id="notes-title">笔记</h2>
-            </div>
-
-            <!-- generated:featured-notes:start -->
-<div class="link-grid">
-    <a class="link-card" href="./notes/cpp-interview-roadmap/index.html">
-        <span class="card-label">01</span>
-        <div><h3>C++ 核心知识</h3><p>按语言与对象、生命周期与资源、泛型与标准库、并发、构建与调试五部分梳理 C++。</p></div>
-    </a>
-    <a class="link-card" href="./notes/cpp-shared-ptr/index.html">
-        <span class="card-label">02</span>
-        <div><h3>共享指针实现</h3><p>从控制块和所有权不变量出发，实现拷贝、移动、赋值与资源释放。</p></div>
-    </a>
-    <a class="link-card" href="./notes/cpp-stable-handles/index.html">
-        <span class="card-label">03</span>
-        <div><h3>稳定句柄与对象身份</h3><p>区分地址、位置和身份，处理扩容、重排、删除与槽位复用。</p></div>
-    </a>
-    <a class="link-card" href="./notes/operating-systems/index.html">
-        <span class="card-label">04</span>
-        <div><h3>操作系统基础</h3><p>从进程与系统调用，到地址转换、缺页、mmap 和动态内存分配，再理解通信、同步与信号。</p></div>
-    </a>
-    <a class="link-card" href="./notes/network-basics/index.html">
-        <span class="card-label">05</span>
-        <div><h3>网络基础</h3><p>从端点与字节流出发，理解可靠传输、消息边界以及 HTTP/HTTPS。</p></div>
-    </a>
-    <a class="link-card" href="./notes/llvm-compiler/index.html">
-        <span class="card-label">06</span>
-        <div><h3>LLVM：IR、优化与代码生成</h3><p>以 LLVM IR 为实例，理解 CFG、SSA、phi、优化 pass 和目标代码生成。</p></div>
-    </a>
-</div>
-<p><a class="back-link" href="./notes/index.html">查看全部 15 篇笔记 →</a></p>
-<!-- generated:featured-notes:end -->
         </section>
     </main>
 

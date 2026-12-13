@@ -1,11 +1,26 @@
 (() => {
+    if (location.protocol !== "file:") {
+        trackHomeSections();
+        return;
+    }
+
+    // Resolve from this shared script, including on nested tool and game pages.
+    // Wait for the optional section before collecting the homepage anchors.
+    const entry = document.createElement("script");
+    entry.src = new URL("../StarkiJ.notes/entry.js", document.currentScript.src).href;
+    entry.onload = entry.onerror = trackHomeSections;
+    document.head.append(entry);
+})();
+
+function trackHomeSections() {
     const header = document.querySelector(".home-page .site-header");
+    if (!header) return;
     const sectionLinks = Array.from(document.querySelectorAll('.home-page .site-nav a[href^="#"]'));
     const sections = sectionLinks
         .map((link) => document.querySelector(link.getAttribute("href")))
         .filter(Boolean);
 
-    if (!header || sections.length === 0) {
+    if (sections.length === 0) {
         return;
     }
 
@@ -54,4 +69,4 @@
     window.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate);
     updateNavigation();
-})();
+}
