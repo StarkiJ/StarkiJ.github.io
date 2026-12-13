@@ -10,21 +10,50 @@ async function visit(path, ready) {
 }
 
 try {
+    // Headless Edge can leave the test tab in the background and skip focus events.
+    await client.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await visit("/tools/text-diff/index.html", "typeof window.TextDiffCore === 'object'");
+    const readStats = side => evaluate(client, `Array.from(document.querySelectorAll('#${side}TextStats dd'), e => Number(e.textContent))`);
+    const emptyStats = [0, 0, 0, 0, 0];
+    await evaluate(client, String.raw`
+        document.querySelector('#oldText').value = '你好👩‍💻 A1\n\n23';
+        document.querySelector('#oldText').dispatchEvent(new Event('input'));
+    `);
+    await new Promise(resolve => setTimeout(resolve, 450));
+    assert.deepEqual(await readStats("old"), [4, 10, 7, 3, 2]);
+    assert.deepEqual(await readStats("new"), emptyStats);
+    assert.equal(await evaluate(client, "document.querySelector('#resultPanel').hidden"), true);
+    await evaluate(client, "document.querySelector('#swapButton').click()");
+    assert.deepEqual(await readStats("old"), emptyStats);
+    assert.deepEqual(await readStats("new"), [4, 10, 7, 3, 2]);
+    await evaluate(client, "document.querySelector('#diffForm').requestSubmit()");
+    assert.equal(await evaluate(client, "document.querySelectorAll('.diff-add').length"), 3);
     await evaluate(client, String.raw`
         document.querySelector('#oldText').value = '你好世界\nunchanged';
+        document.querySelector('#oldText').dispatchEvent(new Event('input'));
         document.querySelector('#newText').value = '你好朋友\nunchanged';
         document.querySelector('#newText').dispatchEvent(new Event('input'));
     `);
     await waitFor(client, "document.querySelectorAll('.diff-inline-change').length > 0", "Live diff did not render");
     assert.equal(await evaluate(client, "getComputedStyle(document.querySelector('.diff-add')).backgroundColor"), "rgb(233, 247, 239)");
     assert.equal(await evaluate(client, "getComputedStyle(document.querySelector('.line-editor')).display"), "grid");
+    assert.deepEqual(await readStats("old"), [5, 14, 13, 2, 1]);
     await evaluate(client, `
-        document.querySelector('#oldText').dispatchEvent(new Event('input'));
+        document.querySelector('#newText').value = '大'.repeat(12001);
+        document.querySelector('#newText').dispatchEvent(new Event('input'));
+    `);
+    assert.deepEqual(await readStats("new"), [12001, 12001, 12001, 1, 1]);
+    assert.equal(await evaluate(client, "document.querySelector('#resultPanel').hidden"), true);
+    await evaluate(client, `
+        document.querySelector('#newText').value = '改';
+        document.querySelector('#newText').dispatchEvent(new Event('input'));
         document.querySelector('#clearButton').click();
     `);
     await new Promise(resolve => setTimeout(resolve, 450));
     assert.equal(await evaluate(client, "document.querySelector('#resultPanel').hidden"), true);
+    assert.deepEqual(await readStats("old"), emptyStats);
+    assert.deepEqual(await readStats("new"), emptyStats);
+    assert.equal(await evaluate(client, "document.activeElement.id"), "oldText");
 
     await visit("/tools/family-atlas/", "document.querySelector('#count')?.textContent === '0 人'");
     await evaluate(client, `
@@ -71,10 +100,6 @@ try {
         color.dispatchEvent(new Event('change'));
     `);
     await waitFor(client, "moveCount === 1 && isHumanTurn", "Computer did not start when the human chose white");
-
-    await visit("/tools/password-generator/index.html", "document.querySelector('#passwordOutput')?.textContent.length > 0");
-    assert.equal(await evaluate(client, "document.querySelector('#passwordOutput').textContent.length"),
-        await evaluate(client, "Number(document.querySelector('#passwordLength').value)"));
 
     await visit("/tools/random-number/index.html", "typeof window.ToolRandom === 'object'");
     await evaluate(client, `

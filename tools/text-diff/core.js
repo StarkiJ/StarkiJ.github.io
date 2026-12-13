@@ -7,6 +7,9 @@
 
     const maxInlineDiffCellsPerBlock = 2000000;
     const maxLinePairComparisons = 400;
+    const graphemeSegmenter = typeof Intl.Segmenter === "function"
+        ? new Intl.Segmenter("zh-CN", { granularity: "grapheme" })
+        : null;
 
     function buildLcsTable(left, right) {
         const rowCount = left.length + 1;
@@ -37,7 +40,29 @@
             return [];
         }
 
-        return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+        return text.split(/\r\n?|\n/);
+    }
+
+    function getTextStats(text) {
+        const normalized = text.replace(/\r\n?/g, "\n");
+        const trimmed = normalized.trim();
+        const han = normalized.match(/\p{Script=Han}/gu) || [];
+        const words = normalized.match(/[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)?/g) || [];
+        let charCount = 0;
+        let charNoSpaceCount = 0;
+
+        for (const item of graphemeSegmenter?.segment(normalized) ?? normalized) {
+            charCount += 1;
+            if (!/^\s+$/u.test(item.segment ?? item)) charNoSpaceCount += 1;
+        }
+
+        return {
+            charCount,
+            charNoSpaceCount,
+            wordCount: han.length + words.length,
+            lineCount: trimmed ? splitLines(normalized).length : 0,
+            paragraphCount: trimmed ? trimmed.split(/\n\s*\n/).length : 0
+        };
     }
 
     function buildCharacterDiff(oldText, newText) {
@@ -258,5 +283,5 @@
         return diffLines.reverse();
     }
 
-    return { splitLines, buildLineDiff, buildCharacterDiff, annotateInlineDifferences };
+    return { splitLines, getTextStats, buildLineDiff, buildCharacterDiff, annotateInlineDifferences };
 }));

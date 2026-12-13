@@ -1,10 +1,27 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { splitLines, buildLineDiff, buildCharacterDiff, annotateInlineDifferences } = require("../../tools/text-diff/core.js");
+const { splitLines, getTextStats, buildLineDiff, buildCharacterDiff, annotateInlineDifferences } = require("../../tools/text-diff/core.js");
 
 test("line splitting preserves empty lines while normalizing newline formats", () => {
     assert.deepEqual(splitLines("a\r\nb\rc\n"), ["a", "b", "c", ""]);
     assert.deepEqual(splitLines(""), []);
+});
+
+test("text statistics count graphemes, exclude whitespace and split paragraphs on blank lines", () => {
+    assert.deepEqual(getTextStats("你好👩‍💻 A1\r\n\r\n23\r"), {
+        charCount: 11, charNoSpaceCount: 7, wordCount: 4, lineCount: 4, paragraphCount: 2
+    });
+    assert.equal(getTextStats("e\u0301").charCount, 1);
+    assert.equal(getTextStats("中英文 don't re-use 2026").wordCount, 6);
+    assert.equal(getTextStats("甲\n乙\n \t\n\n丙").paragraphCount, 2);
+});
+
+test("empty and whitespace-only inputs have no words, lines or paragraphs", () => {
+    for (const text of ["", " \t\n　"]) {
+        assert.deepEqual(getTextStats(text), {
+            charCount: text.length, charNoSpaceCount: 0, wordCount: 0, lineCount: 0, paragraphCount: 0
+        });
+    }
 });
 
 test("diff reconstructs both inputs and keeps the longest common subsequence", () => {

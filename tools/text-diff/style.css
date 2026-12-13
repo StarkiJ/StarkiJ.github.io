@@ -13,7 +13,7 @@
 }
 
 .line-numbers {
-    min-height: 280px;
+    contain: size;
     margin: 0;
     border-right: 1px solid var(--line);
     background: var(--surface-strong);
@@ -30,6 +30,7 @@
 .editor-input-wrap {
     position: relative;
     min-width: 0;
+    overflow: hidden;
     background: #ffffff;
 }
 
@@ -37,7 +38,6 @@
     position: absolute;
     inset: 0;
     z-index: 0;
-    overflow: hidden;
     padding: 12px 14px;
     color: transparent;
     font-family: Consolas, "SFMono-Regular", "Liberation Mono", Menlo, monospace;
@@ -47,6 +47,7 @@
 }
 
 .editor-highlight-line {
+    min-width: max-content;
     min-height: 1.5em;
 }
 
@@ -74,6 +75,7 @@
 .field textarea.diff-textarea {
     position: relative;
     z-index: 1;
+    display: block;
     min-height: 280px;
     border: 0;
     border-radius: 0;
@@ -89,9 +91,37 @@
     outline: 0;
 }
 
+.text-stats {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin: 0;
+    border-top: 1px solid var(--line);
+    padding: 10px 0;
+    background: var(--bg);
+    text-align: center;
+    line-height: 1.4;
+}
+
+.text-stats > div + div {
+    border-left: 1px solid var(--line);
+}
+
+.text-stats dt {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.text-stats dd {
+    margin: 3px 0 0;
+    overflow-wrap: anywhere;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
 .diff-stats {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
     margin-top: 18px;
 }
@@ -168,9 +198,21 @@
     background: #ffc8d1;
 }
 
-@media (max-width: 820px) {
-    .diff-stats {
-        grid-template-columns: 1fr;
+@media (max-width: 520px) {
+    .tool-panel {
+        padding: 16px;
     }
 
+    .text-stats dt {
+        font-size: 0.75rem;
+    }
+
+    .form-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .stat-item {
+        padding: 10px;
+    }
 }

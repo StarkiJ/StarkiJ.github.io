@@ -23,7 +23,7 @@ test("53-bit sampling supports wide ranges and rejects the biased tail", () => {
     assert.equal(rows.length, 0);
 });
 
-test("password-grade sampling never silently falls back to Math.random", () => {
+test("random sampling only falls back to Math.random with explicit opt-in", () => {
     assert.throws(() => create({ random: assert.fail }).integer(10), /安全随机数不可用/);
     assert.equal(create({ allowInsecure: true, random: () => 0.9 }).integer(10), 9);
 });

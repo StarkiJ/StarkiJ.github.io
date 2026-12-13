@@ -16,25 +16,49 @@ const diffOutput = document.getElementById("diffOutput");
 let latestDiffText = "";
 let liveCompareTimer;
 const liveCompareMaxCharacters = 12000;
-const { splitLines, buildLineDiff, annotateInlineDifferences } = window.TextDiffCore;
+const { splitLines, getTextStats, buildLineDiff, annotateInlineDifferences } = window.TextDiffCore;
 
-function updateLineNumbers(textarea, lineNumberElement) {
-    const lineCount = Math.max(1, splitLines(textarea.value).length);
-    lineNumberElement.textContent = Array.from({ length: lineCount }, (_, index) => index + 1).join("\n");
-    lineNumberElement.scrollTop = textarea.scrollTop;
+function setupEditor(textarea, lineNumbers, highlightLayer, statsContainer) {
+    const fields = [
+        ["wordCount", "估算字数", "汉字逐字计数，英文和数字按连续词计数"],
+        ["charCount", "字符数", "包含空格和换行"],
+        ["charNoSpaceCount", "不含空白", "不计空格、制表符和换行等空白字符"],
+        ["lineCount", "行数"],
+        ["paragraphCount", "段落数", "以空行分段"]
+    ].map(([key, label, hint]) => {
+        const item = document.createElement("div");
+        const term = document.createElement("dt");
+        const value = document.createElement("dd");
+        term.textContent = label;
+        if (hint) item.title = hint;
+        item.append(term, value);
+        statsContainer.appendChild(item);
+        return { key, value };
+    });
+
+    function syncScroll() {
+        lineNumbers.scrollTop = textarea.scrollTop;
+        highlightLayer.style.transform = `translate(${-textarea.scrollLeft}px, ${-textarea.scrollTop}px)`;
+    }
+    textarea.addEventListener("scroll", syncScroll);
+    let previousText;
+
+    return () => {
+        const text = textarea.value;
+        if (text === previousText) return;
+        previousText = text;
+        const stats = getTextStats(text);
+        for (const { key, value } of fields) {
+            value.textContent = stats[key];
+        }
+        const lineCount = stats.lineCount || Math.max(1, splitLines(text).length);
+        lineNumbers.textContent = Array.from({ length: lineCount }, (_, index) => index + 1).join("\n");
+        syncScroll();
+    };
 }
 
-function syncEditorScroll(textarea, lineNumberElement, highlightLayer) {
-    lineNumberElement.scrollTop = textarea.scrollTop;
-    highlightLayer.style.transform = `translateY(${-textarea.scrollTop}px)`;
-}
-
-function updateAllLineNumbers() {
-    updateLineNumbers(oldTextInput, oldLineNumbers);
-    updateLineNumbers(newTextInput, newLineNumbers);
-    syncEditorScroll(oldTextInput, oldLineNumbers, oldHighlightLayer);
-    syncEditorScroll(newTextInput, newLineNumbers, newHighlightLayer);
-}
+const updateOldEditor = setupEditor(oldTextInput, oldLineNumbers, oldHighlightLayer, document.getElementById("oldTextStats"));
+const updateNewEditor = setupEditor(newTextInput, newLineNumbers, newHighlightLayer, document.getElementById("newTextStats"));
 
 function appendInlineParts(container, parts, changeClassName) {
     parts.forEach((part) => {
@@ -70,8 +94,8 @@ function renderEditorHighlights(layer, lineCount, states) {
 }
 
 function clearEditorHighlights() {
-    renderEditorHighlights(oldHighlightLayer, splitLines(oldTextInput.value).length, []);
-    renderEditorHighlights(newHighlightLayer, splitLines(newTextInput.value).length, []);
+    oldHighlightLayer.replaceChildren();
+    newHighlightLayer.replaceChildren();
 }
 
 function renderInlineHighlights(diffLines, oldLineCount, newLineCount) {
@@ -94,12 +118,15 @@ function renderInlineHighlights(diffLines, oldLineCount, newLineCount) {
 }
 
 function scheduleLiveCompare() {
-    updateAllLineNumbers();
+    updateOldEditor();
+    updateNewEditor();
     window.clearTimeout(liveCompareTimer);
+    copyButton.textContent = "复制 diff";
+    latestDiffText = "";
 
-    if (oldTextInput.value.length + newTextInput.value.length > liveCompareMaxCharacters) {
+    if (!oldTextInput.value || !newTextInput.value ||
+            oldTextInput.value.length + newTextInput.value.length > liveCompareMaxCharacters) {
         resultPanel.hidden = true;
-        latestDiffText = "";
         clearEditorHighlights();
         return;
     }
@@ -188,6 +215,7 @@ function renderDiff(diffLines) {
 
 function compareTexts(event) {
     event.preventDefault();
+    window.clearTimeout(liveCompareTimer);
 
     const oldLines = splitLines(oldTextInput.value);
     const newLines = splitLines(newTextInput.value);
@@ -227,18 +255,17 @@ function compareTexts(event) {
 
 function swapTexts() {
     [oldTextInput.value, newTextInput.value] = [newTextInput.value, oldTextInput.value];
-    updateAllLineNumbers();
-    diffForm.dispatchEvent(new Event("submit"));
+    updateOldEditor();
+    updateNewEditor();
+    if ((oldTextInput.value && newTextInput.value) || latestDiffText) {
+        diffForm.dispatchEvent(new Event("submit"));
+    }
 }
 
 function clearTexts() {
-    window.clearTimeout(liveCompareTimer);
     oldTextInput.value = "";
     newTextInput.value = "";
-    resultPanel.hidden = true;
-    latestDiffText = "";
-    updateAllLineNumbers();
-    clearEditorHighlights();
+    scheduleLiveCompare();
     oldTextInput.focus();
 }
 
@@ -267,10 +294,8 @@ async function copyDiff() {
 diffForm.addEventListener("submit", compareTexts);
 oldTextInput.addEventListener("input", scheduleLiveCompare);
 newTextInput.addEventListener("input", scheduleLiveCompare);
-oldTextInput.addEventListener("scroll", () => syncEditorScroll(oldTextInput, oldLineNumbers, oldHighlightLayer));
-newTextInput.addEventListener("scroll", () => syncEditorScroll(newTextInput, newLineNumbers, newHighlightLayer));
 swapButton.addEventListener("click", swapTexts);
 clearButton.addEventListener("click", clearTexts);
 copyButton.addEventListener("click", copyDiff);
-updateAllLineNumbers();
-clearEditorHighlights();
+updateOldEditor();
+updateNewEditor();
