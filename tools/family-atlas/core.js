@@ -3,7 +3,7 @@
     else root.FamilyAtlas = factory(root.FamilyAtlasLayout);
 }(globalThis, function (treeLayout) {
     "use strict";
-    const { createTreeLayout, treeBranches, alignChildren, centerFamilyBranches, orderBranchLanes } = treeLayout;
+    const { createTreeLayout, treeBranches, centerFamilyBranches, orderBranchLanes } = treeLayout;
 
     function emptyFamily() {
         return { version: 3, people: [], relations: [] };
@@ -490,11 +490,16 @@
             }
             return distance;
         }
+        const siblingGroups = new Map();
         function siblingGroup(id) {
-            const group = siblingChain(id);
-            group.add(id);
-            for (const step of neighbors(id)) if (step.role === "sibling") group.add(step.id);
-            return [...group];
+            if (!siblingGroups.has(id)) {
+                const group = siblingChain(id);
+                group.add(id);
+                for (const step of neighbors(id)) if (step.role === "sibling") group.add(step.id);
+                siblingGroups.set(id, [...group]);
+            }
+            // The member picker sorts its own copy.
+            return siblingGroups.get(id).slice();
         }
         const layout = createTreeLayout({
             relations: data.relations, people, links, parentsOf, generations, distances,
@@ -502,5 +507,5 @@
         });
         return { people, neighbors, siblingGroup, path, term, generations, describePath, ...layout };
     }
-    return { emptyFamily, relativeEdge, linkRelatives, missingParentLinks, validate, graph, birthLabel, treeBranches, alignChildren, centerFamilyBranches, orderBranchLanes };
+    return { emptyFamily, relativeEdge, linkRelatives, missingParentLinks, validate, graph, birthLabel, treeBranches, centerFamilyBranches, orderBranchLanes };
 }));

@@ -2,6 +2,116 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { emptyFamily, relativeEdge, linkRelatives, missingParentLinks, graph, validate, birthLabel, treeBranches, centerFamilyBranches, orderBranchLanes } = require("../../tools/family-atlas/core.js");
 
+function familyFixture({ groups, couples = [], ranks = {}, women = [], siblings = [] }) {
+    const female = new Set([...women, ...couples.map(([, wife]) => wife)]);
+    const ids = new Set([...groups, ...couples, ...siblings].flat());
+    const people = [...ids].map(id => ({
+        id, name: id, gender: female.has(id) ? "female" : "male", birthOrder: ranks[id], note: ""
+    }));
+    const relations = [
+        ...groups.flatMap(([parent, ...children]) => children.map(child => relativeEdge(parent, child, "child"))),
+        ...couples.map(([a, b]) => relativeEdge(a, b, "partner")),
+        ...siblings.map(([a, b]) => relativeEdge(a, b, "sibling"))
+    ];
+    return { ...emptyFamily(), people, relations };
+}
+
+function checkLayout({ rows, slots, branches }) {
+    const visible = rows.flat();
+    assert.equal(visible.length, new Set(visible).size);
+    assert.deepEqual(new Set(slots.keys()), new Set(visible));
+    for (const row of rows) {
+        for (const [i, id] of row.entries()) {
+            assert.ok(Number.isFinite(slots.get(id)));
+            if (i) assert.ok(slots.get(id) - slots.get(row[i - 1]) >= 2 - 0.0001, "overlapping cards");
+        }
+    }
+    const bounds = ids => {
+        const xs = ids.map(id => slots.get(id));
+        return [Math.min(...xs), Math.max(...xs)];
+    };
+    for (const { parents, children } of branches.families) {
+        const [left, right] = bounds(parents), [first, last] = bounds(children);
+        if (children.length === 1) {
+            assert.ok(Math.abs(first - (left + right) / 2) < 0.0001, "misaligned child: " + children[0]);
+        } else {
+            assert.ok(first <= left + 0.0001 && last >= right - 0.0001, "parents beyond children: " + parents);
+        }
+    }
+}
+
+function checkViewpoints(data, viewpoints, ranges) {
+    for (const relations of [data.relations, data.relations.slice().reverse()]) {
+        const family = graph(validate({ ...data, relations }));
+        for (const focus of viewpoints) {
+            for (const steps of ranges) checkLayout(family.layoutTree(focus, steps));
+        }
+    }
+}
+
+test("a child's parent row follows the grandparents just like the couple's own row", () => {
+    const data = familyFixture({
+        groups: [["grandfather", "mother", "younger", "older"], ["grandmother", "mother", "younger", "older"],
+            ["mother", "focus"], ["father", "focus"], ["older", "a"], ["spouseA", "a"],
+            ["younger", "b"], ["spouseB", "b"], ["focus", "child"], ["partner", "child"]],
+        couples: [["grandfather", "grandmother"], ["father", "mother"], ["spouseA", "older"],
+            ["spouseB", "younger"], ["partner", "focus"]],
+        ranks: { mother: 1, older: 2, younger: 3 }
+    });
+    checkViewpoints(data, ["child", "focus", "partner"], [2, 3, 4, 5]);
+});
+
+test("ancestral siblings with separate descendants stay above their own branches", () => {
+    const data = familyFixture({
+        groups: [["root", "first", "early", "third", "late", "last"], ["early", "a", "b"], ["late", "c"],
+            ["b", "grandfather"], ["c", "left", "right", "end"], ["right", "cousin"],
+            ["grandfather", "uncle", "father"], ["grandmother", "uncle", "father"],
+            ["father", "child"], ["mother", "child"], ["uncle", "peer"]],
+        couples: [["grandfather", "grandmother"], ["father", "mother"]],
+        ranks: { first: 1, early: 2, third: 3, late: 4, last: 5, a: 1, b: 2, left: 1, right: 2, end: 3, uncle: 1, father: 2 }
+    });
+    checkViewpoints(data, ["father", "mother", "child", "peer"], [5, 6, 7, 8]);
+});
+
+test("a lone parent's married sibling keeps the in-laws together across viewpoints", () => {
+    const data = familyFixture({
+        groups: [["grandpa", "parent", "uncle"], ["grandma", "parent", "uncle"],
+            ["other", "aunt", "older", "younger"], ["parent", "focus"],
+            ["uncle", "cousin"], ["aunt", "cousin"], ["older", "a"], ["younger", "b"]],
+        couples: [["grandpa", "grandma"], ["uncle", "aunt"]],
+        ranks: { parent: 1, uncle: 2, older: 1, aunt: 2, younger: 3 },
+        women: ["older", "younger"]
+    });
+    for (const relations of [data.relations, data.relations.slice().reverse()]) {
+        const family = graph(validate({ ...data, relations }));
+        for (const focus of ["focus", "parent", "uncle", "cousin"]) {
+            const layout = family.layoutTree(focus);
+            checkLayout(layout);
+            assert.deepEqual(layout.rows.find(row => row.includes("parent")), ["parent", "uncle", "aunt", "older", "younger"]);
+            assert.ok(Math.abs(layout.slots.get("aunt") - layout.slots.get("uncle") - 2) < 0.0001);
+        }
+    }
+});
+
+test("sibling caches isolate callers and keep overlapping half-sibling groups distinct", () => {
+    const data = familyFixture({ groups: [["p", "a", "b"], ["q", "b", "c"]], ranks: { b: 2, c: 1 } });
+    const family = graph(validate(data));
+    family.siblingGroup("b").pop();
+    assert.deepEqual(new Set(family.siblingGroup("b")), new Set(["a", "b", "c"]));
+    assert.deepEqual(new Set(family.siblingGroup("a")), new Set(["a", "b"]));
+    assert.deepEqual(family.coupleBlocks(["a", "b", "c"]), [["a"], ["c"], ["b"]]);
+});
+
+test("parent connectors use the marriage line only for shared children", () => {
+    const { people, relations } = familyFixture({
+        groups: [["a", "shared", "own"], ["b", "shared"], ["c", "own"]], couples: [["b", "a"]]
+    });
+    const branches = treeBranches(relations, people.map(p => p.id));
+    const pinsFor = child => branches.parentPins(branches.families.find(f => f.children.includes(child)).parents);
+    assert.deepEqual(pinsFor("shared"), [["b", "a"]]);
+    assert.deepEqual(pinsFor("own"), [["a"], ["c"]]);
+});
+
 test("households trade places only when the two neighboring generations benefit overall", () => {
     const ids = ["a", "b", "partner", "x", "y", "upper"];
     const data = emptyFamily();
@@ -80,6 +190,9 @@ test("a grandchild's view reserves room for both ancestral branches before cente
         { parents: ["视角父亲", "母亲"], children: ["视角人物"] }
     ];
     const slots = new Map(rows.flatMap(row => row.map((id, i) => [id, 2 * i])));
+    // Leave spare room in the aunt's marriage even after the paternal
+    // branch expands to span both grandparents.
+    slots.set("小姨", slots.get("小姨") + 6);
     const originalWidth = slots.get("祖母") - slots.get("祖父");
     const baseline = new Map(slots);
     centerFamilyBranches(rows, families, baseline);
@@ -101,20 +214,18 @@ test("a grandchild's view reserves room for both ancestral branches before cente
         assert.ok(Math.abs(center - (slots.get(children[0]) + slots.get(children.at(-1))) / 2) < 0.0001);
     }
     assert.ok(slots.get("祖母") - slots.get("祖父") > originalWidth);
+    assert.ok(slots.get("祖父") >= slots.get("父方手足"));
+    assert.ok(slots.get("祖母") <= slots.get("视角父亲"));
 });
 
 test("a child and a parent see compact sibling households with centered child branches", () => {
-    const data = emptyFamily();
     const families = [
         ["祖父", "视角父亲", "父方手足"], ["祖母", "视角父亲", "父方手足"], ["外祖父", "母亲", "大姨", "小姨"],
         ["视角父亲", "视角人物"], ["母亲", "视角人物"], ["祖母的父亲", "祖母", "姑婆"],
         ["小姨", "表兄", "表妹"], ["小姨配偶", "表兄", "表妹"]
     ];
     const couples = [["视角父亲", "母亲"], ["大姨配偶", "大姨"]];
-    data.relations = families.flatMap(([parent, ...children]) => children.map(id => relativeEdge(parent, id, "child")));
-    data.relations.push(...couples.map(([a, b]) => relativeEdge(a, b, "partner")));
-    const women = new Set(["祖母", "母亲", "大姨", "小姨", "姑婆", "表妹"]);
-    data.people = [...new Set([...families, ...couples].flat())].map(id => ({ id, name: id, gender: women.has(id) ? "female" : "male", note: "" }));
+    const data = familyFixture({ groups: families, couples, women: ["祖母", "小姨", "姑婆", "表妹"] });
     const beforeMarriage = graph(validate(data));
     assert.equal(beforeMarriage.path("视角人物", "小姨配偶").length, 4);
     assert.ok(!beforeMarriage.layoutTree("视角人物", 3).rows.flat().includes("小姨配偶"));
@@ -140,31 +251,193 @@ test("a child and a parent see compact sibling households with centered child br
     }
 });
 
-test("parents widen only as needed between the paternal and maternal sibling households", () => {
+test("cousins beside a focal couple follow their parents, not discovery order", () => {
+    const ranks = { mother: 1, auntA: 2, auntB: 3, auntC: 4, uncle: 1, spouseA: 2 };
+    const couples = [["partner", "focus"], ["father", "mother"], ["spouseA", "auntA"],
+        ["spouseB", "auntB"], ["spouseC", "auntC"], ["cousinB", "partnerB"]];
+    const groups = [
+        ["grandparent", "mother", "auntA", "auntC", "auntB"],
+        ["mother", "focus", "sister"], ["father", "focus", "sister"],
+        ["auntA", "cousinA"], ["spouseA", "cousinA"], ["auntB", "cousinB"], ["spouseB", "cousinB"],
+        ["auntC", "cousinC"], ["spouseC", "cousinC"], ["uncle", "otherChild"]
+    ];
+    const data = familyFixture({ groups, couples, ranks, women: ["sister"], siblings: [["spouseA", "uncle"]] });
+    // At four steps a spouse appears. At five the last child discovered
+    // belongs under the single parent to the left of all three couples.
+    const expectedPeers = [
+        [3, ["cousinA", "cousinB", "cousinC"]],
+        [4, ["cousinA", "cousinB", "partnerB", "cousinC"]],
+        [5, ["otherChild", "cousinA", "cousinB", "partnerB", "cousinC"]]
+    ];
+    for (const relations of [data.relations, data.relations.slice().reverse()]) {
+        const family = graph(validate({ ...data, relations }));
+        for (const [steps, peers] of expectedPeers) {
+            const { rows, slots, focusRow } = family.layoutTree("focus", steps);
+            const midpoint = (a, b) => (slots.get(a) + slots.get(b)) / 2;
+            assert.deepEqual(rows[focusRow], ["partner", "focus", "sister", ...peers]);
+            for (const letter of ["A", "B", "C"]) {
+                assert.ok(Math.abs(slots.get("cousin" + letter) - midpoint("aunt" + letter, "spouse" + letter)) < 0.0001);
+            }
+            if (steps >= 5) assert.ok(Math.abs(slots.get("otherChild") - slots.get("uncle")) < 0.0001);
+        }
+    }
+});
+
+test("both spouses and their child see the same spacing in the older generation's sibling households", () => {
+    const sisters = ["mother", "aunt", "younger"];
+    const couples = [["partner", "focus"], ["father", "mother"], ["uncle", "aunt"],
+        ["inLaw", "younger"], ["grandfather", "grandmother"]];
+    const groups = [["ancestor", "older", "third", "fourth", "grandfather"],
+        ["grandfather", ...sisters], ["grandmother", ...sisters], ["other", "brother", "uncle"],
+        ["father", "focus"], ["mother", "focus"], ["uncle", "cousin"], ["aunt", "cousin"],
+        ["inLaw", "child"], ["younger", "child"]];
+    const data = familyFixture({
+        groups: [...groups, ["focus", "grandchild"], ["partner", "grandchild"]], couples,
+        ranks: { mother: 1, aunt: 2, younger: 3 }
+    });
+    for (const withParents of [false, true]) {
+        if (withParents) {
+            for (const [id, gender] of [["dad", "male"], ["mom", "female"]]) {
+                data.people.push({ id, name: id, gender, note: "" });
+                data.relations.push(relativeEdge(id, "partner", "child"));
+            }
+            data.relations.push(relativeEdge("dad", "mom", "partner"));
+        }
+        const family = graph(validate(data));
+        for (const focus of ["focus", "partner", "grandchild"]) {
+            const { slots } = family.layoutTree(focus);
+            for (const [a, b, child] of [["uncle", "aunt", "cousin"], ["inLaw", "younger", "child"]]) {
+                assert.ok(Math.abs(slots.get(b) - slots.get(a) - 2) < 0.0001);
+                assert.ok(Math.abs(slots.get(child) - slots.get(a) - 1) < 0.0001);
+            }
+        }
+    }
+});
+
+test("ranked siblings can use the free side of a couple only without child branches", () => {
     const data = emptyFamily();
+    const siblings = ["older", "grandfather", "third", "fourth", "fifth"];
+    const sisters = ["mother", "aunt", "second", "thirdAunt"];
+    const groups = [["ancestor", ...siblings], ["grandfather", ...sisters],
+        ["grandmother", ...sisters], ["other", "brother", "uncle"], ["mother", "focus"]];
+    const women = new Set([...sisters, "grandmother", "focus"]);
+    data.people = [...new Set([...groups.flat(), "spouse", "child"])].map(id => ({
+        id, name: id, note: "", gender: women.has(id) ? "female" : "male",
+        birthOrder: siblings.indexOf(id) + 1 || sisters.indexOf(id) + 1 || ""
+    }));
+    data.relations = groups.flatMap(([parent, ...children]) => children.map(id => relativeEdge(parent, id, "child")));
+    data.relations.push(relativeEdge("focus", "spouse", "partner"), relativeEdge("aunt", "uncle", "partner"),
+        relativeEdge("grandfather", "grandmother", "partner"));
+    function grandparents() {
+        const { rows, focusRow } = graph(validate(data)).layoutTree("focus", 4);
+        return rows[focusRow - 2];
+    }
+    assert.deepEqual(grandparents(), ["other", "older", "grandfather", "grandmother", "third", "fourth", "fifth"]);
+    data.relations.push(relativeEdge("third", "child", "child"));
+    assert.deepEqual(grandparents(), ["other", "older", "third", "fourth", "fifth", "grandfather", "grandmother"]);
+});
+
+test("an outer couple and its child close the gap up to the nearer sibling or the parent's column", () => {
+    const rows = [["other", "relative", "parentA", "parentB"],
+        ["first", "neighbor", "middle", "partner", "last"], ["grandchild"]];
+    const families = [
+        { parents: ["other"], children: ["neighbor"] },
+        { parents: ["parentA", "parentB"], children: ["first", "middle", "last"] },
+        { parents: ["partner", "last"], children: ["grandchild"] }
+    ];
+    const partners = [relativeEdge("parentA", "parentB", "partner"), relativeEdge("partner", "last", "partner")];
+    // The neighboring branch pins the parent row. Mirror the entire layout
+    // to check both boundaries, including the spouse on the inside.
+    for (const direction of [1, -1]) {
+        for (const middle of [4, 6, 8]) {
+            const xs = [2, 4, 6, 8, 0, 2, middle, 12, 14, 13];
+            const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+            centerFamilyBranches(rows, families, slots, partners);
+            const x = id => direction * slots.get(id);
+            assert.equal(x("parentB"), 8);
+            assert.equal(x("partner"), Math.max(x("parentB"), x("middle") + 2));
+            assert.equal(x("last"), x("partner") + 2);
+            assert.equal(x("grandchild"), x("partner") + 1);
+        }
+    }
+});
+
+test("room for cousins stays outside the parents when the children fill the middle", () => {
     const groups = [
         ["祖父", "视角父亲", "父方手足"], ["外祖父", "母亲", "大姨"],
         ["视角父亲", "视角人物", "小妹"], ["母亲", "视角人物", "小妹"],
         ["父方手足", "堂哥", "堂姐"], ["大姨", "表姐", "表哥"]
     ];
-    const women = new Set(["母亲", "大姨", "小妹", "堂姐", "表姐"]);
-    data.people = [...new Set(groups.flat())].map(id => ({ id, name: id, gender: women.has(id) ? "female" : "male", note: "" }));
-    data.relations = groups.flatMap(([parent, ...children]) => children.map(id => relativeEdge(parent, id, "child")));
-    data.relations.push(relativeEdge("视角父亲", "母亲", "partner"));
+    const data = familyFixture({ groups, couples: [["视角父亲", "母亲"]], women: ["大姨", "小妹", "堂姐", "表姐"] });
     const family = graph(validate(data));
     for (const steps of [2, 3]) {
         const { rows, focusRow, slots } = family.layoutTree("视角人物", steps);
         const distance = (a, b) => slots.get(b) - slots.get(a);
         assert.deepEqual(rows[focusRow - 1], ["父方手足", "视角父亲", "母亲", "大姨"]);
-        assert.ok(Math.abs(distance("父方手足", "视角父亲") - 2) < 0.0001);
-        assert.ok(Math.abs(distance("母亲", "大姨") - 2) < 0.0001);
-        // At three steps another pair of children is visible on each side.
-        // They require one extra card and gutter across the central marriage.
-        assert.ok(Math.abs(distance("视角父亲", "母亲") - (steps === 3 ? 4 : 2)) < 0.0001);
-        assert.ok(Math.abs(slots.get("视角父亲") + slots.get("母亲") - slots.get("视角人物") - slots.get("小妹")) < 0.0001);
+        const sideGap = steps === 3 ? 3 : 2;
+        assert.ok(Math.abs(distance("父方手足", "视角父亲") - sideGap) < 0.0001);
+        assert.ok(Math.abs(distance("母亲", "大姨") - sideGap) < 0.0001);
+        const children = rows[focusRow].filter(id => id === "视角人物" || id === "小妹");
+        assert.ok(Math.abs(distance("视角父亲", children[0])) < 0.0001);
+        assert.ok(Math.abs(distance("母亲", children[1])) < 0.0001);
         for (const row of rows) {
             for (let i = 1; i < row.length; i++) assert.ok(distance(row[i - 1], row[i]) >= 2 - 0.0001);
         }
+    }
+});
+
+test("a sibling without a branch can move alone when the row below is full", () => {
+    const rows = [["parent"], ["other", "leaf", "sibling"], ["otherChild", "a", "b", "child"]];
+    const families = [
+        { parents: ["parent"], children: ["sibling", "leaf"] },
+        { parents: ["other"], children: ["otherChild"] },
+        { parents: ["sibling"], children: ["child"] }
+    ];
+    // Both ends of the packed bottom row must stay under their own parents.
+    // Mirror the family to test a free sibling on either side.
+    for (const direction of [1, -1]) {
+        const xs = [4, 0, 2, 6, 0, 2, 4, 6];
+        const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+        const expected = new Map(slots);
+        expected.set("leaf", direction * 4);
+        centerFamilyBranches(rows, families, slots);
+        assert.deepEqual(slots, expected);
+    }
+});
+
+test("the outer children bound both parents even when the grandparents need more room", () => {
+    const rows = [["a", "b", "c", "d"], ["father", "mother"], ["left", "right"]];
+    const slots = new Map([["a", 0], ["b", 2], ["c", 4], ["d", 6],
+        ["father", 1], ["mother", 5], ["left", 2], ["right", 4]]);
+    const families = [
+        { parents: ["a", "b"], children: ["father"] },
+        { parents: ["c", "d"], children: ["mother"] },
+        { parents: ["mother", "father"], children: ["right", "left"] }
+    ];
+    centerFamilyBranches(rows, families, slots, [relativeEdge("father", "mother", "partner")]);
+    assert.ok(slots.get("left") <= slots.get("father"));
+    assert.ok(slots.get("right") >= slots.get("mother"));
+    assert.ok(Math.abs(slots.get("father") - (slots.get("a") + slots.get("b")) / 2) < 0.0001);
+    assert.ok(Math.abs(slots.get("mother") - (slots.get("c") + slots.get("d")) / 2) < 0.0001);
+    assert.ok(slots.get("c") - slots.get("b") >= 2 - 0.0001);
+});
+
+test("an unanchored spouse can close a gap within the outer children in either direction", () => {
+    const rows = [["p", "q", "r", "s", "t"], ["father", "mother", "other"], ["first", "last"]];
+    const families = [
+        { parents: ["p"], children: ["father"] }, { parents: ["t"], children: ["other"] },
+        { parents: ["father", "mother"], children: ["first", "last"] }
+    ];
+    const partners = [relativeEdge("father", "mother", "partner")];
+    for (const direction of [1, -1]) {
+        const xs = [0, 2, 4, 6, 8, 0, 4, 8, -2, 6];
+        const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+        centerFamilyBranches(rows, families, slots, partners);
+        const x = id => direction * slots.get(id);
+        assert.equal(x("father"), x("p"));
+        assert.equal(x("mother") - x("father"), 2);
+        assert.equal(x("other"), x("t"));
+        assert.ok(x("first") <= x("father") && x("last") >= x("mother"));
     }
 });
 
@@ -555,19 +828,14 @@ test("collateral households follow their own sibling when another sister is in f
 
 test("direct-line couples at different depths keep ranked sibling households on their outer sides", () => {
     const ranks = { grandpa: 1, gBrother: 2, gSister: 3, grandma: 3, oldest: 1, youngest: 2 };
-    const women = new Set(["grandma", "gSister", "oldest", "auntByMarriage", "mother"]);
-    const ids = [...Object.keys(ranks), "auntByMarriage", "father", "mother", "child", "gpParent", "gmParent"];
-    const people = ids.map(id => ({ id, name: id, gender: women.has(id) ? "female" : "male",
-        birthOrder: ranks[id], note: "" }));
-    const relations = [
-        ...["gSister", "grandpa", "gBrother"].map(id => relativeEdge("gpParent", id, "child")),
-        ...["youngest", "grandma", "oldest"].map(id => relativeEdge("gmParent", id, "child")),
-        relativeEdge("gBrother", "auntByMarriage", "partner"), relativeEdge("grandpa", "grandma", "partner"),
-        ...["grandpa", "grandma"].map(id => relativeEdge(id, "father", "child")),
-        relativeEdge("father", "mother", "partner"), ...["father", "mother"].map(id => relativeEdge(id, "child", "child"))
-    ];
-    for (const edges of [relations, relations.slice().reverse()]) {
-        const family = graph(validate({ ...emptyFamily(), people, relations: edges }));
+    const data = familyFixture({
+        groups: [["gpParent", "gSister", "grandpa", "gBrother"], ["gmParent", "youngest", "grandma", "oldest"],
+            ["grandpa", "father"], ["grandma", "father"], ["father", "child"], ["mother", "child"]],
+        couples: [["gBrother", "auntByMarriage"], ["grandpa", "grandma"], ["father", "mother"]],
+        ranks, women: ["gSister", "oldest"]
+    });
+    for (const relations of [data.relations, data.relations.slice().reverse()]) {
+        const family = graph(validate({ ...data, relations }));
         for (const focus of ["grandpa", "grandma", "father", "child"]) {
             const { rows } = family.layoutTree(focus);
             assert.deepEqual(rows.find(row => row.includes("grandpa")),

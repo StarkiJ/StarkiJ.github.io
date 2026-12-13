@@ -36,23 +36,17 @@ window.createFamilyAtlasTreeView = function ({ el, element, button, showPerson }
             paths.append(path);
         }
         const levels = new Map();
-        const unions = branches.partners.map(({ from, to }) => {
+        const unionBottom = (a, b) => Math.max(a.bottom, b.bottom) + 8;
+        for (const { from, to } of branches.partners) {
             const a = boxes.get(from), b = boxes.get(to);
-            const y = Math.max(a.bottom, b.bottom) + 8;
+            const y = unionBottom(a, b);
             draw("partner", `M ${a.x} ${a.bottom} V ${y} H ${b.x} V ${b.bottom}`, "夫妻");
-            return { from, to, x: (a.x + b.x) / 2, bottom: y };
-        });
+        }
         for (const family of branches.families) {
-            // A couple's connector is the origin for their shared children only.
-            const individual = new Set(family.parents);
-            const parents = [];
-            for (const union of unions) {
-                if (!family.parents.includes(union.from) || !family.parents.includes(union.to)) continue;
-                parents.push(union);
-                individual.delete(union.from);
-                individual.delete(union.to);
-            }
-            for (const id of individual) parents.push(boxes.get(id));
+            const parents = branches.parentPins(family.parents).map(([from, to]) => {
+                const a = boxes.get(from), b = boxes.get(to);
+                return b ? { x: (a.x + b.x) / 2, bottom: unionBottom(a, b) } : a;
+            });
             const children = family.children.map(id => boxes.get(id));
             const floor = Math.min(...children.map(b => b.top));
             const row = Math.round((children[0].top + children[0].bottom) / 2);
