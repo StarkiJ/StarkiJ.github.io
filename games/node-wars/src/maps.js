@@ -18,6 +18,13 @@
         ]
     };
 
+    // Fixed positions on the original board, shared by the page and replays.
+    const starts = {
+        2: firstMap.spawns,
+        3: { ...firstMap.spawns, purple: "D" },
+        4: { ...firstMap.spawns, purple: "B", rose: "F" }
+    };
+
     function build(graphlib, data = firstMap) {
         const graph = new graphlib.Graph({ directed: false });
         for (const node of data.nodes) {
@@ -27,8 +34,11 @@
             }
             graph.setNode(id, node);
         }
-        const { blue, orange } = data.spawns;
-        if (blue === orange || !graph.hasNode(blue) || !graph.hasNode(orange)) throw new Error("出生点无效");
+        const spawns = Object.values(data.spawns);
+        if (!data.spawns.blue || spawns.length < 2 || spawns.length > 4 ||
+            new Set(spawns).size !== spawns.length || spawns.some(id => !graph.hasNode(id))) {
+            throw new Error("出生点无效");
+        }
 
         const edges = [];
         for (const pair of data.edges) {
@@ -57,7 +67,7 @@
         };
     }
 
-    const maps = { firstMap, build };
+    const maps = { firstMap, starts, build };
     if (commonJs) module.exports = maps;
     else NodeWars.maps = maps;
 })();

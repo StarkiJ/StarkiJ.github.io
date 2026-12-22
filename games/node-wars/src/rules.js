@@ -21,6 +21,20 @@
         return { side, from, to, troops, start: tick, arrival: tick + map.steps(from, to) };
     }
 
+    function supplyError(state, map, order) {
+        const { tick, side, action, from, to } = order;
+        const source = state.nodes[from];
+        if (state.result || tick !== state.tick || !side || source?.owner !== side) return "请选择己方节点";
+        if (action === "stop") return source.supply ? null : "该节点未设置输送";
+        if (action !== "supply" || !map.steps(from, to) || state.nodes[to]?.owner !== side) {
+            return "只能输送到相邻的己方节点";
+        }
+        for (let id = to; id; id = state.nodes[id].supply?.to) {
+            if (id === from) return "补给路线会形成循环";
+        }
+        return null;
+    }
+
     function producing(node) {
         return node.owner !== null && node.troops < LIMIT;
     }
@@ -31,26 +45,42 @@
         return { troops: node.troops + Number(progress === HZ), progress: progress % HZ };
     }
 
-    // Resolve the entire arrival group against the post-production garrison.
-    function resolve(node, arrivals) {
-        const totals = { blue: 0, orange: 0 };
-        if (node.owner) totals[node.owner] = node.troops;
-        for (const army of arrivals) totals[army.side] += army.troops;
-        const delta = totals.blue - totals.orange;
-        const owner = delta > 0 ? "blue" : delta < 0 ? "orange" : null;
-        const troops = Math.abs(delta);
+    // Break ties with one stable ranking for the entire battle, independent
+    // of arrival order and of any other battles on this tick.
+    function priority(seed, tick, id, side) {
+        let value = seed >>> 0;
+        for (const char of `${tick}:${id}:${side}`) {
+            value = Math.imul(value ^ char.charCodeAt(0), 16777619) >>> 0;
+        }
+        return value;
+    }
+
+    function resolve(node, arrivals, seed = 0, tick = 0) {
+        const totals = new Map();
+        if (node.troops) totals.set(node.owner, node.troops);
+        for (const army of arrivals) totals.set(army.side, (totals.get(army.side) ?? 0) + army.troops);
+        const forces = [...totals].map(([side, troops]) => ({
+            side, troops, rank: priority(seed, tick, node.id, side)
+        }));
+        let losses = 0;
+        while (forces.length > 1) {
+            forces.sort((a, b) => b.troops - a.troops || a.rank - b.rank || (a.side < b.side ? -1 : 1));
+            const pairs = forces.length === 2 ? forces[1].troops : 1;
+            forces[0].troops -= pairs;
+            forces[1].troops -= pairs;
+            losses += pairs;
+            if (!forces[1].troops) forces.splice(1, 1);
+            if (!forces[0].troops) forces.shift();
+        }
+        const { side: owner = null, troops = 0 } = forces[0] ?? {};
         return {
-            owner, troops,
-            progress: owner === node.owner && troops < LIMIT ? node.progress : 0,
-            losses: Math.min(totals.blue, totals.orange)
+            owner, troops, losses,
+            progress: owner === node.owner && troops < LIMIT ? node.progress : 0
         };
     }
 
     function statistics(state) {
-        const stats = {
-            blue: { nodes: 0, troops: 0, income: 0 },
-            orange: { nodes: 0, troops: 0, income: 0 }
-        };
+        const stats = Object.fromEntries(state.sides.map(side => [side, { nodes: 0, troops: 0, income: 0 }]));
         for (const node of Object.values(state.nodes)) {
             if (!node.owner) continue;
             const side = stats[node.owner];
@@ -63,15 +93,14 @@
     }
 
     function outcome(state) {
-        const { blue, orange } = statistics(state);
+        const stats = statistics(state);
         const count = Object.keys(state.nodes).length;
-        if (blue.nodes === count) return "victory";
-        if (orange.nodes === count) return "defeat";
-        if (blue.nodes || blue.troops) return null;
-        return orange.nodes || orange.troops ? "defeat" : "draw";
+        if (stats.blue.nodes === count && state.armies.every(army => army.side === "blue")) return "victory";
+        if (stats.blue.nodes || stats.blue.troops) return null;
+        return Object.values(stats).some(side => side.nodes || side.troops) ? "defeat" : "draw";
     }
 
-    const rules = { HZ, LIMIT, RATIOS, sendCount, dispatch, producing, production, resolve, statistics, outcome };
+    const rules = { HZ, LIMIT, RATIOS, sendCount, dispatch, supplyError, producing, production, resolve, statistics, outcome };
     if (typeof module === "object" && module.exports) module.exports = rules;
     else (globalThis.NodeWars ??= {}).rules = rules;
 })();

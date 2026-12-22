@@ -4,8 +4,10 @@
     const { maps, rules, engine, ai, renderer, input } = NodeWars;
     const map = maps.build(graphlib);
     const view = renderer.create(map);
-    const ui = { selected: null, target: null, drag: null, sent: null, ratio: 50, paused: false, message: "" };
+    const ui = { selected: null, target: null, drag: null, supplying: false, notice: null,
+        ratio: 50, paused: false, message: "" };
     const pending = [];
+    const sideCount = document.getElementById("sideCount");
     const aiPace = document.getElementById("aiPace");
     const paceDialog = document.getElementById("paceDialog");
     const presets = paceDialog.querySelectorAll("[data-pace]");
@@ -28,15 +30,28 @@
         view.animate(state, elapsed / stepMs);
     }
 
-    function submit(from, to) {
+    function notify(text, seconds = 1.5) {
+        ui.notice = { text, until: state.tick + rules.HZ * seconds };
+    }
+
+    function submit(from, to, action = "send") {
         const order = {
-            action: "send", side: "blue", ratio: ui.ratio, from, to,
+            action, side: "blue", ratio: ui.ratio, from, to,
             tick: state.tick, sequence: pending.length
         };
-        const army = rules.dispatch(state, map, order);
-        if (ui.paused || !army || pending.some(item => item.from === from)) return false;
+        if (ui.paused) return false;
+        if (action === "send") {
+            const army = rules.dispatch(state, map, order);
+            if (!army || pending.some(item => item.action === "send" && item.from === from)) return false;
+            notify(`${from} → ${to}　已派出 ${army.troops} 兵`);
+        } else {
+            const error = rules.supplyError(state, map, order);
+            if (error) {
+                ui.message = error;
+                return false;
+            }
+        }
         pending.push(order);
-        ui.sent = army;
         if (!frame) start();
         return true;
     }
@@ -58,8 +73,16 @@
         while (elapsed >= stepMs && !state.result) {
             const orders = [...pending, ...ai.decide(state, map, schedule)];
             const events = engine.step(state, map, orders);
-            if (ui.sent && state.tick - ui.sent.start >= rules.HZ * 1.5) {
-                ui.sent = null;
+            const cuts = [];
+            for (const event of events) {
+                if (event.type === "cut") cuts.push(`${event.from} → ${event.to}`);
+                if (event.type === "supply") notify(`${event.from} → ${event.to}　每秒输送，留守 1 兵`, 2);
+                if (event.type === "stop") notify(`${event.from} 已停止输送`);
+                if (event.type === "reject") notify(event.error);
+            }
+            if (cuts.length) notify(`补给中断　${cuts.join("、")}`, 3);
+            if (ui.notice && state.tick >= ui.notice.until) {
+                ui.notice = null;
                 changed = true;
             }
             pending.length = 0;
@@ -72,6 +95,7 @@
             stop();
         } else {
             if (ui.selected && state.nodes[ui.selected].owner !== "blue") controls.clear();
+            if (ui.supplying && ui.target && state.nodes[ui.target].owner !== "blue") ui.target = null;
             frame = requestAnimationFrame(loop);
         }
         if (changed) view.update(state, ui);
@@ -82,9 +106,10 @@
         stop();
         controls.clear();
         pending.length = 0;
+        map.spawns = maps.starts[sideCount.value];
         state = engine.create(map);
         schedule = pace;
-        ui.sent = null;
+        ui.notice = null;
         elapsed = 0;
         ui.paused = document.hidden;
         ui.ratio = 50;
@@ -147,17 +172,21 @@
             ? "设置将在下一局生效。"
             : state.tick > schedule.first
                 ? "修改间隔后，从继续对战时重新计时。开局等待从下一局生效。"
-                : "从你首次派兵起计时。电脑每次最多派一批兵。";
+                : "从你首次派兵起计时。每台电脑每次最多派一批兵。";
         openDialog(paceDialog);
     };
     showPace();
 
     document.getElementById("pause").onclick = () => pause(!ui.paused);
     document.getElementById("resume").onclick = () => state.result ? restart() : pause(false);
-    document.getElementById("restart").onclick = () => {
-        if (state.result || (!state.tick && !pending.length)) restart();
-        else openDialog(confirmRestart);
-    };
+    function requestRestart() {
+        if (state.result || (!state.tick && !pending.length)) return restart();
+        const mode = sideCount.selectedOptions[0].textContent;
+        document.getElementById("restartHint").textContent = `当前对局将结束。重新开始「${mode}」，各方初始兵力为 30。`;
+        openDialog(confirmRestart);
+    }
+    document.getElementById("restart").onclick = requestRestart;
+    sideCount.onchange = requestRestart;
     document.getElementById("help").onclick = () => openDialog(instructions);
     window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
         if (ui.drag) controls.clear();
@@ -171,8 +200,9 @@
                 schedule = ai.reschedule(schedule, pace, state.tick);
                 showPace();
             }
-            if (dialog.returnValue === "restart") restart();
-            else if (resumeAfterDialog && !document.hidden) pause(false);
+            if (dialog.returnValue === "restart") return restart();
+            if (dialog === confirmRestart) sideCount.value = state.sides.length;
+            if (resumeAfterDialog && !document.hidden) pause(false);
         };
     }
     document.addEventListener("visibilitychange", () => {

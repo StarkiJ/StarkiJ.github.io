@@ -4,7 +4,7 @@
     const commonJs = typeof module === "object" && module.exports;
     const rules = commonJs ? require("./rules.js") : NodeWars.rules;
 
-    function create(map) {
+    function create(map, seed = 0) {
         const nodes = {};
         for (const { id } of map.nodes) {
             nodes[id] = { id, owner: null, troops: 0, progress: 0 };
@@ -12,24 +12,84 @@
         for (const [owner, id] of Object.entries(map.spawns)) {
             Object.assign(nodes[id], { owner, troops: 30 });
         }
-        return { tick: 0, nodes, armies: [], nextId: 1, result: null };
+        return { tick: 0, seed, sides: Object.keys(map.spawns), nodes, armies: [], nextId: 1, result: null };
+    }
+
+    function depart(state, army, events) {
+        state.nodes[army.from].troops -= army.troops;
+        army.id = state.nextId++;
+        state.armies.push(army);
+        events.push({ type: "depart", army: { ...army } });
+    }
+
+    function issueOrders(state, map, orders, events) {
+        const sent = new Set();
+        for (const order of [...orders].sort((a, b) => a.sequence - b.sequence)) {
+            if (order.action === "supply" || order.action === "stop") {
+                const error = rules.supplyError(state, map, order);
+                if (error) {
+                    events.push({ type: "reject", order, error });
+                    continue;
+                }
+                const node = state.nodes[order.from];
+                if (order.action === "stop") delete node.supply;
+                else if (node.supply?.to !== order.to) node.supply = { to: order.to, next: state.tick + rules.HZ };
+                events.push({ type: order.action, from: order.from, to: node.supply?.to });
+                continue;
+            }
+            if (sent.has(order.from)) continue;
+            const army = rules.dispatch(state, map, order);
+            if (!army) continue;
+            sent.add(army.from);
+            depart(state, army, events);
+        }
+        for (const { id: from, owner: side, troops, supply } of Object.values(state.nodes)) {
+            if (supply?.next !== state.tick) continue;
+            supply.next += rules.HZ;
+            if (sent.has(from) || troops <= 1) continue;
+            const { to } = supply;
+            depart(state, { side, from, to, troops: troops - 1, start: state.tick,
+                arrival: state.tick + map.steps(from, to) }, events);
+        }
+    }
+
+    function intercept(state, events) {
+        if (state.armies.length < 2) return;
+        const bySource = new Map();
+        for (const army of state.armies) {
+            if (!bySource.has(army.from)) bySource.set(army.from, []);
+            bySource.get(army.from).push(army);
+        }
+        const meetings = [];
+        for (const a of state.armies) {
+            if (a.from > a.to) continue;
+            for (const b of bySource.get(a.to) ?? []) {
+                if (b.to !== a.from || a.side === b.side) continue;
+                // Equal speeds on one edge: a.start + b.start + duration = 2t.
+                // Only the open edge during (tick, tick + 1] belongs to this step.
+                const time = (a.arrival + b.start) / 2;
+                if (time > state.tick && time <= state.tick + 1 &&
+                    time > a.start && time > b.start && time < a.arrival && time < b.arrival) {
+                    meetings.push({ time, a, b });
+                }
+            }
+        }
+        meetings.sort((x, y) => x.time - y.time || x.a.id - y.a.id || x.b.id - y.b.id);
+        for (const { time, a, b } of meetings) {
+            const losses = Math.min(a.troops, b.troops);
+            if (!losses) continue;
+            a.troops -= losses;
+            b.troops -= losses;
+            events.push({ type: "intercept", time, from: a.from, to: a.to, losses });
+        }
+        if (meetings.length) state.armies = state.armies.filter(army => army.troops);
     }
 
     function step(state, map, orders = []) {
         if (state.result) return [];
         const events = [];
-        const sent = new Set();
-        for (const order of [...orders].sort((a, b) => a.sequence - b.sequence)) {
-            if (sent.has(order.from)) continue;
-            const army = rules.dispatch(state, map, order);
-            if (!army) continue;
-            sent.add(army.from);
-            state.nodes[army.from].troops -= army.troops;
-            army.id = state.nextId++;
-            state.armies.push(army);
-            events.push({ type: "depart", army });
-        }
-
+        issueOrders(state, map, orders, events);
+        intercept(state, events);
         for (const node of Object.values(state.nodes)) {
             const next = rules.production(node);
             if (next.troops > node.troops) events.push({ type: "produce", id: node.id });
@@ -46,12 +106,24 @@
         const results = [];
         for (const [id, group] of arrivals) {
             const node = state.nodes[id];
-            const { owner, troops, progress, losses } = rules.resolve(node, group);
+            const { owner, troops, progress, losses } = rules.resolve(node, group, state.seed, state.tick + 1);
             results.push({ id, owner, troops, progress });
             events.push({ type: "arrive", id, losses });
             if (owner !== node.owner) events.push({ type: "capture", id, owner });
         }
-        for (const result of results) Object.assign(state.nodes[result.id], result);
+        const lost = new Set();
+        for (const result of results) {
+            const node = state.nodes[result.id];
+            if (node.owner !== result.owner) lost.add(node.id);
+            Object.assign(node, result);
+        }
+        if (lost.size) {
+            for (const node of Object.values(state.nodes)) {
+                if (!node.supply || !(lost.has(node.id) || lost.has(node.supply.to))) continue;
+                events.push({ type: "cut", from: node.id, to: node.supply.to });
+                delete node.supply;
+            }
+        }
 
         state.tick++;
         state.result = rules.outcome(state);

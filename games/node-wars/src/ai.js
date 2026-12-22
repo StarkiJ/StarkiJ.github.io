@@ -25,31 +25,35 @@
     function decide(state, map, schedule = paces.normal) {
         const { first, interval, start = first } = schedule;
         if (state.result || state.tick < start || (state.tick - start) % interval !== 0) return [];
+        return state.sides.filter(side => side !== "blue").map(side => decideFor(state, map, side)).filter(Boolean);
+    }
+
+    function decideFor(state, map, side) {
         const { nodes, armies, tick } = state;
         let best = null;
         let bestScore = 0;
         for (const source of Object.values(nodes)) {
-            if (source.owner !== "orange" || source.troops < 2) continue;
+            if (source.owner !== side || source.troops < 2) continue;
             const from = source.id;
             const neighbors = map.neighbors(from);
-            const rear = neighbors.every(id => nodes[id].owner === "orange");
+            const rear = neighbors.every(id => nodes[id].owner === side);
             for (const to of neighbors) {
                 const target = nodes[to];
                 const steps = map.steps(from, to);
                 const incoming = armies.filter(army => army.to === to);
-                const support = incoming.filter(army => army.side === "orange").reduce((n, a) => n + a.troops, 0);
-                const threat = incoming.filter(army => army.side === "blue").reduce((n, a) => n + a.troops, 0);
+                const support = incoming.filter(army => army.side === side).reduce((n, a) => n + a.troops, 0);
+                const threat = incoming.filter(army => army.side !== side).reduce((n, a) => n + a.troops, 0);
                 const defenders = expectedGarrison(target, steps);
                 const strength = sendCount(source.troops, 75);
                 let score = 0;
                 let ratio = 50;
-                if (target.owner === "orange") {
+                if (target.owner === side) {
                     const deficit = threat - support - defenders;
                     if (threat && deficit >= 0 && strength > deficit) {
                         score = 400;
                         if (sendCount(source.troops, 50) <= deficit) ratio = 75;
                     } else if (rear && source.troops >= 6 &&
-                        map.neighbors(to).some(id => nodes[id].owner !== "orange")) {
+                        map.neighbors(to).some(id => nodes[id].owner !== side)) {
                         score = 50 + source.troops / 10;
                     }
                 } else if (!target.owner) {
@@ -63,11 +67,11 @@
                 score -= steps / HZ;
                 if (score > bestScore) {
                     bestScore = score;
-                    best = { action: "send", tick, sequence: 0, side: "orange", from, to, ratio };
+                    best = { action: "send", tick, sequence: 0, side, from, to, ratio };
                 }
             }
         }
-        return best ? [best] : [];
+        return best;
     }
 
     const ai = { paces, reschedule, decide };

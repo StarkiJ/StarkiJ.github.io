@@ -42,6 +42,11 @@
         <div class="game-heading">
             <h1>节点战争</h1>
             <span id="mapName"></span>
+            <select id="sideCount" aria-label="对战势力数" autocomplete="off">
+                <option value="2">两方对战</option>
+                <option value="3">三方混战</option>
+                <option value="4">四方混战</option>
+            </select>
             <button id="help" type="button">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="12" r="9"></circle>
@@ -58,7 +63,7 @@
                         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M5 21V4m0 1c6-5 9 4 15-1v10c-6 5-9-4-15 1"></path>
                         </svg>
-                        占领全部 7 个节点
+                        <span id="objectiveText">占领全图，消灭敌军</span>
                     </span>
                     <span id="phase"></span>
                     <time id="timer">00:00</time>
@@ -81,38 +86,21 @@
                 </div>
             </section>
 
-            <section class="panel stats" aria-label="双方战况">
+            <section class="panel stats" aria-label="各方战况">
                 <div id="forces">
-                    <div class="sides">
-                        <h2 class="blue">我方</h2>
-                        <h2 class="orange">
-                            电脑
-                            <button id="aiPace" type="button" aria-haspopup="dialog" aria-controls="paceDialog">
-                                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="M3 7h3m6 0h9M3 17h9m6 0h3"></path>
-                                    <circle cx="9" cy="7" r="3"></circle>
-                                    <circle cx="15" cy="17" r="3"></circle>
-                                </svg>
-                                <span>普通</span>
-                            </button>
-                        </h2>
-                    </div>
-                    <div class="score">
-                        <strong class="blue" data-stat="troops"></strong>
-                        <span>总兵力</span>
-                        <strong class="orange" data-stat="troops"></strong>
-                    </div>
-                    <div class="balance" aria-hidden="true"><div id="blueShare"></div></div>
-                    <div class="score">
-                        <b class="blue" data-stat="nodes"></b>
-                        <span>节点</span>
-                        <b class="orange" data-stat="nodes"></b>
-                    </div>
-                    <div class="score">
-                        <b class="blue" data-stat="income"></b>
-                        <span>每秒产兵</span>
-                        <b class="orange" data-stat="income"></b>
-                    </div>
+                    <button id="aiPace" type="button" aria-haspopup="dialog" aria-controls="paceDialog">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 7h3m6 0h9M3 17h9m6 0h3"></path>
+                            <circle cx="9" cy="7" r="3"></circle>
+                            <circle cx="15" cy="17" r="3"></circle>
+                        </svg>
+                        <span>普通</span>
+                    </button>
+                    <div class="sides"></div>
+                    <div class="score" data-key="troops"><span>总兵力</span></div>
+                    <div class="balance" aria-hidden="true"></div>
+                    <div class="score" data-key="nodes"><span>节点</span></div>
+                    <div class="score" data-key="income"><span>每秒产兵</span></div>
                 </div>
             </section>
 
@@ -123,6 +111,13 @@
                 </div>
                 <div id="ratios" role="group" aria-labelledby="ratioLabel"></div>
                 <div class="actions">
+                    <button id="supply" type="button" aria-pressed="false">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 12h2m4 0h2m4 0h6m-5-5 5 5-5 5"></path>
+                        </svg>
+                        <span>自动输送</span>
+                    </button>
+                    <button id="stopSupply" type="button" hidden>停止输送</button>
                     <button class="primary" id="pause" type="button">
                         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                             <path id="playIcon" d="M9 5v14m6-14v14"></path>
@@ -142,7 +137,7 @@
 
     <dialog id="paceDialog" aria-labelledby="paceTitle">
         <h2 id="paceTitle">电脑操作速度</h2>
-        <p>秒数越大，电脑行动越慢。双方产兵和行军速度不变。</p>
+        <p>秒数越大，电脑行动越慢。所有电脑共用此速度，各方产兵和行军速度不变。</p>
         <div class="presets" role="group" aria-label="速度预设">
             <button type="button" data-pace="easy">简单</button>
             <button type="button" data-pace="normal">普通</button>
@@ -168,20 +163,24 @@
     </dialog>
     <dialog id="instructions" aria-labelledby="helpTitle">
         <h2 id="helpTitle">玩法说明</h2>
-        <p>你是蓝方，从 A 出发。首次派兵后开始计时，占领全部 7 个节点即可获胜。</p>
+        <p>你是蓝方，从 A 出发。首次派兵后开始计时。占领全部 7 个节点且没有敌军在途时获胜。己方在途部队不影响胜利。顶部可切换两方、三方或四方对战。每台电脑独立行动，彼此也会交战。</p>
         <h3>电脑操作速度</h3>
-        <p>点「电脑」旁的按钮，可选简单、普通、困难，或用滑块自定义速度。默认「普通」，电脑在你首次派兵 1 秒后行动，此后每 2 秒最多派一批。设置时自动暂停，重开保留选择。</p>
+        <p>点战况栏的速度按钮，可选简单、普通、困难，或用滑块自定义速度。默认「普通」，电脑在你首次派兵 1 秒后行动，此后每台每 2 秒最多派一批。设置时自动暂停，重开保留选择。</p>
         <h3>沿线派兵</h3>
         <p>点选蓝方节点，再点相邻节点，或按住起点拖到目标，看到箭头后松手。点空白或按 Esc 取消。</p>
         <p>可随时点击比例或按数字键 1～4 切换派兵比例。只有选择 100% 才能派出最后一兵。</p>
+        <h3>自动输送</h3>
+        <p>选中起点，点「自动输送」，再选相邻的己方节点。虚线箭头表示输送方向，满 1 秒后每秒送出多于 1 兵的部分。同一时刻手动派兵优先。</p>
+        <p>重选起点可改线或停止。允许逐段转运，不能形成循环。任一端失守会切断路线，已出发的部队继续行军。</p>
         <h3>争夺据点</h3>
-        <p>驻军每秒增加 1 兵，满 100 停产。友军抵达后增援，允许超过上限。敌军在节点一比一抵消，战平转为中立。总兵力包含在途部队。</p>
+        <p>驻军每秒增加 1 兵，满 100 停产。友军抵达后增援，允许超过上限。总兵力包含在途部队。</p>
+        <p>同一路线上相向的敌军途中一比一抵消，幸存者按原计划抵达。节点上各方先合并兵力，再反复从最多的两方各减 1 兵，全部耗尽则转为中立。</p>
         <p>派空驻军仍保留据点。失去所有据点后，在途部队还有机会夺回阵地。</p>
         <form method="dialog"><button class="primary">知道了</button></form>
     </dialog>
     <dialog id="confirmRestart" aria-labelledby="restartTitle">
         <h2 id="restartTitle">重新开始对局？</h2>
-        <p>当前对局将结束，双方回到初始位置，各有 30 兵。</p>
+        <p id="restartHint"></p>
         <form method="dialog">
             <button value="cancel">取消</button>
             <button class="primary" value="restart">重新开始</button>

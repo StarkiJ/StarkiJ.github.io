@@ -11,7 +11,7 @@ export async function runNodeWars(client) {
         document.querySelector('[data-node=A].blue .troops')?.textContent === '30' &&
         document.querySelector('[data-node=G].orange .troops')?.textContent === '30' &&
         document.querySelector('#ratios [aria-pressed=true]').textContent === '50%' &&
-        !document.querySelector('.army, .point.selected, dialog[open]')`;
+        !document.querySelector('.army, .supply-line, .point.selected, dialog[open]')`;
 
     async function center(selector) {
         return read(`(() => {
@@ -187,6 +187,25 @@ export async function runNodeWars(client) {
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:01");
         await wait("document.querySelectorAll('.army.orange').length === 2");
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:02");
+        await touch("[data-node=A]");
+        await touch("#supply");
+        await wait("document.querySelector('#supply[aria-pressed=true]')");
+        assert.deepEqual(await read("Array.from(document.querySelectorAll('.target'), el => el.dataset.node)"), ["C"]);
+        await touch("[data-node=B]");
+        await wait("document.querySelector('#hint').textContent === '只能输送到相邻的己方节点'");
+        await touch("[data-node=C]");
+        await wait("document.querySelector('.supply-line[data-from=A][data-to=C]')");
+        await touch("[data-node=C]");
+        await touch("#supply");
+        await touch("[data-node=A]");
+        await wait("document.querySelector('#hint').textContent === '补给路线会形成循环'");
+        assert.equal(await read("document.querySelectorAll('.supply-line').length"), 1);
+        await key("Escape");
+        await wait("document.querySelector('.army.blue') && document.querySelector('[data-node=A] .troops').textContent === '1'");
+        await touch("[data-node=A]");
+        await touch("#stopSupply");
+        await wait("!document.querySelector('.supply-line')");
+        assert.ok(await read("!!document.querySelector('.army.blue')"));
         await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
         await wait(initial);
         assert.equal(await read(paceLabel), "困难");
@@ -194,4 +213,52 @@ export async function runNodeWars(client) {
         await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
         await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     }
+
+    const changeSides = count => read(`document.querySelector('#sideCount').value = '${count}';
+        document.querySelector('#sideCount').dispatchEvent(new Event('change'))`);
+    await changeSides(3);
+    await wait("document.querySelector('[data-node=D].purple') && document.querySelectorAll('.sides h2').length === 3");
+    await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=normal]').click(); document.querySelector('#paceDialog .primary').click()");
+    await wait(paceLabel + " === '普通' && document.querySelector('#phase').textContent === '待出兵'");
+    await mouse("A", "B");
+    await key("4");
+    await wait("document.querySelector('[data-node=B].blue') && document.querySelector('.army.purple')?.textContent === '23'");
+    await mouse("B", "D");
+    await wait("document.querySelector('.army.purple')?.textContent === '8' && !document.querySelector('.army.blue')");
+    assert.match(await read("document.querySelector('.army.purple').getAttribute('aria-label')"), /8 兵/);
+    await wait("document.querySelector('[data-node=B].purple')");
+    await changeSides(4);
+    await read("document.querySelector('#confirmRestart [value=cancel]').click()");
+    await wait("document.querySelector('#sideCount').value === '3' && document.querySelector('#phase').textContent === '对战中'");
+    await changeSides(4);
+    await read("document.querySelector('#confirmRestart .primary').click()");
+    const fourReady = `document.querySelector('#phase').textContent === '待出兵' &&
+        document.querySelector('[data-node=B].purple') && document.querySelector('[data-node=F].rose') &&
+        document.querySelectorAll('#forces [data-stat=troops]').length === 4 &&
+        !document.querySelector('.supply-line, .army, .eliminated')`;
+    await wait(fourReady);
+    await mouse("A", "C");
+    await wait("document.querySelectorAll('.army:not(.blue)').length === 3");
+    await wait("document.querySelector('[data-node=C].blue')");
+    await mouse("A");
+    await read("document.querySelector('#supply').click()");
+    await mouse("C");
+    await wait("document.querySelector('.supply-line[data-from=A][data-to=C]')");
+    await wait("document.querySelectorAll('.army.blue').length === 2");
+    await wait("document.querySelector('[data-node=A].purple') && !document.querySelector('.supply-line')");
+    assert.match(await read("document.querySelector('#hint').textContent"), /补给中断.*A → C/);
+    assert.ok(await read("!!document.querySelector('.army.blue')"));
+    await wait("document.querySelector('.sides .rose.eliminated') && document.querySelector('.army.purple')");
+    assert.equal(await read("document.querySelector('#phase').textContent"), "对战中");
+    await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+    await wait(fourReady);
+    for (const [width, height] of [[320, 640], [375, 667]]) {
+        await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+        await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
+        assert.ok(await read(`document.documentElement.scrollWidth <= innerWidth &&
+            document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight`));
+    }
+    await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await changeSides(2);
+    await wait(initial);
 }
