@@ -32,10 +32,11 @@ function checkLayout({ rows, slots, branches }) {
     };
     for (const { parents, children } of branches.families) {
         const [left, right] = bounds(parents), [first, last] = bounds(children);
+        const center = (left + right) / 2;
         if (children.length === 1) {
-            assert.ok(Math.abs(first - (left + right) / 2) < 0.0001, "misaligned child: " + children[0]);
+            assert.ok(Math.abs(center - (first + last) / 2) < 0.0001, "misaligned children: " + children);
         } else {
-            assert.ok(first <= left + 0.0001 && last >= right - 0.0001, "parents beyond children: " + parents);
+            assert.ok(center >= first + 1 - 0.0001 && center <= last - 1 + 0.0001, "parent center too close to edge: " + parents);
         }
     }
 }
@@ -71,6 +72,137 @@ test("ancestral siblings with separate descendants stay above their own branches
         ranks: { first: 1, early: 2, third: 3, late: 4, last: 5, a: 1, b: 2, left: 1, right: 2, end: 3, uncle: 1, father: 2 }
     });
     checkViewpoints(data, ["father", "mother", "child", "peer"], [5, 6, 7, 8]);
+});
+
+test("a collateral ancestor inherits the local couple's side and only visible cousins change the order", () => {
+    const siblings = ["first", "bridge", "third", "fourth", "last"];
+    for (const left of [true, false]) {
+        const data = familyFixture({
+            groups: [["root", ...siblings], ["bridge", "a", "b"], ["fourth", "c"],
+                ["b", left ? "husband" : "wife"], ["c", "x", "y", "z"],
+                ["husband", "relative"], ["wife", "relative"], ["other", "inLaw", "focus"]],
+            couples: [["husband", "wife"], ["relative", "inLaw"]],
+            // The ancestor's own gender must not decide the branch direction.
+            women: left ? ["bridge", "b"] : [],
+            ranks: { first: 1, bridge: 2, third: 3, fourth: 4, last: 5, a: 1, b: 2, x: 1, y: 2, z: 3 }
+        });
+        for (const relations of [data.relations, data.relations.slice().reverse()]) {
+            const family = graph(validate({ ...data, relations }));
+            for (const steps of [6, 7, 8]) {
+                const layout = family.layoutTree("focus", steps);
+                checkLayout(layout);
+                const row = id => layout.rows.find(ids => ids.includes(id));
+                assert.equal(layout.slots.has("c"), steps >= 7);
+                const rest = ["first", "third", "fourth", "last"];
+                assert.deepEqual(row("bridge"), steps === 6 ? siblings : left ? [...rest, "bridge"] : ["bridge", ...rest]);
+                assert.deepEqual(row("b"), steps === 6 ? ["a", "b"] : left ? ["c", "a", "b"] : ["a", "b", "c"]);
+                if (steps === 8) {
+                    const relatives = row("x").filter(id => id !== "other");
+                    const couple = ["husband", "wife"], cousins = ["x", "y", "z"];
+                    assert.deepEqual(relatives, left ? [...cousins, ...couple] : [...couple, ...cousins]);
+                }
+            }
+        }
+    }
+});
+
+function remoteBranch(left) {
+    const focal = left ? "wife" : "husband", sibling = left ? "sister" : "brother";
+    const partner = left ? ["relative", sibling] : [sibling, "relative"];
+    return familyFixture({
+        groups: [["root", "first", "bridge", "third", "fourth", "last"],
+            ["bridge", "a", "b"], ["fourth", "c"], ["b", left ? "grandpa" : "grandma"],
+            ["c", "x", "y", "z"], ["y", "remote"],
+            ["grandpa", "relative", "uncle"], ["grandma", "relative", "uncle"],
+            ["otherRoot", "other"], ["other", focal, sibling], ["mate", focal, sibling],
+            ["wife", "child"], ["husband", "child"]],
+        couples: [["husband", "wife"], partner, ["grandpa", "grandma"], ["other", "mate"]],
+        ranks: { first: 1, bridge: 2, third: 3, fourth: 4, last: 5,
+            a: 1, b: 2, x: 1, y: 2, z: 3, uncle: 1, relative: 2 }
+    });
+}
+
+test("a remote descendant can change sides without reversing the ancestor or splitting the focal family", () => {
+    for (const left of [true, false]) {
+        const data = remoteBranch(left);
+        for (const relations of [data.relations, data.relations.slice().reverse()]) {
+            const family = graph(validate({ ...data, relations }));
+            for (const focus of ["wife", "husband", "child"]) {
+                const limit = family.path(focus, "remote").length;
+                for (const steps of [limit - 1, limit]) {
+                    const layout = family.layoutTree(focus, steps);
+                    checkLayout(layout);
+                    const row = id => layout.rows.find(r => r.includes(id));
+                    const rest = ["first", "third", "fourth", "last"];
+                    assert.deepEqual(row("bridge"), left ? [...rest, "bridge"] : ["bridge", ...rest]);
+                    assert.deepEqual(row("b").filter(id => id !== "otherRoot"), left ? ["c", "a", "b"] : ["a", "b", "c"]);
+                    assert.deepEqual(row("y").filter(id => ["x", "y", "z"].includes(id)), ["x", "y", "z"]);
+                    assert.equal(layout.slots.get("x") < layout.slots.get("grandpa"), left);
+                    const core = left ? ["husband", "wife", "uncle", "relative", "sister"]
+                        : ["brother", "relative", "uncle", "husband", "wife"];
+                    assert.deepEqual(row("wife"), steps < limit ? core : left ? ["remote", ...core] : [...core, "remote"]);
+                }
+            }
+        }
+    }
+});
+
+test("in-laws stay outside a leaf branch and move together when both branches extend", () => {
+    for (const left of [true, false]) {
+        const data = remoteBranch(left);
+        for (const relations of [data.relations, data.relations.slice().reverse()]) {
+            const family = graph(validate({ ...data, relations }));
+            for (const focus of ["other", "mate"]) {
+                const first = family.path(focus, "c").length;
+                const last = family.path(focus, "remote").length;
+                for (let steps = first; steps <= last; steps++) {
+                    const layout = family.layoutTree(focus, steps);
+                    checkLayout(layout);
+                    const row = id => layout.rows.find(r => r.includes(id));
+                    const cousins = left ? ["c", "a", "b"] : ["a", "b", "c"];
+                    const start = row("c").indexOf(cousins[0]);
+                    assert.deepEqual(row("c").slice(start, start + cousins.length), cousins);
+                    if (steps === last) {
+                        assert.deepEqual(row("remote"), left
+                            ? ["remote", "uncle", "relative", "sister", "husband", "wife"]
+                            : ["husband", "wife", "brother", "relative", "uncle", "remote"]);
+                    }
+                }
+            }
+        }
+    }
+});
+
+test("siblings with spouses and several child branches keep their relative ranks on the free side", () => {
+    const data = familyFixture({
+        groups: [["root", "last", "first", "bridge", "middle"], ["bridge", "father"],
+            ["father", "self"], ["mother", "self"], ["first", "a"], ["partner", "a"],
+            ["middle", "b"], ["last", "c"]],
+        couples: [["father", "mother"], ["first", "partner"]],
+        ranks: { first: 1, bridge: 2, middle: 3, last: 4 }
+    });
+    for (const relations of [data.relations, data.relations.slice().reverse()]) {
+        const family = graph(validate({ ...data, relations }));
+        const layout = family.layoutTree("self");
+        checkLayout(layout);
+        assert.deepEqual(layout.rows[layout.focusRow - 2], ["first", "partner", "middle", "last", "bridge"]);
+        assert.deepEqual(layout.rows[layout.focusRow - 1], ["a", "b", "c", "father", "mother"]);
+    }
+});
+
+test("a parent couple stays together while a cousin enters and leaves the child's view", () => {
+    const data = familyFixture({
+        groups: [["root", "older", "father", "last"], ["father", "self"], ["mother", "self"], ["last", "cousin"]],
+        couples: [["father", "mother"]], ranks: { older: 1, father: 2, last: 3 }
+    });
+    const family = graph(validate(data));
+    for (const steps of [2, 3, 2]) {
+        const layout = family.layoutTree("self", steps);
+        checkLayout(layout);
+        assert.deepEqual(layout.rows[layout.focusRow - 1], steps === 2
+            ? ["older", "father", "mother", "last"] : ["older", "last", "father", "mother"]);
+        assert.deepEqual(layout.rows[layout.focusRow], steps === 2 ? ["self"] : ["cousin", "self"]);
+    }
 });
 
 test("a lone parent's married sibling keeps the in-laws together across viewpoints", () => {
@@ -209,13 +341,9 @@ test("a grandchild's view reserves room for both ancestral branches before cente
             assert.ok(distance(slots) - distance(baseline) < saved / 2 + 0.0001);
         }
     }
-    for (const { parents, children } of families) {
-        const center = (slots.get(parents[0]) + slots.get(parents.at(-1))) / 2;
-        assert.ok(Math.abs(center - (slots.get(children[0]) + slots.get(children.at(-1))) / 2) < 0.0001);
-    }
+    checkLayout({ rows, slots, branches: { families } });
+    assert.ok(Math.abs(gap(slots) - 2) < 0.0001);
     assert.ok(slots.get("祖母") - slots.get("祖父") > originalWidth);
-    assert.ok(slots.get("祖父") >= slots.get("父方手足"));
-    assert.ok(slots.get("祖母") <= slots.get("视角父亲"));
 });
 
 test("a child and a parent see compact sibling households with centered child branches", () => {
@@ -337,7 +465,7 @@ test("ranked siblings can use the free side of a couple only without child branc
     assert.deepEqual(grandparents(), ["other", "older", "third", "fourth", "fifth", "grandfather", "grandmother"]);
 });
 
-test("an outer couple and its child close the gap up to the nearer sibling or the parent's column", () => {
+test("an outer household closes up to the nearer sibling or half a card pitch past the parent center", () => {
     const rows = [["other", "relative", "parentA", "parentB"],
         ["first", "neighbor", "middle", "partner", "last"], ["grandchild"]];
     const families = [
@@ -355,10 +483,34 @@ test("an outer couple and its child close the gap up to the nearer sibling or th
             centerFamilyBranches(rows, families, slots, partners);
             const x = id => direction * slots.get(id);
             assert.equal(x("parentB"), 8);
-            assert.equal(x("partner"), Math.max(x("parentB"), x("middle") + 2));
+            const center = (x("parentA") + x("parentB")) / 2;
+            assert.equal(x("last"), Math.max(center + 1, x("middle") + 4));
             assert.equal(x("last"), x("partner") + 2);
             assert.equal(x("grandchild"), x("partner") + 1);
         }
+    }
+});
+
+test("an intervening in-law does not pin an empty gap inside a ranked sibling group", () => {
+    const rows = [
+        ["parent", "partner", "a", "b", "c", "d", "other", "otherPartner"],
+        ["first", "second", "inLaw", "spouse", "third", "last"]
+    ];
+    const families = [
+        { parents: ["parent", "partner"], children: ["first", "second", "third", "last"] },
+        { parents: ["other", "otherPartner"], children: ["inLaw", "spouse"] }
+    ];
+    const partners = [["parent", "partner"], ["other", "otherPartner"], ["spouse", "third"]]
+        .map(([a, b]) => relativeEdge(a, b, "partner"));
+    // Exact centering would leave the first two siblings far from the others.
+    const xs = [0, 2, 4, 6, 8, 10, 12, 14, -16, -14, 12, 14, 16, 18];
+    for (const direction of [1, -1]) {
+        const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+        centerFamilyBranches(rows, families, slots, partners);
+        const ordered = rows.map(row => direction === 1 ? row : row.slice().reverse());
+        checkLayout({ rows: ordered, slots, branches: { families } });
+        assert.equal(direction * (slots.get("inLaw") - slots.get("second")), 10);
+        assert.equal(direction * (slots.get("third") - slots.get("spouse")), 2);
     }
 });
 
@@ -386,7 +538,127 @@ test("room for cousins stays outside the parents when the children fill the midd
     }
 });
 
-test("a sibling without a branch can move alone when the row below is full", () => {
+test("an in-law between cousins follows their spouse while both generations of siblings close up", () => {
+    const sisters = ["mother", "aunt", "youngest"];
+    const siblings = ["older", "grandpa", "younger", "last"];
+    const data = familyFixture({
+        couples: [["father", "mother"], ["uncle", "aunt"], ["inLaw", "cousin"], ["husband", "youngest"],
+            ["grandpa", "grandma"], ["other", "wife"], ["ancestor", "partner"]],
+        groups: [["ancestor", ...siblings], ["partner", ...siblings], ["grandpa", ...sisters], ["grandma", ...sisters],
+            ["father", "self"], ["mother", "self"], ["uncle", "cousin"], ["aunt", "cousin"],
+            ["youngest", "child"], ["husband", "child"], ["other", "brother", "father"], ["wife", "brother", "father"]],
+        ranks: { older: 1, grandpa: 2, younger: 3, last: 4, mother: 1, aunt: 2, youngest: 3, brother: 1, father: 2 }
+    });
+    for (const relations of [data.relations, data.relations.slice().reverse()]) {
+        const family = graph(validate({ ...data, relations }));
+        for (const focus of ["self", "father", "mother"]) {
+            const layout = family.layoutTree(focus);
+            checkLayout(layout);
+            const { slots } = layout;
+            for (const [a, b] of [["mother", "uncle"], ["self", "inLaw"], ["older", "grandpa"], ["grandpa", "grandma"],
+                ["inLaw", "cousin"], ["father", "mother"], ["uncle", "aunt"]]) {
+                assert.ok(Math.abs(slots.get(b) - slots.get(a) - 2) < 0.0001, focus + ": " + a + " / " + b);
+            }
+            assert.ok(slots.get("older") - slots.get("wife") > 2.5);
+        }
+    }
+});
+
+test("packing sibling households stops at the first occupied slot below in either direction", () => {
+    const rows = [["a", "b", "c", "d"], ["left", "leftPartner", "rightPartner", "right"]];
+    const families = [
+        { parents: ["a", "b"], children: ["left"] },
+        { parents: ["c", "d"], children: ["right"] }
+    ];
+    const partners = [["a", "b"], ["c", "d"], ["left", "leftPartner"], ["rightPartner", "right"]]
+        .map(([a, b]) => relativeEdge(a, b, "partner"));
+    // The siblings' parents are outside the display range. One spouse
+    // separates the siblings, and two spouses fill the gap between cousins.
+    const areSiblings = (a, b) => (a === "b" && b === "d") || (a === "d" && b === "b");
+    for (const direction of [1, -1]) {
+        const xs = [0, 2, 8, 10, 1, 3, 7, 9];
+        const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+        centerFamilyBranches(rows, families, slots, partners, { areSiblings });
+        const distance = (a, b) => direction * (slots.get(b) - slots.get(a));
+        assert.equal(distance("b", "c"), 4);
+        assert.equal(distance("leftPartner", "rightPartner"), 2);
+        for (const { from, to } of partners) assert.equal(distance(from, to), 2);
+    }
+});
+
+test("spouses on the inside edges of two sibling groups close first and keep their child centered", () => {
+    const rows = [["p", "q", "other", "r", "s"], ["left", "a", "b", "right"], ["child"]];
+    const families = [
+        { parents: ["p", "q"], children: ["left", "a"] },
+        { parents: ["r", "s"], children: ["b", "right"] },
+        { parents: ["a", "b"], children: ["child"] }
+    ];
+    const partners = [["a", "b"], ["p", "q"], ["r", "s"]].map(([a, b]) => relativeEdge(a, b, "partner"));
+    const xs = [0.5, 2.5, 4.5, 6.5, 8.5, 0, 3, 6, 9, 4.5];
+    const slots = new Map(rows.flat().map((id, i) => [id, xs[i]]));
+    centerFamilyBranches(rows, families, slots, partners);
+    checkLayout({ rows, slots, branches: { families } });
+    assert.ok(Math.abs(slots.get("b") - slots.get("a") - 2) < 0.0001);
+    assert.ok(Math.abs(slots.get("child") - 4.5) < 0.0001);
+});
+
+test("a local sibling move cannot widen a marriage across another spouse", () => {
+    const rows = [["a", "b", "c", "d"], ["first", "x", "y", "z", "last"]];
+    const families = [{ parents: ["a"], children: ["first"] }, { parents: ["d"], children: ["last"] }];
+    const partners = [relativeEdge("a", "b", "partner"), relativeEdge("a", "c", "partner")];
+    // The full row of children pins a and d. Moving c alone would
+    // close the sibling gap by increasing the distance from a.
+    const xs = [0, 2, 4, 8, 0, 2, 4, 6, 8];
+    const slots = new Map(rows.flat().map((id, i) => [id, xs[i]]));
+    const areSiblings = (left, right) => left === "c" && right === "d";
+    centerFamilyBranches(rows, families, slots, partners, { areSiblings });
+    assert.equal(slots.get("c") - slots.get("a"), 4);
+    checkLayout({ rows, slots, branches: { families } });
+});
+
+function checkCoordinatedSpacing(pinned) {
+    const rows = [["root"], ["branch", "between", "parent"], ["a", "left", "right"],
+        ["first", "second", "last", "only"]];
+    const families = [
+        { parents: ["root"], children: rows[1] },
+        { parents: ["branch"], children: ["a"] },
+        { parents: ["parent"], children: ["left", "right"] },
+        { parents: ["a"], children: ["first", "second", "last"] },
+        { parents: ["right"], children: ["only"] }
+    ];
+    // Moving either child alone would push the parent into the next
+    // household or open a new gap in the packed row above.
+    const xs = [2, 0, 2, 4, 0, 2.7, 5.3, -2.7, -0.7, 2.7, 5.3];
+    if (pinned) {
+        // The outer grandchildren must stay three card pitches apart.
+        // This leaves exactly half a pitch between "a" and "second".
+        rows.push(["grandchild", "neighbor", "peer", "cousin"]);
+        families.push({ parents: ["second"], children: ["grandchild"] },
+            { parents: ["only"], children: ["cousin"] });
+        xs.push(-0.7, 1.3, 3.3, 5.3);
+    }
+    for (const direction of [1, -1]) {
+        const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+        centerFamilyBranches(rows, families, slots);
+        const ordered = rows.map(row => direction === 1 ? row : row.slice().reverse());
+        checkLayout({ rows: ordered, slots, branches: { families } });
+        const x = id => direction * slots.get(id);
+        assert.ok(Math.abs(x("right") - x("left") - 2) < 0.0001);
+        assert.ok(Math.abs(x("parent") - x("branch") - 4) < 0.0001);
+        assert.ok(Math.abs(x("a") - x("second") - (pinned ? 1 : 0)) < 0.0001);
+        assert.ok(Math.abs(x("last") - x("first") - 4) < 0.0001);
+    }
+}
+
+test("closing a sibling gap can translate the packed row above and recenter a neighboring branch", () => {
+    checkCoordinatedSpacing(false);
+});
+
+test("a packed row of grandchildren limits recentering without reopening the sibling gap", () => {
+    checkCoordinatedSpacing(true);
+});
+
+test("a parent follows the midpoint when only one of two children can move", () => {
     const rows = [["parent"], ["other", "leaf", "sibling"], ["otherChild", "a", "b", "child"]];
     const families = [
         { parents: ["parent"], children: ["sibling", "leaf"] },
@@ -400,12 +672,77 @@ test("a sibling without a branch can move alone when the row below is full", () 
         const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
         const expected = new Map(slots);
         expected.set("leaf", direction * 4);
+        expected.set("parent", direction * 5);
         centerFamilyBranches(rows, families, slots);
         assert.deepEqual(slots, expected);
     }
 });
 
-test("the outer children bound both parents even when the grandparents need more room", () => {
+test("a free collateral child can follow its parent while a neighboring pair of siblings closes up", () => {
+    const rows = [["outer", "parent", "middle", "other"], ["leaf", "sibling", "otherChild"], ["branch"]];
+    const families = [
+        { parents: ["parent"], children: ["leaf", "sibling"] },
+        { parents: ["other"], children: ["otherChild"] },
+        { parents: ["sibling"], children: ["branch"] }
+    ];
+    for (const direction of [1, -1]) {
+        const xs = [0, 2, 4, 6, 0, 4, 6, 4];
+        const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+        centerFamilyBranches(rows, families, slots);
+        assert.equal(Math.abs(slots.get("sibling") - slots.get("leaf")), 2);
+        assert.equal(slots.get("parent"), (slots.get("sibling") + slots.get("leaf")) / 2);
+        assert.equal(slots.get("other"), slots.get("otherChild"));
+        assert.equal(slots.get("sibling"), slots.get("branch"));
+    }
+});
+
+test("two children separated by another branch can close up to the half-pitch inset on either side", () => {
+    const rows = [["father", "mother", "neighbor", "other"], ["first", "middle", "last"], ["descendant"]];
+    const families = [
+        { parents: ["father", "mother"], children: ["first", "last"] },
+        { parents: ["other"], children: ["middle"] },
+        { parents: ["first"], children: ["descendant"] }
+    ];
+    const partners = [relativeEdge("father", "mother", "partner")];
+    // The independent middle card pins the last child. Exact centering
+    // would leave the first child three card pitches farther out.
+    const xs = [0, 2, 4, 6, -6, 6, 8, -6];
+    for (const direction of [1, -1]) {
+        const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+        centerFamilyBranches(rows, families, slots, partners);
+        const ordered = rows.map(row => direction === 1 ? row : row.slice().reverse());
+        checkLayout({ rows: ordered, slots, branches: { families } });
+        const x = id => direction * slots.get(id);
+        const center = (x("father") + x("mother")) / 2;
+        assert.ok(Math.abs(center - x("first") - 1) < 0.0001);
+        assert.ok(Math.abs(x("last") - x("first") - 8) < 0.0001);
+        assert.ok(Math.abs(x("mother") - x("father") - 2) < 0.0001);
+    }
+});
+
+test("a pinned parent keeps half a card pitch to the outer child in larger families", () => {
+    const partners = [relativeEdge("first", "inLaw", "partner")];
+    for (const count of [3, 4]) {
+        const siblings = count === 3 ? ["middle"] : ["middle", "next"];
+        const upper = count === 3 ? ["other", "a", "parent"] : ["other", "a", "b", "parent"];
+        const rows = [upper, ["first", "inLaw", ...siblings, "last"]];
+        const families = [
+            { parents: ["other"], children: ["inLaw"] },
+            { parents: ["parent"], children: ["first", ...siblings, "last"] }
+        ];
+        // The other branch and the packed upper row pin the parent.
+        // The last child is free to move until the inset is exhausted.
+        const xs = count === 3 ? [2, 4, 6, 0, 2, 4, 12] : [2, 4, 6, 8, 0, 2, 4, 6, 16];
+        for (const direction of [1, -1]) {
+            const slots = new Map(rows.flat().map((id, i) => [id, direction * xs[i]]));
+            centerFamilyBranches(rows, families, slots, partners);
+            assert.equal(direction * (slots.get("last") - slots.get("parent")), 1);
+            assert.equal(direction * (slots.get("inLaw") - slots.get("first")), 2);
+        }
+    }
+});
+
+test("two children stay together under the midpoint even when the grandparents need more room", () => {
     const rows = [["a", "b", "c", "d"], ["father", "mother"], ["left", "right"]];
     const slots = new Map([["a", 0], ["b", 2], ["c", 4], ["d", 6],
         ["father", 1], ["mother", 5], ["left", 2], ["right", 4]]);
@@ -415,8 +752,9 @@ test("the outer children bound both parents even when the grandparents need more
         { parents: ["mother", "father"], children: ["right", "left"] }
     ];
     centerFamilyBranches(rows, families, slots, [relativeEdge("father", "mother", "partner")]);
-    assert.ok(slots.get("left") <= slots.get("father"));
-    assert.ok(slots.get("right") >= slots.get("mother"));
+    checkLayout({ rows, slots, branches: { families } });
+    assert.ok(Math.abs(slots.get("right") - slots.get("left") - 2) < 0.0001);
+    assert.ok(slots.get("mother") - slots.get("father") >= 4 - 0.0001);
     assert.ok(Math.abs(slots.get("father") - (slots.get("a") + slots.get("b")) / 2) < 0.0001);
     assert.ok(Math.abs(slots.get("mother") - (slots.get("c") + slots.get("d")) / 2) < 0.0001);
     assert.ok(slots.get("c") - slots.get("b") >= 2 - 0.0001);
@@ -437,7 +775,7 @@ test("an unanchored spouse can close a gap within the outer children in either d
         assert.equal(x("father"), x("p"));
         assert.equal(x("mother") - x("father"), 2);
         assert.equal(x("other"), x("t"));
-        assert.ok(x("first") <= x("father") && x("last") >= x("mother"));
+        assert.ok(Math.abs(x("first") + x("last") - x("father") - x("mother")) < 0.0001);
     }
 });
 

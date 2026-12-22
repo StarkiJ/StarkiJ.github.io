@@ -58,12 +58,23 @@
     }
     const layoutTolerance = 0.00001;
 
-    // The same midpoint equations apply to the original positions and to
-    // subsequent displacements that must leave the centered forks intact.
-    function centerForks(forks, positions) {
+    // A card pitch is two slots. With multiple visible children the parent
+    // center stays one slot inside each endpoint. For two adjacent children
+    // those bounds coincide, so the whole family still moves together.
+    const childInset = 1;
+    function canShiftCenter({ bottom }, slots) {
+        return bottom.length === 2 && slots.get(bottom[1]) - slots.get(bottom[0]) > 2 * childInset + layoutTolerance;
+    }
+    function centerForks(forks, positions, relax = false) {
         let largest = 0;
         for (const { top, bottom, weight } of forks) {
-            const error = midpoint(bottom, positions) - midpoint(top, positions);
+            const center = midpoint(top, positions);
+            let error = midpoint(bottom, positions) - center;
+            if (relax && bottom.length === 2) {
+                const left = positions.get(bottom[0]) + childInset;
+                const right = positions.get(bottom[1]) - childInset;
+                error = Math.max(left, Math.min(right, center)) - center;
+            }
             largest = Math.max(largest, Math.abs(error));
             if (Math.abs(error) <= layoutTolerance) continue;
             for (const id of top) positions.set(id, positions.get(id) + error / (weight * top.length));
@@ -75,15 +86,6 @@
         if (!row.some((id, i) => i && value(id, i) < value(row[i - 1], i - 1))) return;
         const offsets = orderedOffsets(row.map((id, i) => ({ position: value(id, i), weight: 1 })));
         row.forEach((id, i) => apply(id, i, offsets[i]));
-    }
-    // Endpoints are in visual order. A single visible child still belongs
-    // underneath the midpoint of the couple, regardless of its width.
-    function visitParentBounds(forks, visit) {
-        for (const { top, bottom } of forks) {
-            if (bottom.length < 2) continue;
-            visit(bottom[0], top[0]);
-            visit(top.at(-1), bottom[1]);
-        }
     }
     function centerFamilyBranches(rows, families, slots, partners = [], {
         partnerships = indexPartners(partners), householdSides = [], areSiblings
@@ -106,19 +108,11 @@
             const top = endpoints(parents), bottom = endpoints(shown);
             forks.push({ parents, children: shown, level, top, bottom, weight: 1 / top.length + 1 / bottom.length });
         }
-        // If several generations cannot all be centered, finish with just
-        // the child bounds and card spacing. Neither may be traded for symmetry.
-        const centerPasses = 300;
+        // Prefer symmetry, then use the inset if several generations
+        // cannot all be centered. Always finish with card spacing.
+        const centerPasses = 500;
         for (let pass = 0; pass < 2 * centerPasses; pass++) {
-            let error = pass < centerPasses ? centerForks(forks, slots) : 0;
-            visitParentBounds(forks, (left, right) => {
-                const overflow = slots.get(left) - slots.get(right);
-                if (overflow <= 0) return;
-                error = Math.max(error, overflow);
-                const x = (slots.get(left) + slots.get(right)) / 2;
-                slots.set(left, x);
-                slots.set(right, x);
-            });
+            const error = centerForks(forks, slots, pass >= centerPasses);
             for (const row of ordered) {
                 enforceOrder(row, (id, i) => slots.get(id) - 2 * i,
                     (id, i, offset) => slots.set(id, offset + 2 * i));
@@ -136,8 +130,18 @@
             for (const child of fork.children) band.push({ fork, ends: [child] });
             bands[fork.level].push(fork);
         }
+        // Rebuild households in their final visual order. Co-parents with
+        // no recorded marriage keep independent positions.
+        const households = ordered.map(row => {
+            const blocks = [];
+            for (const [i, id] of row.entries()) {
+                if (i && partnerships.married(row[i - 1], id)) blocks.at(-1).push(id);
+                else blocks.push([id]);
+            }
+            return blocks;
+        });
         const layout = {
-            rows: ordered, slots, forks, bands, stems,
+            rows: ordered, slots, levels, forks, bands, stems, households, partners,
             gap: (left, right) => slots.get(right) - slots.get(left) - 2,
             married: partnerships.married
         };
@@ -147,25 +151,34 @@
         }
         // Fitting marriages can leave the excess space between households.
         tightenHouseholdGaps(layout, areSiblings, partnerships.spouses);
-        // Snap shared edges exactly after the tolerance-based passes. Work
-        // downwards because a child can be a parent in the next generation.
-        function snap(child, parent, direction) {
-            const delta = direction * (slots.get(parent) - slots.get(child));
-            if (delta > 0 && delta <= 2 * layoutTolerance) slots.set(child, slots.get(parent));
-        }
-        for (const band of bands) {
-            for (const { top, bottom } of band) {
-                if (bottom.length < 2) continue;
-                snap(bottom[0], top[0], -1);
-                snap(bottom[1], top.at(-1), 1);
-            }
-        }
     }
-    function extendBranchShifts({ rows, bands }, level, shift, fixedParents) {
-        function moveRow(row, band, upward) {
+    function extendBranchShifts({ rows, bands, households, slots }, level, shift, {
+        fixedParents, relax = false, attached
+    } = {}) {
+        function moveRow(index, band, upward) {
+            const row = rows[index];
+            const floating = [];
             for (const fork of band) {
+                // A collateral branch ending in free leaves can travel with
+                // its parents instead of pinning the whole row above it.
+                if (attached && upward && index === level - 1 &&
+                    fork.children.every(id => !attached.has(id) && shift.get(id) === 0)) {
+                    floating.push(fork);
+                    continue;
+                }
+                if (relax && fork !== fixedParents && canShiftCenter(fork, slots)) continue;
                 const delta = fork === fixedParents ? 0 : midpoint(upward ? fork.bottom : fork.top, shift);
                 for (const id of upward ? fork.parents : fork.children) shift.set(id, delta);
+            }
+            // An unanchored spouse follows their own household, including
+            // when the only child linked to the previous row is on the right.
+            for (const block of households[index]) {
+                if (block.length < 2) continue;
+                const anchor = block.find(id => shift.has(id));
+                if (anchor === undefined) continue;
+                const delta = shift.get(anchor);
+                if (block.some(id => shift.has(id) && shift.get(id) !== delta)) continue;
+                for (const id of block) shift.set(id, delta);
             }
             // Carry each anchored branch through the following unconnected
             // cards. Leading cards travel with the first branch in the row.
@@ -174,25 +187,31 @@
                 delta = shift.get(id) ?? delta;
                 shift.set(id, delta);
             }
+            for (const { top, children } of floating) {
+                const change = midpoint(top, shift);
+                for (const child of children) shift.set(child, change);
+            }
         }
-        for (let i = level - 1; i >= 0; i--) moveRow(rows[i], bands[i], true);
-        for (let i = level + 1; i < rows.length; i++) moveRow(rows[i], bands[i - 1], false);
+        for (let i = level - 1; i >= 0; i--) moveRow(i, bands[i], true);
+        for (let i = level + 1; i < rows.length; i++) moveRow(i, bands[i - 1], false);
+    }
+    function siblingBoundaries(households, origin, areSiblings) {
+        // The cards on either side of the gap may be the siblings' spouses.
+        return households.map(blocks => {
+            const siblings = [];
+            let cut = 0;
+            for (let i = 1; i < blocks.length; i++) {
+                const left = blocks[i - 1], right = blocks[i];
+                cut += left.length;
+                const family = left.map(id => origin.get(id)).find(f => f && right.some(id => origin.get(id) === f));
+                if (!family && !left.some(a => right.some(b => areSiblings?.(a, b)))) continue;
+                siblings.push({ cut, left, right, family });
+            }
+            return siblings;
+        });
     }
     function tightenHouseholdGaps(layout, areSiblings, spouses) {
-        const { rows, slots, forks, bands, gap, married } = layout;
-        function closeGap(level, cut, leftShift, rightShift, fixedParents) {
-            // Translate households together with their descendants. A couple
-            // pinned by the row above may stay off-center within its children.
-            const shift = new Map(rows[level].map((id, i) => [id, i < cut ? leftShift : rightShift]));
-            extendBranchShifts(layout, level, shift, fixedParents);
-            for (const fork of forks) {
-                if (fork === fixedParents) continue;
-                const { top, bottom } = fork;
-                if (Math.abs(midpoint(top, shift) - midpoint(bottom, shift)) > layoutTolerance) return;
-            }
-
-            applyShift(layout, shift, true);
-        }
+        const { rows, slots, forks, bands, gap, married, households } = layout;
         const origin = new Map();
         const attached = new Set(spouses.keys());
         for (const fork of forks) {
@@ -201,64 +220,216 @@
                 for (const child of fork.children) origin.set(child, fork);
             }
         }
-        function moveCard(id, delta) {
-            if (Math.abs(delta) <= layoutTolerance) return;
-            const shift = new Map(Array.from(slots.keys(), member => [member, 0]));
+        const boundaries = siblingBoundaries(households, origin, areSiblings);
+        // Moving one household may widen unrelated gaps. Protect every
+        // marriage, including those spanning another spouse's card.
+        const marriages = layout.partners.map(({ from, to }) =>
+            slots.get(from) < slots.get(to) ? [from, to] : [to, from]);
+        const siblingGaps = boundaries.flat().map(({ left, right }) => [left.at(-1), right[0]]);
+        const familyGaps = marriages.concat(siblingGaps);
+        const allGaps = [];
+        function moveSpouse(level, id, delta, partner) {
+            const shift = new Map(rows[level].map(member => [member, 0]));
             shift.set(id, delta);
-            applyShift(layout, shift);
+            if (partner !== undefined) shift.set(partner, -delta);
+            extendBranchShifts(layout, level, shift, { relax: true });
+            // Closing a marriage takes precedence over minimizing row width.
+            applyShift(layout, shift, marriages, { allowWider: true });
         }
         for (const [level, row] of rows.entries()) {
-            function roomToParent(family, fromRight) {
-                const side = fromRight ? 1 : 0;
-                const child = family.bottom[side];
-                const neighbor = row[row.indexOf(child) + (fromRight ? -1 : 1)];
-                const inside = married(child, neighbor) ? neighbor : child;
-                const distance = slots.get(inside) - slots.get(family.top[side]);
-                return fromRight ? distance : -distance;
-            }
             for (let i = 1; i < row.length; i++) {
                 const a = row[i - 1], b = row[i];
-                const spare = () => gap(a, b);
-                if (spare() <= layoutTolerance) continue;
-                if (married(a, b)) {
-                    // A parent with no other links can move toward their spouse
-                    // without displacing the children or another generation.
-                    const shared = bands[level].find(f => f.bottom.length === 2 && f.top[0] === a && f.top[1] === b);
-                    if (!shared) continue;
-                    for (const id of [a, b]) {
-                        if (forks.some(f => f !== shared && (f.parents.includes(id) || f.children.includes(id)))) continue;
-                        if (spouses.get(id).size !== 1) continue;
-                        moveCard(id, id === a ? spare() : -spare());
-                        break;
-                    }
+                allGaps.push([a, b]);
+                if (!married(a, b) || gap(a, b) <= layoutTolerance) continue;
+                // When both spouses have siblings on their outer sides,
+                // use slack on both sides to keep their children centered.
+                if (origin.get(a)?.bottom[1] === a && origin.get(b)?.bottom[0] === b &&
+                    spouses.get(a).size === 1 && spouses.get(b).size === 1 &&
+                    !bands[level].some(f => f.parents.includes(a) !== f.parents.includes(b))) {
+                    const amount = Math.min(gap(a, b) / 2, gap(row[i - 2], a), gap(b, row[i + 1]));
+                    if (amount > 0.001) moveSpouse(level, a, amount, b);
                     continue;
                 }
-                // The two cards next to the gap can be the siblings' spouses.
-                const left = married(row[i - 2], a) ? [row[i - 2], a] : [a];
-                const right = married(b, row[i + 1]) ? [b, row[i + 1]] : [b];
-                const family = origin.get(a) === origin.get(b) && origin.has(a) ? origin.get(a)
-                    : left.map(id => origin.get(id)).find(f => f?.top.length === 2 && right.some(id => origin.get(id) === f));
-                if (!family && !areSiblings?.(a, b)) continue;
-                closeGap(level, i, spare() / 2, -spare() / 2);
-                // Keep centering for subpixel gaps left by the fitting passes.
-                if (!family || spare() <= 0.001) continue;
-                // With one visible parent, moving the entire row can be
-                // blocked by a different branch. An unattached outer child
-                // can use the gap without disturbing anyone below.
-                if (family.top.length === 1) {
-                    if (a === family.bottom[0] && !attached.has(a)) moveCard(a, spare());
-                    if (b === family.bottom[1] && !attached.has(b)) moveCard(b, -spare());
-                    continue;
-                }
-                // Close from the outside first, stopping at the parent bounds
-                // or the first card or connector that needs the space.
-                const fromRight = slots.get(a) + slots.get(b) >= 2 * midpoint(family.top, slots);
-                for (const moveRightHousehold of [fromRight, !fromRight]) {
-                    const amount = Math.min(spare(), roomToParent(family, moveRightHousehold));
-                    if (amount <= 0.001) continue;
-                    closeGap(level, i, moveRightHousehold ? 0 : amount, moveRightHousehold ? -amount : 0, family);
+                // An unanchored parent can move alone within their children.
+                const shared = bands[level].find(f => f.bottom.length === 2 && f.top[0] === a && f.top[1] === b);
+                if (!shared) continue;
+                for (const id of [a, b]) {
+                    if (forks.some(f => f !== shared && (f.parents.includes(id) || f.children.includes(id)))) continue;
+                    if (spouses.get(id).size !== 1) continue;
+                    moveSpouse(level, id, id === a ? gap(a, b) : -gap(a, b));
+                    break;
                 }
             }
+        }
+        function moveBranch(level, shift, { fixedParents, local, relax, keepGaps = allGaps } = {}) {
+            extendBranchShifts(layout, level, shift, { fixedParents, relax, attached: local && attached });
+            for (const fork of forks) {
+                if (fork === fixedParents || (relax && canShiftCenter(fork, slots))) continue;
+                const { top, bottom } = fork;
+                if (Math.abs(midpoint(top, shift) - midpoint(bottom, shift)) > layoutTolerance) return;
+            }
+            // A parent following two children can use a gap already open
+            // between siblings in another row. Keep tight families together.
+            if (local) {
+                keepGaps = marriages.concat(siblingGaps.filter(([a, b]) =>
+                    layout.levels.get(a) === level || gap(a, b) <= 0.001));
+            }
+            applyShift(layout, shift, keepGaps);
+        }
+        // Pack descendants first so their remaining clearance limits the
+        // approach of their parents. Keep the visual order fixed throughout.
+        for (let level = rows.length - 1; level >= 0; level--) {
+            const row = rows[level];
+            for (const { cut, left, right, family } of boundaries[level]) {
+                const a = left.at(-1), b = right[0];
+                const spare = () => gap(a, b);
+                if (spare() <= layoutTolerance) continue;
+                function closeGap(leftShift, rightShift, options) {
+                    const shift = new Map(row.map((id, i) => [id, i < cut ? leftShift : rightShift]));
+                    moveBranch(level, shift, options);
+                }
+                closeGap(spare() / 2, -spare() / 2);
+                if (spare() <= 0.001) continue;
+                // A packed branch on the far side can pin an entire row.
+                // Move just one household, leaving slack between unrelated families.
+                for (const block of [left, right]) {
+                    if (spare() <= 0.001) break;
+                    const delta = block === left ? spare() : -spare();
+                    const shift = new Map(row.map(id => [id, block.includes(id) ? delta : 0]));
+                    moveBranch(level, shift, { local: true });
+                }
+                if (!family || spare() <= 0.001) continue;
+                // Use a free outer child before shifting an entire branch.
+                for (const child of [a, b]) {
+                    if (!family.bottom.includes(child) || attached.has(child)) continue;
+                    const shift = new Map(Array.from(slots.keys(), member => [member, 0]));
+                    shift.set(child, child === a ? spare() : -spare());
+                    applyShift(layout, shift, familyGaps);
+                }
+                if (spare() > 0.001) closeGap(spare() / 2, -spare() / 2, { relax: true });
+                // Keep the parents in place and close from the outside first.
+                const fromRight = slots.get(a) + slots.get(b) >= 2 * midpoint(family.top, slots);
+                for (const onRight of [fromRight, !fromRight]) {
+                    const amount = spare();
+                    if (amount <= 0.001) continue;
+                    closeGap(onRight ? 0 : amount, onRight ? -amount : 0, { fixedParents: family });
+                }
+            }
+        }
+        // Ranked siblings can have in-laws between them, so a gap inside
+        // their span need not be a direct sibling boundary. Use the remaining
+        // room inside the endpoints without widening any other gap.
+        for (const fork of forks) {
+            const { level, bottom, top } = fork;
+            if (bottom.length < 2) continue;
+            const row = rows[level + 1], end = row.indexOf(bottom[1]);
+            for (let cut = row.indexOf(bottom[0]) + 1; cut <= end; cut++) {
+                const room = gap(row[cut - 1], row[cut]);
+                if (room <= layoutTolerance) continue;
+                const fromRight = slots.get(row[cut - 1]) + slots.get(row[cut]) >= 2 * midpoint(top, slots);
+                const shift = new Map(row.map((id, i) => [id, (i < cut ? room : 0) - (fromRight ? room : 0)]));
+                moveBranch(level + 1, shift, { relax: true, fixedParents: fork });
+            }
+        }
+        // Try to restore symmetry without reopening marriages or sibling
+        // gaps. Keep the children fixed and carry the correction upwards.
+        for (let level = bands.length - 2; level >= 0; level--) {
+            for (const fork of bands[level]) {
+                if (fork.bottom.length < 2) continue;
+                const delta = midpoint(fork.bottom, slots) - midpoint(fork.top, slots);
+                if (Math.abs(delta) <= layoutTolerance) continue;
+                const shift = new Map(rows[level].map(id => [id, fork.parents.includes(id) ? delta : 0]));
+                moveBranch(level, shift, { fixedParents: fork, keepGaps: familyGaps });
+            }
+        }
+        coordinateHouseholds(layout, familyGaps);
+    }
+
+    // The local moves above can stop at a packed family in another row.
+    // Move that family together, preserving every other couple and sibling
+    // gap. A changed midpoint carries half of each endpoint's motion.
+    function coordinateHouseholds(layout, familyGaps) {
+        const { slots, forks, gap } = layout;
+        const flexible = forks.filter(f => f.bottom.length === 2);
+        const offset = (fork, xs) => midpoint(fork.bottom, xs) - midpoint(fork.top, xs);
+        const links = new Map(Array.from(slots.keys(), id => [id, []]));
+        for (const pair of familyGaps) {
+            for (const id of pair) links.get(id).push(pair);
+        }
+        // One unit of relative motion. The same weights work for moving
+        // either side alone or splitting the adjustment between them.
+        function motionWeights(left, right, target, relax) {
+            const weights = new Map();
+            function carry(ids, weight) {
+                const queue = ids.slice();
+                for (const id of queue) {
+                    if (weights.has(id)) continue;
+                    weights.set(id, weight);
+                    for (const pair of links.get(id)) {
+                        if (pair !== target) queue.push(pair[0] === id ? pair[1] : pair[0]);
+                    }
+                }
+            }
+            carry(left, 1);
+            carry(right, 0);
+            // Spread through visible parent-child links in both directions.
+            // Keep propagating through families with no room to shift.
+            let size;
+            do {
+                size = weights.size;
+                for (const fork of forks) {
+                    if (fork === target || (relax && canShiftCenter(fork, slots))) continue;
+                    const { top, bottom } = fork;
+                    const upper = top.every(id => weights.has(id)), lower = bottom.every(id => weights.has(id));
+                    if (upper && !lower) carry(bottom, midpoint(top, weights));
+                    if (lower && !upper) carry(top, midpoint(bottom, weights));
+                }
+            } while (weights.size > size);
+            return weights;
+        }
+        // All family gaps except the target stay fixed. Minimize its span,
+        // then total asymmetry, then the width of the whole tree.
+        function cost(xs, target) {
+            const distance = Array.isArray(target) ? xs.get(target[1]) - xs.get(target[0]) : 0;
+            const error = flexible.reduce((sum, f) => sum + Math.abs(offset(f, xs)), 0);
+            return [distance, error, Math.max(...xs.values()) - Math.min(...xs.values())];
+        }
+        function improve(left, right, amount, target) {
+            let best = slots, bestCost = cost(slots, target);
+            for (const relax of [false, true]) {
+                const weights = motionWeights(left, right, target, relax);
+                // If everyone moves, the three choices differ only by translation.
+                for (const pivot of weights.size === slots.size ? [0.5] : [0.5, 0, 1]) {
+                    const shift = new Map();
+                    for (const id of slots.keys()) shift.set(id, amount * ((weights.get(id) ?? pivot) - pivot));
+                    const fraction = shiftFraction(layout, shift);
+                    if (fraction <= layoutTolerance) continue;
+                    const next = new Map();
+                    for (const [id, x] of slots) next.set(id, x + fraction * shift.get(id));
+                    const score = cost(next, target);
+                    const i = score.findIndex((value, index) => Math.abs(value - bestCost[index]) > layoutTolerance);
+                    if (i >= 0 && score[i] < bestCost[i]) {
+                        best = next;
+                        bestCost = score;
+                    }
+                }
+            }
+            if (best === slots) return false;
+            for (const [id, x] of best) slots.set(id, x);
+            return true;
+        }
+        // Closing one gap can free another. Bound the work on deep trees.
+        for (let pass = 0; pass < 3; pass++) {
+            let changed = false;
+            for (const pair of familyGaps) {
+                const room = gap(...pair);
+                if (room > layoutTolerance && improve([pair[0]], [pair[1]], room, pair)) changed = true;
+            }
+            for (const fork of flexible) {
+                const delta = offset(fork, slots);
+                if (Math.abs(delta) > layoutTolerance && improve(fork.top, fork.children, delta, fork)) changed = true;
+            }
+            if (!changed) break;
         }
     }
     function fitSiblingHouseholds(layout, level, sides) {
@@ -449,17 +620,12 @@
     }
     // Limit a proposed move by the same card, parent and connector
     // clearances used when redistributing space across several gaps.
-    function applyShift(layout, shift, onlyTighten = false) {
+    function applyShift(layout, shift, keepGaps, { allowWider = false } = {}) {
         const { slots } = layout;
-        const reach = Math.max(...shift.values()) - Math.min(...shift.values());
-        let fraction = 1;
-        visitClearances(layout, reach, (room, a, b, cardGap) => {
-            const closing = midpoint(a, shift) - midpoint(b, shift);
-            if (onlyTighten && cardGap && closing < -layoutTolerance) fraction = 0;
-            if (closing > layoutTolerance) fraction = Math.min(fraction, room / closing);
-        });
+        if (keepGaps?.some(([a, b]) => shift.get(b) - shift.get(a) > layoutTolerance)) return;
+        const fraction = shiftFraction(layout, shift);
         if (fraction <= layoutTolerance) return;
-        if (onlyTighten) {
+        if (keepGaps && !allowWider) {
             const width = Math.max(...slots.values()) - Math.min(...slots.values());
             const moved = Array.from(slots, ([id, x]) => x + fraction * shift.get(id));
             if (Math.max(...moved) - Math.min(...moved) > width + layoutTolerance) return;
@@ -468,18 +634,35 @@
             if (delta) slots.set(id, slots.get(id) + fraction * delta);
         }
     }
+    function shiftFraction(layout, shift) {
+        const reach = Math.max(...shift.values()) - Math.min(...shift.values());
+        let fraction = 1;
+        visitClearances(layout, reach, (room, a, b) => {
+            const closing = midpoint(a, shift) - midpoint(b, shift);
+            if (closing > layoutTolerance) fraction = Math.min(fraction, room / closing);
+        });
+        return fraction;
+    }
     function visitClearances({ rows, gap, forks, stems, slots }, reach, visit) {
         if (reach <= layoutTolerance) return;
         for (const row of rows) {
             for (let i = 1; i < row.length; i++) {
                 const left = row[i - 1], right = row[i];
-                visit(Math.max(0, gap(left, right)), [left], [right], true);
+                visit(Math.max(0, gap(left, right)), [left], [right]);
             }
         }
-        // Closing gaps can widen a marriage or move its children inward.
-        visitParentBounds(forks, (left, right) => {
-            visit(Math.max(0, slots.get(right) - slots.get(left)), [left], [right]);
-        });
+        // Keep an only child centered. For multiple children, limit each
+        // endpoint independently so even a one-sided move respects the inset.
+        for (const { top, bottom } of forks) {
+            if (bottom.length === 1) {
+                visit(0, top, bottom);
+                visit(0, bottom, top);
+            } else {
+                const center = midpoint(top, slots);
+                visit(Math.max(0, center - slots.get(bottom[0]) - childInset), [bottom[0]], top);
+                visit(Math.max(0, slots.get(bottom[1]) - center - childInset), top, [bottom[1]]);
+            }
+        }
         // Only stems belonging to different forks can introduce a crossing.
         for (const band of stems) {
             const pins = band.map(pin => ({ ...pin, x: midpoint(pin.ends, slots) })).sort((a, b) => a.x - b.x);

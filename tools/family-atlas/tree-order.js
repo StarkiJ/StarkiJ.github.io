@@ -136,40 +136,152 @@
             linked.forEach(({ index }, i) => { result[index] = ordered[i].item; });
             return result;
         }
-        // A direct ancestor and their siblings may have been packed into a
-        // single block. Resolve its internal order from the children upwards.
-        // Never move a sibling across a couple or an unrelated household.
-        function alignAncestorSiblings(couples, families, slots, focusRow, fixedRows) {
-            const origin = new Map();
-            for (const family of families) {
-                for (const child of family.children) origin.set(child, family);
-            }
-            for (let level = focusRow - 1; level >= 0; level--) {
-                if (fixedRows.has(level)) continue;
-                const below = new Set(couples[level + 1].flat());
-                const row = couples[level].slice().sort((a, b) => slots.get(a[0]) - slots.get(b[0]));
-                for (let i = 0; i < row.length;) {
-                    const block = row[i++];
-                    const family = origin.get(block[0]);
-                    if (!family || block.length > 1) continue;
-                    const members = [block[0]];
-                    while (row[i]?.length === 1 && origin.get(row[i][0]) === family) members.push(row[i++][0]);
-                    if (members.length < 2) continue;
-
-                    const centers = new Map();
-                    for (const id of members) {
-                        const xs = links.get(id).filter(n => n.role === "child" && below.has(n.id)).map(n => slots.get(n.id));
-                        if (xs.length) centers.set(id, (Math.min(...xs) + Math.max(...xs)) / 2);
-                    }
-                    if (centers.size < 2) continue;
-                    const byChild = orderByCenter(members, id => centers.get(id));
-                    const ranked = orderedSiblings(byChild) || byChild;
-                    const anchored = ranked.filter(id => centers.has(id));
-                    if (anchored.some((id, j) => j && centers.get(id) < centers.get(anchored[j - 1]))) continue;
-                    const positions = members.map(id => slots.get(id));
-                    ranked.forEach((id, j) => slots.set(id, positions[j]));
+        // Determine local family order before placing any cards. A couple
+        // starts a new left/right split, even deep inside an in-law branch.
+        function planBranches(couples, families, visible, { focus, focusRow, centerLevel }) {
+            const distance = distances(focus, visible);
+            const origin = new Map(), children = new Map(), household = new Map(), levels = new Map();
+            const rules = couples.map(() => []);
+            for (const [level, row] of couples.entries()) {
+                for (const block of row) {
+                    levels.set(block, level);
+                    for (const id of block) household.set(id, block);
                 }
             }
+            for (const family of families) {
+                for (const child of family.children) origin.set(child, family);
+                for (const parent of family.parents) {
+                    if (!children.has(parent)) children.set(parent, []);
+                    children.get(parent).push(...family.children);
+                }
+            }
+            // The children of a couple may connect two pedigrees. Follow
+            // both sets of parents below the fork so that an outside branch
+            // cannot be wedged between a spouse and their siblings.
+            function descend(level, order, anchor) {
+                const rank = new Map(order.map((id, i) => [household.get(id), i]));
+                if (rank.size !== order.length) return;
+                rules[level].push({ rank, anchor });
+                const branches = order.filter(id => children.has(id));
+                if (branches.length < 2) return;
+                // A leaf has no links below it to cross. Only pull in the
+                // spouses' families when two lines continue or the children
+                // themselves share the central household's generation.
+                const continues = id => children.get(id).some(child => household.get(child).some(k => children.has(k)));
+                const followInLaws = level + 1 === centerLevel || branches.filter(continues).length > 1;
+                const byLevel = new Map(), inLaws = new Set();
+                const queue = [...rank];
+                for (const [block, index] of queue) {
+                    for (const id of block) {
+                        const parents = followInLaws ? origin.get(id)?.parents || [] : [];
+                        for (const relative of [...parents, ...(children.get(id) || [])]) {
+                            const next = household.get(relative), depth = levels.get(next);
+                            if (depth <= level) continue;
+                            if (!byLevel.has(depth)) byLevel.set(depth, new Map());
+                            const inherited = byLevel.get(depth);
+                            if (inherited.has(next)) {
+                                // Two branches meet. Keep the sibling order,
+                                // but do not impose conflicting ranks below it.
+                                if (inherited.get(next) !== index) return;
+                                continue;
+                            }
+                            if (parents.includes(relative) || inLaws.has(block)) inLaws.add(next);
+                            inherited.set(next, index);
+                            queue.push([next, index]);
+                        }
+                    }
+                }
+                for (const [depth, inherited] of byLevel) {
+                    if (new Set(inherited.values()).size > 1) rules[depth].push({ rank: inherited, anchor, inLaws });
+                }
+            }
+            function partnerHasBranch(id) {
+                return household.get(id).some(partner => partner !== id && (origin.has(partner) ||
+                    siblingGroup(partner).some(other => other !== partner && visible.has(other))));
+            }
+            const side = new Map();
+            for (let level = couples.length - 1; level >= 0; level--) {
+                const row = couples[level], inward = new Set();
+                for (const block of row) {
+                    if (block.length === 2) {
+                        side.set(block[0], -1);
+                        side.set(block[1], 1);
+                    }
+                    for (const id of block) {
+                        const nearer = children.get(id)?.filter(child => distance.get(child) < distance.get(id));
+                        if (!nearer?.length) continue;
+                        inward.add(id);
+                        if (block.length === 1 && nearer.every(child => side.get(child) === side.get(nearer[0]))) {
+                            side.set(id, side.get(nearer[0]));
+                        }
+                    }
+                }
+                if (level >= focusRow) continue;
+                const seen = new Set();
+                for (const id of row.flat()) {
+                    if (seen.has(id)) continue;
+                    const kin = origin.get(id)?.children || siblingGroup(id).filter(k => visible.has(k) && !origin.has(k));
+                    if (kin.length < 2 || kin.some(partnerHasBranch)) continue;
+                    for (const k of kin) seen.add(k);
+                    const anchors = kin.filter(k => inward.has(k));
+                    if (anchors.length > 1) continue;
+                    const anchor = anchors[0], direction = side.get(anchor);
+                    const ranked = orderedSiblings(kin);
+                    const branched = kin.filter(k => children.has(k));
+                    if (branched.length > 1) {
+                        if (!direction) continue;
+                        const others = (ranked || kin).filter(k => k !== anchor);
+                        const order = direction < 0 ? [...others, anchor] : [anchor, ...others];
+                        descend(level, order, order.indexOf(anchor));
+                    } else if (ranked) {
+                        descend(level, ranked, ranked.indexOf(anchor));
+                    }
+                }
+            }
+
+            function priority(block, rank) {
+                for (const id of block) {
+                    const value = rank.get(household.get(id));
+                    if (value !== undefined) return value;
+                }
+            }
+            function arrange(level, blocks, internal = false) {
+                let row = blocks;
+                for (const { rank, anchor, inLaws } of rules[level]) {
+                    const linked = row.filter(b => priority(b, rank) !== undefined);
+                    if (linked.length < 2) continue;
+                    // Start with direct descendants nearest the other branch.
+                    // This is only a tie-break between separate households.
+                    const outer = block => inLaws?.has(household.get(block[0])) ? 1 : 0;
+                    const ordered = linked.slice().sort((a, b) => {
+                        const diff = priority(a, rank) - priority(b, rank);
+                        if (diff || internal) return diff;
+                        return anchor === 0 ? outer(b) - outer(a) : outer(a) - outer(b);
+                    });
+                    if (ordered.every((block, i) => block === linked[i])) continue;
+                    // Keep the connecting household in place relative to
+                    // unrelated branches. Collateral branches can change sides.
+                    const pivot = linked.find(b => priority(b, rank) === anchor) || linked[0];
+                    const next = [];
+                    for (const block of row) {
+                        if (block === pivot) next.push(...ordered);
+                        if (priority(block, rank) === undefined) next.push(block);
+                    }
+                    row = next;
+                }
+                return row;
+            }
+            function within(level, members) {
+                const blocks = [...new Set(members.map(id => household.get(id)))];
+                return arrange(level, blocks, true).flat();
+            }
+            function constrained(level, left, right) {
+                return rules[level].some(({ rank }) => {
+                    const a = priority(left, rank), b = priority(right, rank);
+                    return a !== undefined && b !== undefined && a !== b;
+                });
+            }
+            return { arrange, within, constrained };
         }
         function familyRow(blocks, center, sides, parentCenters) {
             const kin = center.map(id => new Set(siblingGroup(id)));
@@ -189,7 +301,7 @@
                 const relative = branch.anchor.find(id => kin[index].has(id));
                 (side < 0 ? left : side > 0 ? right : neutral).push({ relative, members: branch.members });
             }
-            function arrange(branches, outsideFirst) {
+            function arrange(branches) {
                 const households = new Map();
                 const others = [];
                 for (const { relative, members } of branches) {
@@ -202,10 +314,13 @@
                 }) : others;
                 const relatives = [...households.keys()];
                 const siblings = (orderedSiblings(relatives) || relatives).flatMap(id => households.get(id));
-                return outsideFirst ? [...outer.flat(), ...siblings] : [...siblings, ...outer.flat()];
+                return { outer, siblings };
             }
-            // Keep households outside the age-ordered run on either side.
-            return [...arrange(left, true), ...middle, ...arrange(right, false), ...neutral.flatMap(b => b.members)];
+            // Only the close family forms an anchor. More distant households
+            // on this generation can follow their parents across the anchor.
+            const a = arrange(left), b = arrange(right);
+            const core = [...a.siblings, ...middle, ...b.siblings];
+            return [...a.outer, core, ...b.outer, ...neutral.map(branch => branch.members)];
         }
         // Attach collateral households to the member they are related to. Keep the
         // anchor households (for example, four sisters) in their existing rank order.
@@ -241,7 +356,7 @@
         }
         // Follow parent and child links outward from the selected household.
         // The anchor may also include a married sibling of a lone parent.
-        function lineageHouseholds(couples, focusRow, focus, sides, fixedRows, anchor) {
+        function lineageHouseholds(couples, focusRow, focus, sides, anchorLevel, anchor) {
             const groups = new Map(), ancestorPairs = new Map();
             const center = couples[focusRow].find(block => block.includes(focus));
             for (const direction of [-1, 1]) {
@@ -261,7 +376,7 @@
                     }
                     lineage = new Set(couples[level].flat().filter(id => relatives.has(id)));
                     if (!lineage.size) break;
-                    if (fixedRows.has(level)) {
+                    if (level === anchorLevel) {
                         for (const id of anchor) lineage.add(id);
                         continue;
                     }
@@ -272,27 +387,6 @@
             }
             return { groups, ancestorPairs };
         }
-        // At an outer edge, siblings between two families can force the
-        // children far apart. Use the free side of the couple for ranked
-        // siblings only when no descendant branch would cross the couple.
-        function rankOuterSiblings(members, leftEdge, visible) {
-            if (members.length < 3) return;
-            const [spouse, parent, ...others] = leftEdge ? members : members.slice().reverse();
-            if (!married(parent, spouse)) return;
-            const shared = links.get(parent).filter(n => n.role === "child" &&
-                visible.has(n.id) && parentsOf.get(n.id).includes(spouse));
-            if (shared.length < 2) return;
-            const siblings = siblingGroup(parent).filter(id => id !== parent);
-            if (!others.every(id => siblings.includes(id))) return;
-            // Check the full family, including children beyond the display range.
-            if (siblings.some(id => links.get(id).some(n => n.role === "child"))) return;
-            const ranked = members.filter(id => id !== spouse);
-            if (!ranked.every(id => people.get(id).birthOrder)) return;
-            const order = orderedSiblings(ranked);
-            if (!order) return;
-            const couple = leftEdge ? [spouse, parent] : [parent, spouse];
-            return order.flatMap(id => id === parent ? couple : [id]);
-        }
         function familySides(couple, visible) {
             const sides = new Map();
             if (!couple) return sides;
@@ -302,7 +396,7 @@
             }
             return sides;
         }
-        function reduceBranchCrossings(blocks, slots, families, focusRow, fixedRows, sideOf) {
+        function reduceBranchCrossings(blocks, slots, families, focusRow, fixedRows, sideOf, constrained) {
             const rows = blocks.map(row => row.slice().sort((a, b) => slots.get(a[0]) - slots.get(b[0])));
             const byMember = new Map();
             rows.forEach((row, level) => {
@@ -354,7 +448,7 @@
                     for (let j = i; j > 0; j--) {
                         const left = row[j - 1], right = row[j];
                         if (priority && priority.get(left) <= priority.get(right)) break;
-                        if (sideOf(left) < sideOf(right)) break;
+                        if (sideOf(left) < sideOf(right) || constrained?.(level, left, right)) break;
                         const above = savedCrossings(left, right, "above"), below = savedCrossings(left, right, "below");
                         if ((!priority && above + below <= 0) || hasRankConstraint(left, right)) break;
                         if (gains) {
@@ -419,7 +513,7 @@
         }
         return {
             partnerships, coupleBlocks, householdBranches, familySides, familyRow, lineageHouseholds,
-            reduceBranchCrossings, alignAncestorSiblings, rankOuterSiblings
+            reduceBranchCrossings, planBranches
         };
     }
 
