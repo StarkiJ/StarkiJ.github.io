@@ -251,19 +251,71 @@ test("Node Wars | normal AI expands, rescues, attacks and waits for a winning ma
     check(structuredClone(state), "E");
     const rescue = structuredClone(state);
     occupy(rescue, "F", "orange", 4);
-    incoming(rescue, "blue", "C", "F", 10, 95);
+    incoming(rescue, "blue", "C", "F", 10, rescue.tick + 65);
     check(rescue, "F");
     occupy(state, "E", "blue", 30);
-    occupy(state, "F", "blue", 21);
+    occupy(state, "F", "blue", 25);
     check(state, null);
     occupy(state, "F", "blue", 5);
     check(state, "F");
 });
 
-function replay(orders) {
+test("Node Wars | opening delays and intervals match all presets and default to normal", () => {
+    function departures(pace) {
+        const state = engine.create(map);
+        const ticks = [];
+        while (ticks.length < 3 && state.tick <= 330) {
+            const orders = ai.decide(state, map, pace);
+            assert.ok(orders.length <= 1);
+            for (const order of orders) ticks.push(order.tick);
+            advance(state, 1, orders);
+        }
+        return ticks;
+    }
+    assert.deepEqual(departures(ai.paces.easy), [90, 210, 330]);
+    assert.deepEqual(departures(ai.paces.normal), [30, 90, 150]);
+    assert.deepEqual(departures(ai.paces.hard), [30, 60, 90]);
+    assert.deepEqual(departures(), departures(ai.paces.normal));
+});
+
+test("Node Wars | changing the opening delay counts time already played without catching up", () => {
+    const state = engine.create(map);
+    const custom = { first: 15 * rules.HZ, interval: 10 * rules.HZ };
+    advance(state, 90);
+    const slower = ai.reschedule(ai.paces.easy, custom, state.tick);
+    assert.deepEqual(ai.decide(state, map, slower), []);
+    advance(state, 17);
+    const faster = ai.reschedule(slower, ai.paces.hard, state.tick);
+    const orders = ai.decide(state, map, faster);
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0].tick, 107);
+    advance(state, 1, orders);
+    assert.deepEqual(ai.decide(state, map, faster), []);
+    advance(state, rules.HZ - 1);
+    assert.equal(ai.decide(state, map, faster).length, 1);
+});
+
+test("Node Wars | a new interval restarts once and editing only the opening keeps the countdown", () => {
+    const state = engine.create(map);
+    const custom = { first: 8 * rules.HZ, interval: 6 * rules.HZ };
+    let schedule = custom;
+    const ticks = [];
+    while (state.tick <= 480) {
+        if (state.tick === 249) schedule = ai.reschedule(schedule, ai.paces.hard, state.tick);
+        if (state.tick === 260) schedule = ai.reschedule(schedule, { first: 450, interval: 90 }, state.tick);
+        if (state.tick === 300) schedule = ai.reschedule(schedule, { first: 30, interval: 90 }, state.tick);
+        const orders = ai.decide(state, map, schedule);
+        for (const order of orders) ticks.push(order.tick);
+        advance(state, 1, orders);
+    }
+    assert.deepEqual(ticks, [240, 350, 440]);
+    assert.deepEqual(custom, { first: 240, interval: 180 });
+});
+
+function replay(orders, pace) {
     const state = engine.create(map);
     while (!state.result && state.tick < 30 * 180) {
-        advance(state, 1, [...orders, ...ai.decide(state, map)]);
+        advance(state, 1, [...orders, ...ai.decide(state, map, pace)]);
     }
     return state;
 }
@@ -275,7 +327,23 @@ test("Node Wars | normal AI defeats an abandoned opening reproducibly", () => {
     assert.deepEqual(replay(orders), state);
 });
 
-test("Node Wars | fixed-tick replay of the browser attack on both flanks", () => {
+test("Node Wars | a player issuing one order every four seconds can win on easy", () => {
+    const plan = ["AB", "AC", "BD", "CD", "BE", "DF", "AB", "CF", "EG", "DF"];
+    const orders = plan.map(([from, to], i) => send(from, to, 75, "blue", i * 4 * rules.HZ));
+    const state = replay(orders, ai.paces.easy);
+    assert.equal(state.result, "victory");
+    assert.equal(state.tick, 38 * rules.HZ);
+});
+
+test("Node Wars | custom timing permits a slower five-second opening plan", () => {
+    const plan = ["AB", "AC", "BD", "CD", "DE", "BE", "CF", "DF", "EG", "DF", "EG"];
+    const orders = plan.map(([from, to], i) => send(from, to, 75, "blue", i * 5 * rules.HZ));
+    const state = replay(orders, { first: 12 * rules.HZ, interval: 8 * rules.HZ });
+    assert.equal(state.result, "victory");
+    assert.equal(state.tick, 52 * rules.HZ);
+});
+
+test("Node Wars | hard preserves the fixed-tick browser attack on both flanks", () => {
     // Target timings of the playthrough, in simulation ticks, independent of browser input latency.
     const moves = [
         [0, "A", "B", 50], [15, "A", "C", 100], [66, "B", "D", 100], [84, "C", "F", 100],
@@ -287,7 +355,7 @@ test("Node Wars | fixed-tick replay of the browser attack on both flanks", () =>
         [930, "F", "D", 50], [969, "E", "D", 50], [1002, "D", "C", 75], [1035, "E", "G", 75],
         [1059, "F", "G", 75]
     ];
-    const state = replay(moves.map(([tick, from, to, ratio]) => send(from, to, ratio, "blue", tick)));
+    const state = replay(moves.map(([tick, from, to, ratio]) => send(from, to, ratio, "blue", tick)), ai.paces.hard);
     assert.equal(state.result, "victory");
     assert.equal(state.tick, 1119);
     assert.deepEqual(rules.statistics(state).blue, { nodes: 7, troops: 83, income: 7 });

@@ -22,7 +22,9 @@
 ## 第一阶段运行方式
 
 - `maps.build(graphlib)` 默认构建「初次交锋」。`engine.create(map)` 初始化蓝方 `blue` 和橙方 `orange`。地图索引独立于对局状态。
-- 页面把待执行的玩家指令暂存在 `script.js`。首次有效派兵启动时钟，首令在第 0 步执行。每一步先调用 `ai.decide(state, map)`，再把双方指令一起传给 `engine.step(state, map, orders)`。回放时可省略电脑决策。
+- 页面把待执行的玩家指令暂存在 `script.js`。首次有效派兵启动时钟，首令在第 0 步执行。每一步先调用 `ai.decide(state, map, schedule)`，再把双方指令一起传给 `engine.step(state, map, orders)`。纯规则回放可省略电脑决策。
+- `pace` 保存玩家选择的开局等待 `first` 和行动间隔 `interval`，单位为模拟步。`ai.paces` 的三个预设分别为简单 `easy`（90、120）、默认普通 `normal`（30、60）和困难 `hard`（30、30）。
+- 重开时用所选 `pace` 初始化本局 `schedule`。中途应用设置时调用 `ai.reschedule(schedule, pace, state.tick)`，首次决策后改变间隔会用 `start` 标记下一次决策步号。回放需记录初始设置和每次应用的步号与参数。
 - 指令示例为 `{ tick: 0, sequence: 0, action: "send", side: "blue", from: "A", to: "B", ratio: 50 }`。只传当步的指令。引擎原地推进状态并返回本步事件，终局后再次调用返回空数组。可参考[固定步号回放](../../../tests/unit/node-wars.test.js)。
 - 当前只有双方面对面的节点战。相向行军的标记分列路线两侧，显示偏移不影响行军时间。下文中输送、途中遭遇、随机地图和偏好存储等约定按[阶段计划](../docs/progress.md)后续接入。
 

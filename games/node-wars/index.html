@@ -85,7 +85,17 @@
                 <div id="forces">
                     <div class="sides">
                         <h2 class="blue">我方</h2>
-                        <h2 class="orange">电脑 <small>普通</small></h2>
+                        <h2 class="orange">
+                            电脑
+                            <button id="aiPace" type="button" aria-haspopup="dialog" aria-controls="paceDialog">
+                                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M3 7h3m6 0h9M3 17h9m6 0h3"></path>
+                                    <circle cx="9" cy="7" r="3"></circle>
+                                    <circle cx="15" cy="17" r="3"></circle>
+                                </svg>
+                                <span>普通</span>
+                            </button>
+                        </h2>
                     </div>
                     <div class="score">
                         <strong class="blue" data-stat="troops"></strong>
@@ -130,9 +140,37 @@
         </div>
     </main>
 
+    <dialog id="paceDialog" aria-labelledby="paceTitle">
+        <h2 id="paceTitle">电脑操作速度</h2>
+        <p>秒数越大，电脑行动越慢。双方产兵和行军速度不变。</p>
+        <div class="presets" role="group" aria-label="速度预设">
+            <button type="button" data-pace="easy">简单</button>
+            <button type="button" data-pace="normal">普通</button>
+            <button type="button" data-pace="hard">困难</button>
+        </div>
+        <div class="timing">
+            <label for="firstDelay">开局等待</label>
+            <output for="firstDelay"></output>
+            <input id="firstDelay" type="range" min="1" max="15" step="1" aria-describedby="paceHint">
+            <span>1 秒</span><span>15 秒</span>
+        </div>
+        <div class="timing">
+            <label for="aiInterval">行动间隔</label>
+            <output for="aiInterval"></output>
+            <input id="aiInterval" type="range" min="1" max="10" step="1" aria-describedby="paceHint">
+            <span>1 秒</span><span>10 秒</span>
+        </div>
+        <p id="paceHint"></p>
+        <form method="dialog">
+            <button value="cancel">取消</button>
+            <button class="primary" value="apply">应用</button>
+        </form>
+    </dialog>
     <dialog id="instructions" aria-labelledby="helpTitle">
         <h2 id="helpTitle">玩法说明</h2>
-        <p>你是蓝方，从 A 出发。首次派兵后开始计时，橙方电脑也会行动。占领全部 7 个节点即可获胜。</p>
+        <p>你是蓝方，从 A 出发。首次派兵后开始计时，占领全部 7 个节点即可获胜。</p>
+        <h3>电脑操作速度</h3>
+        <p>点「电脑」旁的按钮，可选简单、普通、困难，或用滑块自定义速度。默认「普通」，电脑在你首次派兵 1 秒后行动，此后每 2 秒最多派一批。设置时自动暂停，重开保留选择。</p>
         <h3>沿线派兵</h3>
         <p>点选蓝方节点，再点相邻节点，或按住起点拖到目标，看到箭头后松手。点空白或按 Esc 取消。</p>
         <p>可随时点击比例或按数字键 1～4 切换派兵比例。只有选择 100% 才能派出最后一兵。</p>

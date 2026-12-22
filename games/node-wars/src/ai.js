@@ -3,16 +3,28 @@
 
     const commonJs = typeof module === "object" && module.exports;
     const { HZ, LIMIT, sendCount } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const paces = {
+        easy: { first: 3 * HZ, interval: 4 * HZ },
+        normal: { first: HZ, interval: 2 * HZ },
+        hard: { first: HZ, interval: HZ }
+    };
 
     function expectedGarrison(node, steps) {
         if (!node.owner || node.troops >= LIMIT) return node.troops;
         return Math.min(LIMIT, node.troops + Math.floor((node.progress + steps) / HZ));
     }
 
-    // The normal opponent makes one decision per second from the same visible
-    // snapshot as the player. Waiting is preferable to a losing attack.
-    function decide(state, map) {
-        if (state.result || !state.tick || state.tick % HZ) return [];
+    // tick is the next unprocessed step. Once the opening is over, keep its
+    // original boundary even when the player changes the interval repeatedly.
+    function reschedule(current, next, tick) {
+        if (tick <= current.first) return { ...next, first: Math.max(tick, next.first) };
+        if (current.interval === next.interval) return current;
+        return { first: current.first, interval: next.interval, start: tick + next.interval };
+    }
+
+    function decide(state, map, schedule = paces.normal) {
+        const { first, interval, start = first } = schedule;
+        if (state.result || state.tick < start || (state.tick - start) % interval !== 0) return [];
         const { nodes, armies, tick } = state;
         let best = null;
         let bestScore = 0;
@@ -58,7 +70,7 @@
         return best ? [best] : [];
     }
 
-    const ai = { decide };
+    const ai = { paces, reschedule, decide };
     if (commonJs) module.exports = ai;
     else NodeWars.ai = ai;
 })();

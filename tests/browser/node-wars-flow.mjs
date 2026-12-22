@@ -48,7 +48,10 @@ export async function runNodeWars(client) {
         await client.send("Input.dispatchKeyEvent", { type: "keyUp", key });
     }
 
+    const paceLabel = "document.querySelector('#aiPace span').textContent";
+    const paceValues = "Array.from(document.querySelectorAll('#paceDialog output'), el => el.value)";
     await wait(initial);
+    assert.equal(await read(paceLabel), "普通");
     assert.deepEqual(await read(`(${libraries.probe})(d3, graphlib)`), libraries.expected);
     assert.deepEqual(await read(`[document.querySelectorAll('.route').length,
         NodeWars.maps.build(graphlib).distance('G', 'A')]`), [10, 216]);
@@ -111,20 +114,45 @@ export async function runNodeWars(client) {
         await delay(150);
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:00");
         assert.equal(await read("document.querySelector('.army.blue')?.textContent"), "15");
-        // The clock turns to 00:02 at tick 60. The AI's tick-60 order is
-        // visible after the next step, so wait for the actual departure.
-        await wait("document.querySelectorAll('.army.orange').length === 2");
-        assert.equal(await read("document.querySelector('#timer').textContent"), "00:02");
+        await wait("document.querySelector('.army.orange')?.textContent === '15'");
+        assert.equal(await read("document.querySelector('#timer').textContent"), "00:01");
+        await wait("document.querySelector('#timer').textContent === '00:02'");
         assert.deepEqual(await read(`[document.querySelector('[data-node=A] .troops').textContent,
             document.querySelector('[data-node=B].blue .troops').textContent,
-            document.querySelectorAll('.army.orange').length]`), ["17", "15", 2]);
+            document.querySelector('[data-node=G] .troops').textContent,
+            document.querySelectorAll('.army.orange').length]`), ["17", "15", "17", 1]);
     } finally {
         await client.send("Target.closeTarget", { targetId });
         await client.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     }
 
+    await read("document.querySelector('#aiPace').click()");
+    await wait("document.querySelector('#paceDialog').open && document.querySelector('#phase').textContent === '已暂停'");
+    assert.deepEqual(await read(paceValues), ["1 秒", "2 秒"]);
+    const frozen = await read("document.querySelector('#board').innerHTML");
+    const first = await center("#firstDelay");
+    const interval = await center("#aiInterval");
+    interval.x -= await read("document.querySelector('#aiInterval').getBoundingClientRect().width * 0.26");
+    for (const point of [first, interval]) {
+        await dispatchMouse("mousePressed", point);
+        await dispatchMouse("mouseReleased", point);
+    }
+    assert.deepEqual(await read(paceValues), ["8 秒", "3 秒"]);
+    await delay(1100);
+    assert.equal(await read("document.querySelector('#board').innerHTML"), frozen);
+    await read("document.querySelector('#paceDialog .primary').click()");
+    await wait("document.querySelector('#phase').textContent === '对战中'");
+    assert.equal(await read(paceLabel), "自定义");
+    await wait("document.querySelector('[data-node=E].orange') && document.querySelector('.army.orange')");
+    assert.equal(await read("document.querySelector('#timer').textContent"), "00:05");
+
     await read("document.querySelector('#pause').click()");
     await wait("document.querySelector('#phase').textContent === '已暂停'");
+    await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=normal]').click()");
+    assert.deepEqual(await read(paceValues), ["1 秒", "2 秒"]);
+    await read("document.querySelector('#paceDialog [value=cancel]').click()");
+    await wait("!document.querySelector('dialog[open]') && document.querySelector('#phase').textContent === '已暂停'");
+    assert.equal(await read(paceLabel), "自定义");
     await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
     await wait(initial);
     await client.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -133,6 +161,18 @@ export async function runNodeWars(client) {
         await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
         assert.equal(await read("document.documentElement.scrollWidth <= innerWidth"), true);
         assert.equal(await read("document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight"), true);
+        await touch("#aiPace");
+        await wait("document.querySelector('#paceDialog').open");
+        assert.deepEqual(await read(paceValues), ["8 秒", "3 秒"]);
+        await touch("[data-pace=easy]");
+        await wait("document.querySelector('[data-pace=easy]').getAttribute('aria-pressed') === 'true'");
+        assert.deepEqual(await read(paceValues), ["3 秒", "4 秒"]);
+        await touch("[data-pace=hard]");
+        await wait("document.querySelector('[data-pace=hard]').getAttribute('aria-pressed') === 'true'");
+        assert.deepEqual(await read(paceValues), ["1 秒", "1 秒"]);
+        await touch("#paceDialog .primary");
+        await wait(initial);
+        assert.equal(await read(paceLabel), "困难");
         await touch("#ratios button:first-child");
         await wait("document.querySelector('#ratios button:first-child').getAttribute('aria-pressed') === 'true'");
         await touch("[data-node=A]", false, 9);
@@ -143,6 +183,13 @@ export async function runNodeWars(client) {
         await touch("[data-node=C]");
         await wait("document.querySelector('.army.blue')?.textContent === '7'");
         assert.equal(await read("document.querySelector('[data-node=A] .troops').textContent"), "23");
+        await wait("document.querySelector('.army.orange')?.textContent === '15'");
+        assert.equal(await read("document.querySelector('#timer').textContent"), "00:01");
+        await wait("document.querySelectorAll('.army.orange').length === 2");
+        assert.equal(await read("document.querySelector('#timer').textContent"), "00:02");
+        await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+        await wait(initial);
+        assert.equal(await read(paceLabel), "困难");
     } finally {
         await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
         await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });

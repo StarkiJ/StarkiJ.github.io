@@ -432,10 +432,27 @@ button.primary:hover:enabled {
     font-size: 16px;
 }
 
-.sides small {
-    font-weight: 500;
-    font-size: 12px;
-    color: var(--muted);
+#aiPace {
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid #eed5be;
+    border-radius: 8px;
+    background: #fff7ef;
+    color: #924618;
+    min-height: 32px;
+    padding-inline: 7px;
+    white-space: nowrap;
+}
+
+#aiPace .icon {
+    width: 15px;
+    height: 15px;
+}
+
+#aiPace:hover {
+    background: #ffead9;
+    border-color: #edb180;
 }
 
 .sides h2::before {
@@ -518,7 +535,7 @@ button.primary:hover:enabled {
     color: #3a5247;
 }
 
-#ratios [aria-pressed=true] {
+#ratios [aria-pressed=true], .presets [aria-pressed=true] {
     color: var(--teal-dark);
     border-color: var(--teal);
     background: #e2f6ee;
@@ -613,6 +630,61 @@ dialog button {
     padding: 0 18px;
 }
 
+body:has(dialog[open]) .overlay {
+    visibility: hidden;
+}
+
+.presets, .timing {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 10px;
+}
+
+.presets {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.presets button {
+    padding: 0 6px;
+}
+
+.timing {
+    margin-top: 18px;
+    align-items: center;
+    font-weight: 650;
+}
+
+.timing output, .timing span:last-child {
+    justify-self: end;
+}
+
+.timing output {
+    padding: 1px 10px;
+    background: var(--surface-strong);
+    border-radius: 8px;
+    color: var(--teal-dark);
+}
+
+.timing input {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 32px;
+    margin: 0;
+    accent-color: var(--teal);
+    cursor: pointer;
+}
+
+.timing span {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+#paceHint {
+    font-size: 14px;
+    margin-top: 16px;
+}
+
 @media (max-width: 920px) {
     .war-layout {
         grid-template-columns: 1fr;
@@ -639,7 +711,7 @@ dialog button {
 
     #forces {
         display: grid;
-        grid-template-columns: 1.25fr 1fr .8fr 1fr;
+        grid-template-columns: minmax(116px, 1.25fr) 1fr .8fr 1fr;
         align-items: center;
         gap: 3px 6px;
     }
@@ -741,6 +813,16 @@ dialog button {
 
     .sides h2 {
         gap: 4px;
+    }
+
+    #aiPace {
+        padding-inline: 4px;
+        gap: 2px;
+        font-size: 12px;
+    }
+
+    #paceDialog {
+        padding: 18px;
     }
 
     .score [data-stat], .sides h2, .orders h2 {
@@ -847,11 +929,5 @@ dialog button {
     .ratio-title {
         position: absolute;
         clip-path: inset(50%);
-    }
-}
-
-@media (max-width: 359px) {
-    .sides small {
-        display: none;
     }
 }
