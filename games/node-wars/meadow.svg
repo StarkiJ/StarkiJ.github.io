@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" preserveAspectRatio="none">
+  <defs>
+    <radialGradient id="grass" cx=".48" cy=".49" r=".63">
+      <stop stop-color="#f8f8d9"/>
+      <stop offset=".67" stop-color="#e7f3ce"/>
+      <stop offset="1" stop-color="#d0eabf"/>
+    </radialGradient>
+    <pattern id="field" width="177" height="149" patternUnits="userSpaceOnUse">
+      <path d="M18 26l-3-5m7 4 2-7m60 66-1-4m4 4 2-3m65 42 4-5m-7 5-3-6" stroke="#8bbe71" stroke-width="2.5" stroke-linecap="round" opacity=".46"/>
+      <g fill="#a5cb82" opacity=".45">
+        <ellipse cx="148" cy="12" rx="3.4" ry="1.4"/><ellipse cx="38" cy="112" rx="4" ry="1.6"/>
+        <circle cx="96" cy="39" r="1.5"/><circle cx="32" cy="74" r="1.2"/>
+      </g>
+      <path d="M127 67h3m-7 4h1M57 137h3" stroke="#ffffea" stroke-width="3.5" stroke-linecap="round"/>
+    </pattern>
+    <g id="pine">
+      <ellipse cy="1" rx="14" ry="5" fill="#578e63" opacity=".23"/>
+      <path d="M-2-14h5V0h-5z" fill="#9d8560"/>
+      <path d="M0-39Q3-39 11-18L7-19 15-7Q1-1-15-7L-7-19-11-18Q-3-39 0-39" fill="#61ab79"/>
+      <path d="M0-39Q-3-39-11-18l4-1-8 12q8 3 15 3l3-11-5 1 4-12h-3Z" fill="#8ac888"/>
+      <path d="M0-39Q-2-39-9-23l9-5Z" fill="#b8de89"/>
+    </g>
+    <g id="wood">
+      <use href="#pine" transform="translate(-17 -10) scale(.85)"/>
+      <use href="#pine" transform="translate(7 -17) scale(1.14)"/>
+      <use href="#pine" transform="translate(22 2) scale(.83)"/>
+      <use href="#pine" transform="translate(-6 8)"/>
+    </g>
+    <g id="stones">
+      <ellipse cy="2" rx="17" ry="4" fill="#72965a" opacity=".2"/>
+      <path d="m-16 1 5-10 9-3L6-4 3 3h-14Z" fill="#aebca4"/>
+      <path d="m-16 1 5-10 9-3-2 8Z" fill="#d6dbc3"/>
+      <path d="m6 4 2-9 5-1 5 8Z" fill="#b1bdac"/>
+    </g>
+    <path id="bank" d="M-82 193L-26 202Q17 212 59 163T127 57Q149 2 245-23L345-51"/>
+    <g id="river" fill="none">
+      <use href="#bank" stroke="#b8daa9" stroke-width="98"/>
+      <use href="#bank" stroke="#f4eabf" stroke-width="78"/>
+      <use href="#bank" stroke="#faf8da" stroke-width="63"/>
+      <use href="#bank" stroke="#a8dfdc" stroke-width="54"/>
+      <use href="#bank" stroke="#90d6dc" stroke-width="38"/>
+      <use href="#bank" stroke="#e4ffff" stroke-width="2" stroke-dasharray="9 24 17 48" stroke-linecap="round"/>
+      <path d="M19 198q17-6 29-17m52-92q10-25 12-28m20 5 5-11" stroke="#cff4f2" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="flowers" stroke-width="5" stroke-linecap="round">
+      <path d="M0 0h.1m10-9h.1m9 12h.1" stroke="#fffef4"/>
+      <path d="M5 7h.1m4-6h.1" stroke="#f8ce65"/>
+    </g>
+  </defs>
+  <rect width="900" height="600" fill="url(#grass)"/>
+  <g fill="#c5e5b3" opacity=".68">
+    <path d="M0 0h900v159Q790 201 756 119T597 52Q475 90 388 46T241 85Q176 161 129 172T0 230Z"/>
+    <path d="M0 389Q44 363 94 421T226 542Q290 570 376 536T552 543Q673 596 757 474T900 371V600H0Z"/>
+  </g>
+  <path d="M0 469Q88 427 144 527T300 600H0ZM900 121Q798 137 772 68T615 0H900Z" fill="#b6dca9" opacity=".65"/>
+  <rect width="900" height="600" fill="url(#field)"/>
+  <use href="#river"/>
+  <use href="#river" transform="translate(900 600) rotate(180)"/>
+  <g transform="translate(91 120) rotate(31)">
+    <rect x="-43" y="-12" width="86" height="32" rx="3" fill="#78885b" opacity=".38"/>
+    <rect x="-42" y="-14" width="84" height="28" rx="2" fill="#bc8b5f"/>
+    <path d="M-40 0H41" stroke="#f4cf8c" stroke-width="22" stroke-dasharray="8 2"/>
+    <path d="M-42-13H42M-42 11H42" stroke="#a97a50" stroke-width="4"/>
+    <path d="M-42-15H42M-42 9H42" stroke="#f4db9f" stroke-width="2"/>
+  </g>
+  <use href="#wood" x="30" y="118"/>
+  <use href="#pine" x="144" y="178"/>
+  <use href="#stones" x="175" y="169"/>
+  <use href="#flowers" x="105" y="206"/>
+  <use href="#wood" x="435" y="66"/>
+  <use href="#pine" transform="translate(480 42) scale(.74)"/>
+  <use href="#flowers" x="510" y="69"/>
+  <use href="#wood" x="814" y="150"/>
+  <use href="#pine" x="854" y="125"/>
+  <use href="#stones" x="770" y="141"/>
+  <use href="#flowers" x="858" y="180"/>
+  <use href="#wood" transform="translate(903 232) scale(.9)"/>
+  <use href="#wood" x="77" y="491"/>
+  <use href="#pine" x="36" y="471"/>
+  <use href="#stones" x="113" y="506"/>
+  <use href="#flowers" x="59" y="524"/>
+  <use href="#wood" x="174" y="590"/>
+  <use href="#flowers" x="222" y="563"/>
+  <use href="#pine" transform="translate(332 348) scale(.72)"/>
+  <use href="#pine" transform="translate(349 357) scale(.56)"/>
+  <use href="#flowers" x="543" y="281"/>
+  <use href="#stones" x="332" y="233"/>
+  <use href="#flowers" x="386" y="170"/>
+  <use href="#wood" transform="translate(756 450) scale(.8)"/>
+  <use href="#stones" x="784" y="425"/>
+  <use href="#flowers" x="713" y="485"/>
+  <use href="#wood" x="867" y="556"/>
+  <use href="#pine" x="819" y="583"/>
+  <use href="#stones" x="843" y="581"/>
+</svg>

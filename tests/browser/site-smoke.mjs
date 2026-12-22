@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { evaluate, startSiteBrowser, waitFor } from "./helpers/harness.mjs";
+import { runNodeWars } from "./node-wars-flow.mjs";
 
 const browser = await startSiteBrowser("/index.html");
 const { client, pageUrl, runtimeErrors } = browser;
@@ -15,6 +16,15 @@ try {
     await visit("/index.html", "document.querySelector('.home-shell') && document.readyState === 'complete'");
     assert.equal(await evaluate(client, `document.querySelector('#notes, .site-nav a[href*="notes"]') === null`), true);
     assert.equal(await evaluate(client, `Array.from(document.scripts).some(script => script.src.includes("StarkiJ.notes"))`), false);
+
+    const nodeWarsLink = `#games a[href="./games/node-wars/index.html"]`;
+    assert.equal(await evaluate(client, `document.querySelector('${nodeWarsLink} h3')?.textContent`), "节点战争");
+    await evaluate(client, `document.querySelector('${nodeWarsLink}').click()`);
+    await waitFor(client, "document.querySelectorAll('#board .point').length === 7", "Node Wars did not open from the homepage");
+    await runNodeWars(client);
+    await evaluate(client, `document.querySelector('.site-nav a[aria-current="location"]').click()`);
+    await waitFor(client, `location.hash === '#games' && document.querySelector('${nodeWarsLink}')`, "Did not return to the games section");
+
     await visit("/tools/text-diff/index.html", "typeof window.TextDiffCore === 'object'");
     const readStats = side => evaluate(client, `Array.from(document.querySelectorAll('#${side}TextStats dd'), e => Number(e.textContent))`);
     const emptyStats = [0, 0, 0, 0, 0];

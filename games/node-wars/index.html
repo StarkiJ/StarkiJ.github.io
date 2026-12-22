@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="节点战争是一款单机即时战略游戏。沿路线派兵，抢占七个节点，挑战电脑对手。">
+    <title>节点战争 | Starki</title>
+    <link rel="canonical" href="https://starkij.github.io/games/node-wars/index.html">
+    <link rel="icon" href="../../images/head.jpg">
+    <link rel="stylesheet" href="../../styles.css">
+    <link rel="stylesheet" href="./style.css">
+    <script src="./lib/d3.min.js" defer></script>
+    <script src="./lib/graphlib.min.js" defer></script>
+    <script src="./src/rules.js" defer></script>
+    <script src="./src/maps.js" defer></script>
+    <script src="./src/engine.js" defer></script>
+    <script src="./src/ai.js" defer></script>
+    <script src="./src/renderer.js" defer></script>
+    <script src="./src/input.js" defer></script>
+    <script src="./script.js" defer></script>
+    <script src="../../site-navigation.js" defer></script>
+</head>
+
+<body>
+    <header class="site-header site-header--sticky">
+        <div class="site-header-inner">
+            <a class="brand" href="../../index.html" aria-label="Starki 主页">
+                <img src="../../images/head.jpg" alt="Starki 的头像" width="42" height="42">
+                <span>Starki</span>
+            </a>
+            <nav class="site-nav" aria-label="站点导航">
+                <a href="../../index.html#about">关于</a>
+                <a href="../../index.html#tools">工具</a>
+                <a class="is-active" href="../../index.html#games" aria-current="location">游戏</a>
+                <a href="https://github.com/StarkiJ" target="_blank" rel="me noreferrer">GitHub</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="war-shell">
+        <div class="game-heading">
+            <h1>节点战争</h1>
+            <span id="mapName"></span>
+            <button id="help" type="button">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14m0 3v.1"></path>
+                </svg>
+                玩法说明
+            </button>
+        </div>
+
+        <div class="war-layout">
+            <section class="battlefield" aria-labelledby="mapName">
+                <div class="map-toolbar">
+                    <span class="objective">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M5 21V4m0 1c6-5 9 4 15-1v10c-6 5-9-4-15 1"></path>
+                        </svg>
+                        占领全部 7 个节点
+                    </span>
+                    <span id="phase"></span>
+                    <time id="timer">00:00</time>
+                </div>
+                <div class="map-stage">
+                    <svg id="board" viewBox="0 0 900 480" aria-label="初次交锋，蓝方从 A 出发，橙方从 G 出发"></svg>
+                    <div class="overlay" id="overlay" hidden>
+                        <div class="overlay-panel">
+                            <h2 id="headline" role="status"></h2>
+                            <p id="summary"></p>
+                            <button class="primary" id="resume" type="button">继续对战</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="order-hint">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m4 4 6 16 2.2-7.8L20 10ZM13 13l7 7"></path>
+                    </svg>
+                    <span id="hint" role="status"></span>
+                </div>
+            </section>
+
+            <section class="panel stats" aria-label="双方战况">
+                <div id="forces">
+                    <div class="sides">
+                        <h2 class="blue">我方</h2>
+                        <h2 class="orange">电脑 <small>普通</small></h2>
+                    </div>
+                    <div class="score">
+                        <strong class="blue" data-stat="troops"></strong>
+                        <span>总兵力</span>
+                        <strong class="orange" data-stat="troops"></strong>
+                    </div>
+                    <div class="balance" aria-hidden="true"><div id="blueShare"></div></div>
+                    <div class="score">
+                        <b class="blue" data-stat="nodes"></b>
+                        <span>节点</span>
+                        <b class="orange" data-stat="nodes"></b>
+                    </div>
+                    <div class="score">
+                        <b class="blue" data-stat="income"></b>
+                        <span>每秒产兵</span>
+                        <b class="orange" data-stat="income"></b>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel orders" aria-labelledby="ratioLabel">
+                <div class="ratio-title">
+                    <h2 id="ratioLabel">派兵比例</h2>
+                    <strong id="preview"></strong>
+                </div>
+                <div id="ratios" role="group" aria-labelledby="ratioLabel"></div>
+                <div class="actions">
+                    <button class="primary" id="pause" type="button">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path id="playIcon" d="M9 5v14m6-14v14"></path>
+                        </svg>
+                        <span>暂停</span>
+                    </button>
+                    <button id="restart" type="button">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 4v6h6M4 10a8.5 8.5 0 1 1 .7 6"></path>
+                        </svg>
+                        重开
+                    </button>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <dialog id="instructions" aria-labelledby="helpTitle">
+        <h2 id="helpTitle">玩法说明</h2>
+        <p>你是蓝方，从 A 出发。首次派兵后开始计时，橙方电脑也会行动。占领全部 7 个节点即可获胜。</p>
+        <h3>沿线派兵</h3>
+        <p>点选蓝方节点，再点相邻节点，或按住起点拖到目标，看到箭头后松手。点空白或按 Esc 取消。</p>
+        <p>可随时点击比例或按数字键 1～4 切换派兵比例。只有选择 100% 才能派出最后一兵。</p>
+        <h3>争夺据点</h3>
+        <p>驻军每秒增加 1 兵，满 100 停产。友军抵达后增援，允许超过上限。敌军在节点一比一抵消，战平转为中立。总兵力包含在途部队。</p>
+        <p>派空驻军仍保留据点。失去所有据点后，在途部队还有机会夺回阵地。</p>
+        <form method="dialog"><button class="primary">知道了</button></form>
+    </dialog>
+    <dialog id="confirmRestart" aria-labelledby="restartTitle">
+        <h2 id="restartTitle">重新开始对局？</h2>
+        <p>当前对局将结束，双方回到初始位置，各有 30 兵。</p>
+        <form method="dialog">
+            <button value="cancel">取消</button>
+            <button class="primary" value="restart">重新开始</button>
+        </form>
+    </dialog>
+</body>
+</html>
