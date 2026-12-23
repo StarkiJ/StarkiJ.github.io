@@ -24,8 +24,6 @@
 
 每游戏秒 30 步。`requestAnimationFrame` 按 1× 或 2× 累加时间，切速前先计入旧倍速经过的时间。每个整步独立决策和结算，待执行指令只消费一次，余量用于插值。第一次有效指令在第 0 步执行。隐藏页面即暂停，继续时重置帧时间，重开时取消旧回调。
 
-本地键 `node-wars.preferences.v1` 只存版本、电脑等待与间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验，存储不可用时保留页内设置。[时钟与偏好单测](../../../tests/unit/node-wars-session.test.js)和[浏览器发布回归](../../../tests/browser/node-wars-release.mjs)随 `npm.cmd run check:all` 运行。
-
 `engine.create(map, seed, spectator)` 按 `map.spawns` 初始化。对战种子默认取地图种子，预设图用 0。每一步先用 `ai.decide(state, map, schedule)` 读取与玩家相同的步初局势，再把各方指令一起交给 `engine.step(state, map, orders)`。
 
 以步初 `tick = k` 为例，结算顺序如下。
@@ -37,7 +35,9 @@
 
 页面派兵方式 `ui.mode` 为 25、50、75、100 或 `"supply"`。指令使用 `send`（含比例）、`supply`（指定目标）或 `stop`（只需起点）。引擎发出 `depart`、`intercept`、`arrive`、`capture`、`cut`、`end` 等事件。渲染按节点和批次 ID 更新图形，布局、吸附与箭头共享 SVG 坐标，显示偏移不影响行军时间。
 
-## 地图与路径
+## 开局设置与地图
+
+本地键 `node-wars.preferences.v1` 只存版本、电脑等待与间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验。书签优先，确认选图或调整首图方数后才更新地图偏好。
 
 预览和重开复用原始地图，边用一对节点 ID 表示。`maps.build(graphlib, data)` 校验连通性和出生点，缓存邻接表，双向行军步数为 `max(1, ceil(逻辑距离 × 30 / 2.5))`。派兵只查直连路线。首次调用 `distance` 或 `path` 时才计算并缓存全图最短路。
 
