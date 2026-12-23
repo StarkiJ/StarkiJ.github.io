@@ -1,18 +1,9 @@
 const form = document.getElementById("groupForm");
-const resultPanel = document.getElementById("resultPanel");
-const resultTitle = document.getElementById("resultTitle");
-const resultCopy = document.getElementById("resultCopy");
 const groupContainer = document.getElementById("groupContainer");
 const maxPeople = 500;
 const random = window.ToolRandom.create({ crypto: window.crypto, allowInsecure: true });
 
-function showError(message) {
-    resultPanel.hidden = false;
-    resultPanel.classList.add("is-error");
-    resultTitle.textContent = "需要再检查一下";
-    resultCopy.textContent = message;
-    groupContainer.replaceChildren();
-}
+const results = createResultPanel(() => groupContainer.replaceChildren());
 
 function getNames() {
     return document.getElementById("names").value
@@ -41,10 +32,7 @@ function renderGroups(groups, peopleCount) {
         return box;
     });
 
-    resultPanel.hidden = false;
-    resultPanel.classList.remove("is-error");
-    resultTitle.textContent = "分组结果";
-    resultCopy.textContent = `共 ${peopleCount} 人，分成 ${groups.length} 组。`;
+    results.show("分组结果", `共 ${peopleCount} 人，分成 ${groups.length} 组。`);
     groupContainer.replaceChildren(...groupBoxes);
 }
 
@@ -56,17 +44,17 @@ function generateGroups(event) {
     const names = getNames();
 
     if (!Number.isInteger(numGroups) || numGroups <= 0 || numGroups > maxPeople) {
-        showError(`组数需要在 1 到 ${maxPeople} 之间。`);
+        results.error(`组数需要在 1 到 ${maxPeople} 之间。`);
         return;
     }
 
     if (names.length === 0 && (!Number.isInteger(numPeople) || numPeople <= 0 || numPeople > maxPeople)) {
-        showError(`未填写名单时，人数需要在 1 到 ${maxPeople} 之间。`);
+        results.error(`未填写名单时，人数需要在 1 到 ${maxPeople} 之间。`);
         return;
     }
 
     if (names.length > maxPeople) {
-        showError(`名单最多支持 ${maxPeople} 人。`);
+        results.error(`名单最多支持 ${maxPeople} 人。`);
         return;
     }
 
@@ -75,7 +63,7 @@ function generateGroups(event) {
         : Array.from({ length: numPeople }, (_, index) => `成员 ${index + 1}`));
 
     if (numGroups > people.length) {
-        showError("组数不能大于成员人数。");
+        results.error("组数不能大于成员人数。");
         return;
     }
 

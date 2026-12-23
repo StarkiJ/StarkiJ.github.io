@@ -674,14 +674,7 @@
 
     el("export").onclick = () => {
         const file = new Blob([damaged ? saved : JSON.stringify(data, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(file);
-        const link = document.createElement("a");
-        link.download = "亲属关系簿-" + new Date().toISOString().slice(0, 10) + ".json";
-        link.href = url;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(file, "亲属关系簿-" + new Date().toISOString().slice(0, 10) + ".json", 1000);
     };
     el("import").onclick = () => el("backup-file").click();
     el("backup-file").onchange = async event => {

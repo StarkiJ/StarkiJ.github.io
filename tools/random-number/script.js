@@ -1,18 +1,9 @@
 const form = document.getElementById("randomNumberForm");
-const resultPanel = document.getElementById("resultPanel");
-const resultTitle = document.getElementById("resultTitle");
-const resultCopy = document.getElementById("resultCopy");
 const randomNumberContainer = document.getElementById("randomNumberContainer");
 const maxResultCount = 1000;
 const random = window.ToolRandom.create({ crypto: window.crypto, allowInsecure: true });
 
-function showError(message) {
-    resultPanel.hidden = false;
-    resultPanel.classList.add("is-error");
-    resultTitle.textContent = "需要再检查一下";
-    resultCopy.textContent = message;
-    randomNumberContainer.replaceChildren();
-}
+const results = createResultPanel(() => randomNumberContainer.replaceChildren());
 
 function showNumbers(numbers, minValue, maxValue, allowDuplicates) {
     const chips = numbers.map((number) => {
@@ -22,10 +13,7 @@ function showNumbers(numbers, minValue, maxValue, allowDuplicates) {
         return chip;
     });
 
-    resultPanel.hidden = false;
-    resultPanel.classList.remove("is-error");
-    resultTitle.textContent = "随机数";
-    resultCopy.textContent = `范围 ${minValue} 到 ${maxValue}，共 ${numbers.length} 个，${allowDuplicates ? "允许重复" : "不允许重复"}。`;
+    results.show("随机数", `范围 ${minValue} 到 ${maxValue}，共 ${numbers.length} 个，${allowDuplicates ? "允许重复" : "不允许重复"}。`);
     randomNumberContainer.replaceChildren(...chips);
 }
 
@@ -56,29 +44,29 @@ function generateRandomNumbers(event) {
     const allowDuplicates = document.getElementById("allowDuplicates").value === "true";
 
     if (!Number.isSafeInteger(minValue) || !Number.isSafeInteger(maxValue) || !Number.isInteger(count) || count <= 0) {
-        showError("请输入有效的数值范围和生成个数。");
+        results.error("请输入有效的数值范围和生成个数。");
         return;
     }
 
     if (count > maxResultCount) {
-        showError(`一次最多生成 ${maxResultCount} 个随机数。`);
+        results.error(`一次最多生成 ${maxResultCount} 个随机数。`);
         return;
     }
 
     if (minValue > maxValue) {
-        showError("最小值不能大于最大值。");
+        results.error("最小值不能大于最大值。");
         return;
     }
 
     const range = maxValue - minValue + 1;
 
     if (!Number.isSafeInteger(range) || range <= 0) {
-        showError("数值范围过大，请缩小后重试。");
+        results.error("数值范围过大，请缩小后重试。");
         return;
     }
 
     if (!allowDuplicates && count > range) {
-        showError("不允许重复时，生成个数不能超过可选数字总数。");
+        results.error("不允许重复时，生成个数不能超过可选数字总数。");
         return;
     }
 

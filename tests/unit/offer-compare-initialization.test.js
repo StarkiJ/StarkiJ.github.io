@@ -11,12 +11,13 @@ const dependencies = [
     "ComparisonView", "SettingsView", "HousingFundPolicy"
 ];
 
-for (const missing of dependencies) {
+for (const missing of [...dependencies, "downloadBlob"]) {
     test(`missing ${missing} module displays a recoverable initialization message`, () => {
         const document = createDocument();
         const window = Object.fromEntries(dependencies
             .filter(name => name !== missing)
             .map(name => ["OfferCompare" + name, {}]));
+        if (missing !== "downloadBlob") window.downloadBlob = () => {};
         const application = document.getElementById("offerComparator");
         application.setAttribute("aria-busy", "true");
         application.setAttribute("inert", "");

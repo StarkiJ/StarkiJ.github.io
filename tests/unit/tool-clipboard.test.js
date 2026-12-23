@@ -13,7 +13,9 @@ function loadDiff() {
     element("newText").value = "after\nsame";
     const navigator = {};
     const context = vm.createContext({ document, navigator, Event, window: { TextDiffCore, setTimeout, clearTimeout } });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, "../../tools/text-diff/script.js"), "utf8"), context);
+    for (const file of ["shared/result-panel.js", "text-diff/script.js"]) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "../../tools", file), "utf8"), context);
+    }
     return { element, navigator, dispatch: (id, type) => element(id).dispatchEvent(new Event(type)) };
 }
 

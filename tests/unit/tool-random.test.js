@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { create } = require("../../tools/shared/random.js");
+const { create } = require("../../shared/random.js");
 
 function sequence(rows) {
     return { getRandomValues(values) {

@@ -56,23 +56,21 @@
             } else {
                 input = document.createElement("input");
                 input.type = options.type || "text";
-                if (options.min !== undefined) {
-                    input.min = options.min;
-                }
-                if (options.max !== undefined) {
-                    input.max = options.max;
-                }
-                if (options.step !== undefined) {
-                    input.step = options.step;
-                }
                 if (input.type === "number") {
+                    const rule = core.numberRule(options.rulePath || options.path);
+                    const scale = options.percent ? 100 : 1;
+                    input.min = (rule.minimum ?? 0) * scale;
+                    if (!options.omitMax) input.max = rule.maximum * scale;
+                    input.step = rule.integer ? 1 : rule.step * scale;
                     input.inputMode = "decimal";
+                    input.required = !rule.nullable;
+                    // Blank extra cash means zero. Other nullable values inherit their defaults.
+                    if (rule.nullable && !options.optionalZero) input.dataset.nullable = "true";
                 }
             }
 
             input.id = inputId;
-            input.required = options.path === "company" ||
-                (input.type === "number" && !options.nullable && !options.optionalZero);
+            if (options.path === "company") input.required = true;
             input.value = options.value === null || options.value === undefined ? "" : options.value;
             input.dataset.offerId = offer.id;
             if (options.path) {
@@ -83,9 +81,6 @@
             }
             if (options.percent) {
                 input.dataset.percent = "true";
-            }
-            if (options.nullable) {
-                input.dataset.nullable = "true";
             }
             if (options.hint) {
                 input.setAttribute("aria-description", options.hint);
@@ -248,24 +243,18 @@
             var content = createElement("div", "schedule-details__content");
             var controls = createElement("div", "offer-card__grid schedule-primary-controls");
             var cycleField = createInputField(offer, {
-                label: "循环周数（1–" + (core.MAX_CYCLE_WEEKS || 52) + "）",
+                label: "循环周数（1–" + core.MAX_CYCLE_WEEKS + "）",
                 type: "number",
                 name: "cycle-weeks",
+                rulePath: "schedule.cycleWeeks",
                 value: String(offer.schedule.cycleWeeks),
-                action: "cycle-weeks",
-                min: 1,
-                max: core.MAX_CYCLE_WEEKS || 52,
-                step: 1
+                action: "cycle-weeks"
             });
             var lunchBreakField = createInputField(offer, {
                 label: "午休（小时/班次）",
                 type: "number",
                 path: "schedule.lunchBreakHours",
                 value: offer.schedule.lunchBreakHours,
-                min: 0,
-                max: 8,
-                step: 0.25,
-                nullable: true,
                 placeholder: "默认 " + numberFormatter.format(settings.lunchBreakHours),
                 hint: "留空继承全局默认；填写后用于这个岗位的全部工作日和额外班次。"
             });
@@ -274,10 +263,6 @@
                 type: "number",
                 path: "schedule.dinnerBreakHours",
                 value: offer.schedule.dinnerBreakHours,
-                min: 0,
-                max: 8,
-                step: 0.25,
-                nullable: true,
                 placeholder: "默认 " + numberFormatter.format(settings.dinnerBreakHours),
                 hint: "留空继承全局默认；填写后用于这个岗位，默认仅在 " +
                     settings.dinnerThreshold + " 后下班时扣除。"
@@ -296,19 +281,13 @@
                     label: "额外班次（次/年）",
                     type: "number",
                     path: "overtime.shiftsPerYear",
-                    value: offer.overtime.shiftsPerYear,
-                    min: 0,
-                    max: 366,
-                    step: 1
+                    value: offer.overtime.shiftsPerYear
                 }),
                 createInputField(offer, {
                     label: "加班费倍率",
                     type: "number",
                     path: "overtime.payMultiplier",
                     value: offer.overtime.payMultiplier,
-                    min: 0,
-                    max: 10,
-                    step: 0.5,
                     hint: "无加班费填 0，双倍日薪填 2。"
                 }),
                 createInputField(offer, {
@@ -327,19 +306,14 @@
                     label: "每次计薪小时",
                     type: "number",
                     path: "overtime.paidHours",
-                    value: offer.overtime.paidHours,
-                    min: 0,
-                    max: 24,
-                    step: 0.5
+                    value: offer.overtime.paidHours
                 }),
                 createInputField(offer, {
                     label: "加班月薪基数",
                     type: "number",
                     path: "overtime.payBaseMonthly",
+                    omitMax: true,
                     value: offer.overtime.payBaseMonthly,
-                    min: 0,
-                    step: 100,
-                    nullable: true,
                     hint: "留空时采用 Offer 月薪。"
                 })
             );
@@ -382,10 +356,6 @@
                 type: "number",
                 path: "housingFundBaseMonthly",
                 value: offer.housingFundBaseMonthly,
-                min: 0,
-                max: 1000000000,
-                step: 0.01,
-                nullable: true,
                 hint: "留空按月薪估算，有城市预设时封顶。手动填写优先，0 元也有效。城市上限见“计算方法”。"
             });
             var input = field.querySelector("input");
@@ -419,18 +389,14 @@
                 label: "月薪（元）",
                 type: "number",
                 path: "pay.monthlySalary",
-                value: offer.pay.monthlySalary,
-                min: 0,
-                step: 100
+                omitMax: true,
+                value: offer.pay.monthlySalary
             }),
             createInputField(offer, {
                 label: "总薪数",
                 type: "number",
                 path: "pay.salaryMonths",
                 value: offer.pay.salaryMonths,
-                min: 12,
-                max: 60,
-                step: 0.1,
                 hint: "超过 12 薪的部分按目标奖金处理。"
             }),
             createInputField(offer, {
@@ -440,11 +406,7 @@
                 value: offer.socialInsuranceRate === null
                     ? null
                     : ratePercentValue(offer.socialInsuranceRate),
-                min: 0,
-                max: 100,
-                step: 0.1,
                 percent: true,
-                nullable: true,
                 placeholder: "默认 " + numberFormatter.format(settings.socialInsuranceRate * 100) + "%",
                 hint: "留空继承“我的计算设置”中的默认比例；填写 0 表示按 0% 估算。"
             }),
@@ -453,9 +415,6 @@
                 type: "number",
                 path: "housingFundRate",
                 value: ratePercentValue(offer.housingFundRate),
-                min: 0,
-                max: 100,
-                step: 0.1,
                 percent: true
             }),
             createHousingFundBaseField(offer),
@@ -463,9 +422,8 @@
                 label: "其他年现金（元）",
                 type: "number",
                 path: "pay.otherAnnualCash",
+                omitMax: true,
                 value: offer.pay.otherAnnualCash || null,
-                min: 0,
-                step: 100,
                 optionalZero: true,
                 placeholder: "默认 0 元",
                 hint: "留空按 0 元计算；可填写固定补贴、签字费等。"

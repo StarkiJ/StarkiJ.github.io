@@ -65,28 +65,9 @@
     list-style: none;
 }
 
-.schedule-details > summary::-webkit-details-marker {
-    display: none;
-}
-
-.schedule-details > summary::after {
-    width: 9px;
-    height: 9px;
-    flex: 0 0 auto;
-    border-right: 2px solid var(--teal);
-    border-bottom: 2px solid var(--teal);
-    content: "";
-    transform: rotate(45deg);
-    transition: transform 160ms ease;
-}
-
 .schedule-details[open] > summary {
     border-bottom: 1px solid var(--line);
     background: var(--offer-accent-soft);
-}
-
-.schedule-details[open] > summary::after {
-    transform: rotate(225deg);
 }
 
 .schedule-details__content {

@@ -349,6 +349,13 @@
         }
     };
 
+    function numberRule(path) {
+        const [group, key] = path.split(".");
+        const rule = key ? offerNumberRules[group][key] : offerNumberRules.offer[group];
+        if (!rule) throw new Error("Unknown numeric field: " + path);
+        return { ...rule };
+    }
+
     function validateNumberGroup(errors, raw, path, rules) {
         Object.keys(rules).forEach(function (key) {
             validateRawNumber(errors, raw, key, path + "." + key, rules[key]);
@@ -671,6 +678,7 @@
         VERSION: VERSION,
         MAX_OFFERS: MAX_OFFERS,
         MAX_CYCLE_WEEKS: MAX_CYCLE_WEEKS,
+        numberRule: numberRule,
         parseStateContext: parseStateContext,
         parseState: parseState,
         validateState: validateState,

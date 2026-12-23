@@ -89,17 +89,7 @@
 
         function download(state) {
             const blob = new Blob([core.stringifyState(state)], { type: "application/json;charset=utf-8" });
-            const url = root.URL.createObjectURL(blob);
-            const link = root.document.createElement("a");
-            try {
-                link.href = url;
-                link.download = "private.json";
-                root.document.body.appendChild(link);
-                link.click();
-            } finally {
-                link.remove();
-                root.URL.revokeObjectURL(url);
-            }
+            root.downloadBlob(blob, "private.json");
         }
 
         return { load, loadView, saveView, cancelPending, save, clear, readImport, download };

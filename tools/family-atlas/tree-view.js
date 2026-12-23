@@ -111,7 +111,7 @@ window.createFamilyAtlasTreeView = function ({ el, element, button, showPerson }
         card.title = detail ? identity + " · " + detail : identity;
         if (current) {
             card.setAttribute("aria-current", "true");
-            card.append(heading, element("span", genderLabel, "sr-label"));
+            card.append(heading, element("span", genderLabel, "visually-hidden"));
         } else {
             const link = button("", () => showPerson(id), "person-link");
             link.setAttribute("aria-label", "查看家谱，" + card.title);

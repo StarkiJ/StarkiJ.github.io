@@ -8,9 +8,6 @@ const newHighlightLayer = document.getElementById("newHighlightLayer");
 const swapButton = document.getElementById("swapButton");
 const clearButton = document.getElementById("clearButton");
 const copyButton = document.getElementById("copyButton");
-const resultPanel = document.getElementById("resultPanel");
-const resultTitle = document.getElementById("resultTitle");
-const resultCopy = document.getElementById("resultCopy");
 const diffStats = document.getElementById("diffStats");
 const diffOutput = document.getElementById("diffOutput");
 let latestDiffText = "";
@@ -126,7 +123,7 @@ function scheduleLiveCompare() {
 
     if (!oldTextInput.value || !newTextInput.value ||
             oldTextInput.value.length + newTextInput.value.length > liveCompareMaxCharacters) {
-        resultPanel.hidden = true;
+        results.hide();
         clearEditorHighlights();
         return;
     }
@@ -136,20 +133,12 @@ function scheduleLiveCompare() {
     }, 360);
 }
 
-function showMessage(title, message) {
-    resultPanel.hidden = false;
-    resultPanel.classList.add("is-error");
-    resultTitle.textContent = title;
-    resultCopy.textContent = message;
-}
-
-function showError(message) {
-    showMessage("需要再检查一下", message);
+const results = createResultPanel(() => {
     diffStats.replaceChildren();
     diffOutput.replaceChildren();
     latestDiffText = "";
     clearEditorHighlights();
-}
+});
 
 function renderStats(addedCount, deletedCount, unchangedCount) {
     const stats = [
@@ -221,7 +210,7 @@ function compareTexts(event) {
     const newLines = splitLines(newTextInput.value);
 
     if (oldLines.length === 0 && newLines.length === 0) {
-        showError("请先输入需要对比的文本。");
+        results.error("请先输入需要对比的文本。");
         return;
     }
 
@@ -230,7 +219,7 @@ function compareTexts(event) {
     try {
         diffLines = annotateInlineDifferences(buildLineDiff(oldLines, newLines));
     } catch (error) {
-        showError(error.message);
+        results.error(error.message);
         return;
     }
 
@@ -241,12 +230,9 @@ function compareTexts(event) {
         .map((line) => `${line.type === "add" ? "+" : line.type === "delete" ? "-" : " "}${line.value}`)
         .join("\n");
 
-    resultPanel.hidden = false;
-    resultPanel.classList.remove("is-error");
-    resultTitle.textContent = "对比结果";
-    resultCopy.textContent = addedCount || deletedCount
+    results.show("对比结果", addedCount || deletedCount
         ? `发现 ${addedCount} 行新增、${deletedCount} 行删除。`
-        : "两段文本没有行级差异。";
+        : "两段文本没有行级差异。");
     renderStats(addedCount, deletedCount, unchangedCount);
     renderDiff(diffLines);
     renderInlineHighlights(diffLines, oldLines.length, newLines.length);
@@ -271,23 +257,21 @@ function clearTexts() {
 
 async function copyDiff() {
     if (!latestDiffText) {
-        showError("请先生成 diff 结果。");
+        results.error("请先生成 diff 结果。");
         return;
     }
 
     if (!navigator.clipboard) {
-        showMessage("复制未完成", "当前浏览器不支持自动复制，请手动选中 diff 结果复制。");
+        results.show("复制未完成", "当前浏览器不支持自动复制，请手动选中 diff 结果复制。", true);
         return;
     }
 
     try {
         await navigator.clipboard.writeText(latestDiffText);
-        resultPanel.classList.remove("is-error");
-        resultTitle.textContent = "对比结果";
-        resultCopy.textContent = "已复制到剪贴板。";
+        results.show("对比结果", "已复制到剪贴板。");
         copyButton.textContent = "已复制";
     } catch (error) {
-        showMessage("复制未完成", "复制失败了，请手动选中 diff 结果复制。");
+        results.show("复制未完成", "复制失败了，请手动选中 diff 结果复制。", true);
     }
 }
 

@@ -16,30 +16,13 @@
     cursor: pointer;
     font-weight: 800;
     list-style: none;
-}
-
-.assumption-panel > summary::-webkit-details-marker {
-    display: none;
-}
-
-.assumption-panel > summary::after {
-    width: 8px;
-    height: 8px;
-    flex: 0 0 auto;
-    border-right: 2px solid var(--muted);
-    border-bottom: 2px solid var(--muted);
-    content: "";
-    transform: rotate(45deg);
-    transition: transform 160ms ease;
+    --arrow-size: 8px;
+    --arrow-color: var(--muted);
 }
 
 .assumption-panel[open] > summary {
     border-bottom: 1px solid var(--line);
     background: var(--surface-strong);
-}
-
-.assumption-panel[open] > summary::after {
-    transform: rotate(225deg);
 }
 
 .assumption-panel ul {
@@ -179,26 +162,38 @@
     list-style: none;
 }
 
-.collapsible-tool-summary::-webkit-details-marker {
+.collapsible-tool-summary::-webkit-details-marker,
+.assumption-panel > summary::-webkit-details-marker,
+.schedule-details > summary::-webkit-details-marker {
     display: none;
 }
 
-.collapsible-tool-summary::after {
-    width: 9px;
-    height: 9px;
+.collapsible-tool-summary::after,
+.assumption-panel > summary::after,
+.schedule-details > summary::after,
+.comparison-collapse-icon {
+    width: var(--arrow-size, 9px);
+    height: var(--arrow-size, 9px);
     flex: 0 0 auto;
-    border-right: 2px solid var(--teal);
-    border-bottom: 2px solid var(--teal);
+    border-right: 2px solid var(--arrow-color, var(--teal));
+    border-bottom: 2px solid var(--arrow-color, var(--teal));
     content: "";
     transform: rotate(45deg);
     transition: transform 160ms ease;
+}
+
+details[open] > .collapsible-tool-summary::after,
+.assumption-panel[open] > summary::after,
+.schedule-details[open] > summary::after,
+.result-panel[data-expanded="true"] .comparison-collapse-icon {
+    transform: rotate(225deg);
 }
 
 .collapsible-tool-summary:hover {
     background: var(--offer-accent-soft);
 }
 
-.collapsible-tool-summary:focus-visible {
+.collapsible-tool-panel > .collapsible-tool-summary:focus-visible {
     outline: 3px solid rgba(15, 118, 110, 0.18);
     outline-offset: -3px;
 }
@@ -237,10 +232,6 @@
     border-bottom: 1px solid var(--line);
     border-radius: 8px 8px 0 0;
     background: var(--offer-accent-soft);
-}
-
-.collapsible-tool-panel[open] > .collapsible-tool-summary::after {
-    transform: rotate(225deg);
 }
 
 .collapsible-tool-content {

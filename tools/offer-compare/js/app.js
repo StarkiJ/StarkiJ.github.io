@@ -9,7 +9,7 @@
     // Check dependencies before reading their exports or initializing controls.
     if (!core || !model || !selectors || !ui || !window.OfferCompareHousingFundPolicy ||
             !window.OfferCompareEditor || !window.OfferCompareOrder ||
-            !window.OfferCompareTaxView || !window.OfferCompareStorage ||
+            !window.OfferCompareTaxView || !window.OfferCompareStorage || !window.downloadBlob ||
             !window.OfferCompareComparisonView || !window.OfferCompareSettingsView) {
         var application = document.getElementById("offerComparator");
         application.setAttribute("aria-busy", "false");

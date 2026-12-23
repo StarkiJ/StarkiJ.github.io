@@ -15,19 +15,11 @@
     }
 
     function clone(value) {
-        // Offer data is plain objects and arrays; retain undefined and Infinity.
-        if (Array.isArray(value)) {
-            return value.map(clone);
-        }
-
-        if (isObject(value)) {
-            return Object.keys(value).reduce(function (copy, key) {
-                copy[key] = clone(value[key]);
-                return copy;
-            }, {});
-        }
-
-        return value;
+        if (typeof structuredClone === "function") return structuredClone(value);
+        // Older browsers still need to preserve undefined and Infinity in plain data.
+        if (Array.isArray(value)) return value.map(clone);
+        if (!isObject(value)) return value;
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]));
     }
 
     function finite(value, fallback, minimum, maximum) {

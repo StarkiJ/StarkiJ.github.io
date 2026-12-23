@@ -14,6 +14,7 @@
     <script src="./tree-layout.js" defer></script>
     <script src="./core.js" defer></script>
     <script src="./tree-view.js" defer></script>
+    <script src="../shared/download.js" defer></script>
     <script src="./app.js" defer></script>
     <script src="../../site-navigation.js" defer></script>
 </head>
@@ -113,7 +114,7 @@
             </section>
             <aside class="panel directory">
                 <div class="section-head"><h2>人物名册</h2><span id="count"></span></div>
-                <label class="field"><span class="sr-label">搜索名册</span><input id="search" type="search" placeholder="搜索姓名"></label>
+                <label class="field"><span class="visually-hidden">搜索名册</span><input id="search" type="search" placeholder="搜索姓名"></label>
                 <div id="roster"></div>
                 <button type="button" id="add-person">新增人物</button>
             </aside>
@@ -135,12 +136,12 @@
                 <div class="section-head"><h2 id="parents-title">添加共同父母</h2><button id="close-parents" type="button">取消</button></div>
                 <fieldset>
                     <legend>子女</legend>
-                    <label class="field"><span class="sr-label">搜索子女</span><input id="children-search" type="search" placeholder="搜索子女姓名"></label>
+                    <label class="field"><span class="visually-hidden">搜索子女</span><input id="children-search" type="search" placeholder="搜索子女姓名"></label>
                     <div id="children-choices" class="family-choices"></div>
                 </fieldset>
                 <fieldset>
                     <legend>父母</legend>
-                    <label class="field"><span class="sr-label">搜索父母</span><input id="parents-search" type="search" placeholder="搜索父母姓名"></label>
+                    <label class="field"><span class="visually-hidden">搜索父母</span><input id="parents-search" type="search" placeholder="搜索父母姓名"></label>
                     <div id="parents-choices" class="family-choices"></div>
                     <div id="new-parents"></div>
                     <button type="button" id="new-parent">新建父母档案</button>

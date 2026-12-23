@@ -489,6 +489,7 @@
         VERSION: state.VERSION,
         MAX_OFFERS: state.MAX_OFFERS,
         MAX_CYCLE_WEEKS: state.MAX_CYCLE_WEEKS,
+        numberRule: state.numberRule,
         parseState: state.parseState,
         createDefaultState: state.createDefaultState,
         validateState: state.validateState,
