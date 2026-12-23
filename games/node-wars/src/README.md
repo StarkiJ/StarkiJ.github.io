@@ -6,13 +6,13 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| [maps.js](maps.js) · [generator.js](generator.js) | 预设和种子生成、无向图校验、路径与行军步数 |
-| [map-picker.js](map-picker.js) | 选图、预览与地址参数。确认后替换战场 |
-| [rules.js](rules.js) | 派兵校验、产兵、战斗、统计与胜负判定 |
-| [engine.js](engine.js) | 创建和推进对局，统一修改状态并返回事件 |
-| [ai.js](ai.js) | 从步初局势生成各电脑的指令 |
-| [input.js](input.js) · [viewport.js](viewport.js) | Pointer Events、键盘、D3 视图变换及命中坐标换算 |
-| [renderer.js](renderer.js) | 更新 SVG 与战况表，按路线或节点合并战斗事件 |
+| [maps.js](maps/maps.js) · [generator.js](maps/generator.js) | 预设和种子生成、无向图校验、路径与行军步数 |
+| [map-picker.js](ui/map-picker.js) | 选图、预览与地址参数。确认后替换战场 |
+| [rules.js](core/rules.js) | 派兵校验、产兵、战斗、统计与胜负判定 |
+| [engine.js](core/engine.js) | 创建和推进对局，统一修改状态并返回事件 |
+| [ai.js](core/ai.js) | 从步初局势生成各电脑的指令 |
+| [input.js](ui/input.js) · [viewport.js](ui/viewport.js) | Pointer Events、键盘、D3 视图变换及命中坐标换算 |
+| [renderer.js](ui/renderer.js) | 更新 SVG 与战况表，按路线或节点合并战斗事件 |
 | [clock.js](clock.js) · [preferences.js](preferences.js) | 固定步长、倍速与帧调度，开局偏好校验和读写 |
 | [script.js](../script.js) | 创建对局、暂存玩家指令、处理弹窗、暂停与重开 |
 

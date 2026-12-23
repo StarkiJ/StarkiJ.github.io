@@ -1,11 +1,11 @@
 // Headless matches. All commands, including the blue computer's, go through engine.step.
 const { readFileSync } = require("node:fs");
 const { d3, graphlib } = require("../tests/helpers/node-wars-libraries.js").loadLibraries();
-const maps = require("../games/node-wars/src/maps.js");
-const { generate } = require("../games/node-wars/src/generator.js");
-const engine = require("../games/node-wars/src/engine.js");
-const ai = require("../games/node-wars/src/ai.js");
-const { HZ, LIMIT } = require("../games/node-wars/src/rules.js");
+const maps = require("../games/node-wars/src/maps/maps.js");
+const { generate } = require("../games/node-wars/src/maps/generator.js");
+const engine = require("../games/node-wars/src/core/engine.js");
+const ai = require("../games/node-wars/src/core/ai.js");
+const { HZ, LIMIT } = require("../games/node-wars/src/core/rules.js");
 
 const line = {
     id: "line", spawns: { blue: "E", orange: "A" },

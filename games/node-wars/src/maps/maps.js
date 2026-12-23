@@ -2,7 +2,7 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const { HZ } = commonJs ? require("../core/rules.js") : NodeWars.rules;
     const firstMap = {
         id: "first-encounter", version: 1, name: "初次交锋",
         spawns: { blue: "A", orange: "G" },

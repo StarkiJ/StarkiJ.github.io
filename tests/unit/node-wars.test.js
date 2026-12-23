@@ -2,10 +2,10 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { probe, expected, loadLibraries } = require("../helpers/node-wars-libraries.js");
 const recorded = require("../helpers/node-wars-replays.js");
-const { build, firstMap, starts } = require("../../games/node-wars/src/maps.js");
-const rules = require("../../games/node-wars/src/rules.js");
-const engine = require("../../games/node-wars/src/engine.js");
-const ai = require("../../games/node-wars/src/ai.js");
+const { build, firstMap, starts } = require("../../games/node-wars/src/maps/maps.js");
+const rules = require("../../games/node-wars/src/core/rules.js");
+const engine = require("../../games/node-wars/src/core/engine.js");
+const ai = require("../../games/node-wars/src/core/ai.js");
 
 const libs = loadLibraries();
 const map = build(libs.graphlib);

@@ -2,10 +2,10 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { graphlib } = require("../helpers/node-wars-libraries.js").loadLibraries();
 const { run, regression } = require("../../scripts/node-wars.js");
-const maps = require("../../games/node-wars/src/maps.js");
-const engine = require("../../games/node-wars/src/engine.js");
-const rules = require("../../games/node-wars/src/rules.js");
-const ai = require("../../games/node-wars/src/ai.js");
+const maps = require("../../games/node-wars/src/maps/maps.js");
+const engine = require("../../games/node-wars/src/core/engine.js");
+const rules = require("../../games/node-wars/src/core/rules.js");
+const ai = require("../../games/node-wars/src/core/ai.js");
 
 function board(points, edges, blue, orange = "A") {
     return maps.build(graphlib, {

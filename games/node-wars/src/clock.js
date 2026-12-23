@@ -2,7 +2,7 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const { HZ } = commonJs ? require("./core/rules.js") : NodeWars.rules;
 
     function create(step, render, host = globalThis) {
         let frame = null;

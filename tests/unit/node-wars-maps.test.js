@@ -1,9 +1,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { d3, graphlib } = require("../helpers/node-wars-libraries.js").loadLibraries();
-const maps = require("../../games/node-wars/src/maps.js");
-const { generate } = require("../../games/node-wars/src/generator.js");
-const engine = require("../../games/node-wars/src/engine.js");
+const maps = require("../../games/node-wars/src/maps/maps.js");
+const { generate } = require("../../games/node-wars/src/maps/generator.js");
+const engine = require("../../games/node-wars/src/core/engine.js");
 
 const sample = { version: 1, seed: 42, nodeCount: 10, sideCount: 2, density: "standard" };
 

@@ -2,10 +2,10 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, RATIOS } = commonJs ? require("./rules.js") : NodeWars.rules;
-    const maps = commonJs ? require("./maps.js") : NodeWars.maps;
-    const generator = commonJs ? require("./generator.js") : NodeWars.generator;
-    const { paces } = commonJs ? require("./ai.js") : NodeWars.ai;
+    const { HZ, RATIOS } = commonJs ? require("./core/rules.js") : NodeWars.rules;
+    const maps = commonJs ? require("./maps/maps.js") : NodeWars.maps;
+    const generator = commonJs ? require("./maps/generator.js") : NodeWars.generator;
+    const { paces } = commonJs ? require("./core/ai.js") : NodeWars.ai;
     const key = "node-wars.preferences.v1";
 
     function pace(firstDelay, intervalSeconds) {
