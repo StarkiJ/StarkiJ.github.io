@@ -7,21 +7,40 @@ export const content = JSON.parse(await readFile(new URL("../../site-content.jso
 const excludedGames = ["games/missile-game/", "games/t-rex-runner/", "games/cyber-woodenfish/"];
 
 export function relative(file) { return path.relative(workspace, file).split(path.sep).join("/"); }
+export function isSitePage(file) {
+    return /^(?:index|404|(?:tools|games)\/[^/]+\/index)\.html$/.test(relative(file));
+}
+
 export function isOwnedPage(file) {
     const name = relative(file);
-    return name.endsWith(".html") && name !== "404.html" && !excludedGames.some(prefix => name.startsWith(prefix));
+    return isSitePage(file) && name !== "404.html" && !excludedGames.some(prefix => name.startsWith(prefix));
 }
+
+export function publicUrl(file, nodes) {
+    if (!isSitePage(file) || relative(file) === "404.html") return null;
+    const hidden = nodes.some(({ tag, attributes }) => tag === "meta" &&
+        attributes.name?.toLowerCase() === "robots" && /\bnoindex\b/i.test(attributes.content));
+    return hidden ? null : content.origin + "/" + relative(file);
+}
+
 export function escapeHtml(value) {
     return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 export function escapeAttribute(value) { return escapeHtml(value).replaceAll('"', "&quot;"); }
+
+// Keep local material out of both site generation and repository checks.
+export function isLocalFile(name) {
+    return /^(?:notes|content\/notes|StarkiJ\.notes|docs\/Interview)(?:\/|$)/.test(name) ||
+        name === "tools/offer-compare/data/private.json" ||
+        (name.startsWith("tools/family-atlas/data/") && name !== "tools/family-atlas/data/README.md");
+}
 
 export async function walk(directory = workspace) {
     const files = [];
     for (const entry of await readdir(directory, { withFileTypes: true })) {
         if ([".git", "node_modules"].includes(entry.name)) continue;
         const file = path.join(directory, entry.name);
-        if (["notes", "content/notes", "StarkiJ.notes"].includes(relative(file))) continue;
+        if (isLocalFile(relative(file))) continue;
         if (entry.isDirectory()) files.push(...await walk(file));
         else if (entry.isFile()) files.push(file);
     }

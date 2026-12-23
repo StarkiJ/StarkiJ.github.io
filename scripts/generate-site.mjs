@@ -1,6 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { content, workspace, walk, relative, isOwnedPage, escapeHtml as text, escapeAttribute as attr } from "./lib/site.mjs";
+import {
+    content, workspace, walk, relative, isOwnedPage, isSitePage, publicUrl,
+    escapeHtml as text, escapeAttribute as attr
+} from "./lib/site.mjs";
+import { parseHtml } from "./lib/html.mjs";
 
 const check = process.argv.includes("--check");
 const files = await walk();
@@ -29,10 +33,18 @@ function navigation(file, indent) {
     return [`<nav class="site-nav" aria-label="站点导航">`, ...links, "</nav>"].join("\n" + indent);
 }
 
-function replaceOne(source, expression, replacement, label) {
-    const matches = [...source.matchAll(new RegExp(expression.source, "g" + (expression.dotAll ? "s" : "")))];
-    if (matches.length !== 1) throw new Error(`Expected one ${label}, found ${matches.length}`);
-    return source.replace(expression, () => replacement);
+function header(file) {
+    const home = relative(file) === "index.html";
+    const icon = home ? "images/head.jpg" : linkFrom(file, "images/head.jpg");
+    return `<header class="site-header${home ? "" : " site-header--sticky"}">
+        <div class="site-header-inner">
+            <a class="brand" href="${attr(linkFrom(file, "index.html"))}" aria-label="Starki 主页">
+                <img src="${attr(icon)}" alt="Starki 的头像" width="42" height="42">
+                <span>Starki</span>
+            </a>
+            ${navigation(file, "            ")}
+        </div>
+    </header>`;
 }
 
 async function save(file, source, result) {
@@ -41,22 +53,28 @@ async function save(file, source, result) {
     if (!check) await writeFile(file, result, "utf8");
 }
 
-for (const file of files.filter(isOwnedPage)) {
+const urls = [];
+for (const file of files.filter(isSitePage)) {
     const source = (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
-    const indent = source.match(/(?:^|\n)([ \t]*)<nav class="site-nav"/)?.[1] || "";
-    let result = replaceOne(source, /<nav class="site-nav"[^>]*>[\s\S]*?<\/nav>/, navigation(file, indent), `navigation in ${relative(file)}`);
+    const { nodes } = parseHtml(source);
+    const url = publicUrl(file, nodes);
+    if (url) urls.push(url);
+    if (!isOwnedPage(file)) continue;
+
+    const headers = nodes.filter(node => node.tag === "header" &&
+        node.attributes.class?.split(/\s+/).includes("site-header"));
+    if (headers.length !== 1 || !headers[0].end) {
+        throw new Error(`Expected one site header in ${relative(file)}`);
+    }
+    const { start, end } = headers[0];
+    let result = source.slice(0, start) + header(file) + source.slice(end);
     if (!result.includes("site-navigation.js")) {
         const script = attr(linkFrom(file, "site-navigation.js"));
-        result = replaceOne(result, /<\/head>/, `    <script src="${script}" defer></script>\n</head>`, "document head");
+        result = result.replace("</head>", `    <script src="${script}" defer></script>\n</head>`);
     }
     await save(file, source, result);
 }
 
-const urls = [];
-for (const file of files.filter(file => file.endsWith(".html") && relative(file) !== "404.html")) {
-    if (/<meta\s+name=["']robots["']\s+content=["'][^"']*noindex/i.test(await readFile(file, "utf8"))) continue;
-    urls.push(content.origin + "/" + relative(file));
-}
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.sort().map(url => `    <url><loc>${text(url)}</loc></url>`).join("\n")}\n</urlset>\n`;
 const sitemapFile = path.join(workspace, "sitemap.xml");
 await save(sitemapFile, await readFile(sitemapFile, "utf8"), sitemap);
@@ -65,5 +83,5 @@ if (check && changes.length) {
     console.error(`Generated content is stale; run npm run generate:\n${changes.join("\n")}`);
     process.exitCode = 1;
 } else {
-    console.log(check ? "Generated navigation and sitemap are current" : `Updated ${changes.length} generated files`);
+    console.log(check ? "Generated headers and sitemap are current" : `Updated ${changes.length} generated files`);
 }

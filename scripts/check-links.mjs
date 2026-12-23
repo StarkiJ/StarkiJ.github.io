@@ -1,9 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { workspace, content, walk, relative } from "./lib/site.mjs";
+import { workspace, walk, relative, isSitePage, publicUrl } from "./lib/site.mjs";
 import { parseHtml } from "./lib/html.mjs";
 
-const siteOrigin = content.origin;
 const failures = [];
 const documents = new Map();
 let fragmentCount = 0;
@@ -24,7 +23,7 @@ function localTarget(sourceFile, reference) {
     try {
         decoded = decodeURIComponent(withoutFragment);
     } catch {
-        failures.push(`${path.relative(workspace, sourceFile)}: invalid URL encoding: ${reference}`);
+        failures.push(`${relative(sourceFile)}: invalid URL encoding: ${reference}`);
         return null;
     }
 
@@ -36,7 +35,7 @@ function localTarget(sourceFile, reference) {
         : workspace + path.sep;
 
     if (target !== workspace && !target.startsWith(workspacePrefix)) {
-        failures.push(`${path.relative(workspace, sourceFile)}: path escapes workspace: ${reference}`);
+        failures.push(`${relative(sourceFile)}: path escapes workspace: ${reference}`);
         return null;
     }
     return target;
@@ -61,9 +60,8 @@ async function checkReferences(files) {
         if (![".html", ".css", ".svg"].includes(extension)) {
             continue;
         }
-        const source = await readFile(file, "utf8");
         const references = extension === ".css"
-            ? [...source.matchAll(/url\(\s*["']?([^"'()]+?)["']?\s*\)/gi)].map(match => ["url", match[1]])
+            ? [...(await readFile(file, "utf8")).matchAll(/url\(\s*["']?([^"'()]+?)["']?\s*\)/gi)].map(match => ["url", match[1]])
             : (await documentFor(file)).nodes.flatMap(node => Object.entries(node.attributes).filter(([key]) => ["href", "src", "xlink:href"].includes(key)));
         for (const [attribute, value] of references) {
             const reference = value.trim();
@@ -75,14 +73,14 @@ async function checkReferences(files) {
 
             if (target && isHtmlDirectoryLink) {
                 failures.push(
-                    `${path.relative(workspace, file)}: use an explicit index.html link instead of ${reference}`
+                    `${relative(file)}: use an explicit index.html link instead of ${reference}`
                 );
             }
             if (!target) continue;
             const resolved = await resolvedTarget(target);
             if (!resolved) {
                 failures.push(
-                    `${path.relative(workspace, file)}: missing ${reference}`
+                    `${relative(file)}: missing ${reference}`
                 );
                 continue;
             }
@@ -100,37 +98,22 @@ async function checkReferences(files) {
     }
 }
 
-function publicUrlFor(file) {
-    const relative = path.relative(workspace, file).split(path.sep).join("/");
-    return siteOrigin + "/" + relative;
-}
-
 async function checkSitemap(files) {
     const sitemap = await readFile(path.join(workspace, "sitemap.xml"), "utf8");
     const sitemapUrls = new Set(
         [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])
     );
-    const publicPages = [];
+    const publicPages = new Set();
 
-    for (const file of files.filter((item) => path.extname(item) === ".html")) {
-        const source = await readFile(file, "utf8");
-        const relative = path.relative(workspace, file).split(path.sep).join("/");
-        if (relative === "404.html" ||
-                /<meta\s+name=["']robots["']\s+content=["'][^"']*noindex/i.test(source)) {
-            continue;
-        }
-        const publicUrl = publicUrlFor(file);
-        const canonical = source.match(
-            /<link\s+[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']/i
-        );
-        publicPages.push(publicUrl);
-
-        if (!canonical) {
-            failures.push(`${relative}: missing canonical URL`);
-        } else if (canonical[1] !== publicUrl) {
-            failures.push(
-                `${relative}: canonical URL should be ${publicUrl}, found ${canonical[1]}`
-            );
+    for (const file of files.filter(isSitePage)) {
+        const { nodes } = await documentFor(file);
+        const url = publicUrl(file, nodes);
+        if (!url) continue;
+        publicPages.add(url);
+        const canonical = nodes.find(node => node.tag === "link" &&
+            node.attributes.rel?.toLowerCase() === "canonical")?.attributes.href;
+        if (canonical !== url) {
+            failures.push(`${relative(file)}: canonical URL should be ${url}, found ${canonical || "none"}`);
         }
     }
 
@@ -140,13 +123,13 @@ async function checkSitemap(files) {
         }
     }
     for (const url of sitemapUrls) {
-        if (!publicPages.includes(url)) {
+        if (!publicPages.has(url)) {
             failures.push(`sitemap.xml: stale or non-public URL ${url}`);
         }
     }
 }
 
-const files = await walk(workspace);
+const files = await walk();
 await checkReferences(files);
 await checkSitemap(files);
 
