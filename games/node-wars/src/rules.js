@@ -15,10 +15,11 @@
         const { tick, side, action, from, to, ratio } = order;
         const source = state.nodes[from];
         if (state.result || tick !== state.tick || action !== "send" ||
-            !side || source?.owner !== side || !map.steps(from, to)) return null;
+            !side || source?.owner !== side) return null;
+        const steps = map.steps(from, to);
         const troops = sendCount(source.troops, ratio);
-        if (!troops) return null;
-        return { side, from, to, troops, start: tick, arrival: tick + map.steps(from, to) };
+        if (!steps || !troops) return null;
+        return { side, from, to, troops, start: tick, arrival: tick + steps };
     }
 
     function supplyError(state, map, order) {
@@ -39,10 +40,11 @@
         return node.owner !== null && node.troops < LIMIT;
     }
 
-    function production(node) {
+    function production(node, steps = 1) {
         if (!producing(node)) return { troops: node.troops, progress: 0 };
-        const progress = node.progress + 1;
-        return { troops: node.troops + Number(progress === HZ), progress: progress % HZ };
+        const elapsed = node.progress + steps;
+        const troops = Math.min(LIMIT, node.troops + Math.floor(elapsed / HZ));
+        return { troops, progress: troops === LIMIT ? 0 : elapsed % HZ };
     }
 
     // Break ties with one stable ranking for the entire battle, independent

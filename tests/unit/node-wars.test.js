@@ -145,6 +145,18 @@ test("Node Wars | simultaneous reinforcements and attacks are independent of inp
     assert.deepEqual(state, other);
 });
 
+test("Node Wars | forecasting production matches stepping up to and beyond the limit", () => {
+    for (const [owner, troops, progress] of [[null, 0, 0], ["blue", 0, 12], ["orange", 98, 29],
+        ["orange", 100, 0], ["blue", 124, 0]]) {
+        const node = Object.freeze({ owner, troops, progress });
+        let current = { troops, progress };
+        for (let steps = 0; steps <= 3 * rules.HZ; steps++) {
+            assert.deepEqual(rules.production(node, steps), current);
+            current = rules.production({ owner, ...current });
+        }
+    }
+});
+
 test("Node Wars | overflow clears progress and income until below 100", () => {
     const state = engine.create(map);
     occupy(state, "B", "blue", 95, 21);
@@ -608,10 +620,7 @@ test("Node Wars | road interceptions shorten the original hard two-flank replay"
         [135, "D", "E", 100], [222, "E", "D", 75], [252, "F", "D", 100], [276, "C", "D", 100],
         [321, "D", "B", 100], [351, "A", "B", 100], [429, "B", "D", 75], [459, "C", "D", 100],
         [495, "B", "E", 100], [525, "D", "F", 100], [594, "F", "G", 100], [612, "E", "G", 100],
-        [642, "B", "D", 100], [672, "C", "D", 100], [738, "D", "E", 100], [762, "G", "F", 50],
-        [789, "G", "E", 100], [822, "A", "B", 100], [858, "B", "D", 100], [894, "C", "D", 100],
-        [930, "F", "D", 50], [969, "E", "D", 50], [1002, "D", "C", 75], [1035, "E", "G", 75],
-        [1059, "F", "G", 75]
+        [642, "B", "D", 100]
     ];
     const state = replay(moves.map(([tick, from, to, ratio]) => send(from, to, ratio, "blue", tick)), recorded.hard);
     assert.equal(state.result, "victory");

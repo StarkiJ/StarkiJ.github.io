@@ -2,7 +2,7 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, LIMIT, sendCount, resolve } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const { HZ, LIMIT, sendCount, production, resolve } = commonJs ? require("./rules.js") : NodeWars.rules;
     const paces = {
         easy: { first: 3 * HZ, interval: 4 * HZ, level: "easy" },
         normal: { first: HZ, interval: 2 * HZ, level: "normal" },
@@ -32,10 +32,7 @@
     }
 
     function grow(node, steps) {
-        if (!node.owner || node.troops >= LIMIT) return { ...node, progress: 0 };
-        const elapsed = node.progress + steps;
-        const troops = Math.min(LIMIT, node.troops + Math.floor(elapsed / HZ));
-        return { ...node, troops, progress: troops === LIMIT ? 0 : elapsed % HZ };
+        return { ...node, ...production(node, steps) };
     }
 
     // Merge waves at the same ETA. A late recapture does not prevent an earlier loss.
