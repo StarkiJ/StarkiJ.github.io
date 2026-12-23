@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { delay, evaluate, waitFor } from "./helpers/harness.mjs";
 import libraries from "../helpers/node-wars-libraries.js";
 import recorded from "../helpers/node-wars-replays.js";
-import { runRelease } from "./node-wars-release.mjs";
+import { manualFrames, runRelease } from "./node-wars-release.mjs";
 
 export function gameControls(client) {
     const read = expression => evaluate(client, expression);
@@ -14,6 +14,27 @@ export function gameControls(client) {
         document.querySelector('[data-node=G].orange .troops')?.textContent === '30' &&
         document.querySelector('#ratios [aria-pressed=true]').textContent === '50%' &&
         !document.querySelector('.army, .supply-line, .point.selected, dialog[open]')`;
+
+    const metrics = (width, height) => client.send("Emulation.setDeviceMetricsOverride", {
+        width, height, deviceScaleFactor: 1, mobile: width < 1000
+    });
+
+    async function checkPhoneLayout(width, height) {
+        const layout = await read(`(async () => {
+            await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            return {
+                width: innerWidth, height: innerHeight, contentWidth: document.documentElement.scrollWidth,
+                restartBottom: rect('#restart').bottom, scrollY,
+                sections: Object.fromEntries(['.site-header', '.game-heading', '.stats', '.map-toolbar', '#board', '.orders']
+                    .map(selector => [selector, rect(selector).height]))
+            };
+        })()`);
+        assert.ok(layout.width === width && layout.height === height &&
+            layout.contentWidth <= width && layout.restartBottom <= height,
+            `Node Wars layout at ${width} × ${height}: ${JSON.stringify(layout)}`);
+    }
 
     async function center(selector) {
         return read(`(() => {
@@ -45,6 +66,43 @@ export function gameControls(client) {
         await client.send("Input.dispatchTouchEvent", { type: cancel ? "touchCancel" : "touchEnd", touchPoints: [] });
     }
 
+    // A resize can update the SVG viewBox before Edge has painted the mobile controls.
+    // Check the actual hit target across frames, including nested labels and icons.
+    async function touchDialog(button, dialog) {
+        const inspect = `(() => {
+            const target = document.querySelector('${button}');
+            const rect = target.getBoundingClientRect();
+            const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            return { x, y, ready: !document.hidden && !target.disabled && target.contains(hit),
+                hit: hit?.closest('button')?.id || hit?.id || hit?.tagName,
+                viewport: [innerWidth, innerHeight], open: document.querySelector('dialog[open]')?.id };
+        })()`;
+        try {
+            await waitFor(client, `(async () => {
+                await document.fonts.ready;
+                const before = ${inspect};
+                if (!before.ready) return false;
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const after = ${inspect};
+                return after.ready && before.x === after.x && before.y === after.y;
+            })()`, `Node Wars could not hit ${button} after resize`);
+            await read(`window.dialogTap = {};
+                for (const type of ['pointerdown', 'click']) {
+                    document.addEventListener(type, event => {
+                        window.dialogTap[type] = event.target.closest('button')?.id || event.target.tagName;
+                    }, { capture: true, once: true });
+                }`);
+            await touch(button);
+            await wait(`document.querySelector('${dialog}').open`);
+            await read("delete window.dialogTap");
+        } catch (error) {
+            const details = await read(`({ ...${inspect}, events: window.dialogTap })`).catch(() => null);
+            error.message = `Touch ${button} → ${dialog} ${JSON.stringify(details)}\n${error.message}`;
+            throw error;
+        }
+    }
+
     async function key(key, shift = false) {
         const code = { Tab: 9, Enter: 13, Escape: 27, " ": 32 }[key] ?? key.charCodeAt(0);
         const event = { key, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 };
@@ -53,12 +111,13 @@ export function gameControls(client) {
         await client.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     }
 
-    return { client, read, wait, initial, center, dispatchMouse, mouse, touch, key };
+    return { client, read, wait, initial, center, dispatchMouse, mouse, touch, touchDialog, metrics, checkPhoneLayout, key };
 }
 
 export async function runNodeWars(client) {
     const controls = gameControls(client);
-    const { read, wait, initial, center, dispatchMouse, mouse, touch, key } = controls;
+    const { read, wait, initial, center, dispatchMouse, mouse, touch, touchDialog, metrics, key } = controls;
+    const restart = () => read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
     const paceLabel = "document.querySelector('#aiPace span').textContent";
     async function checkForces(count) {
         const rows = await read(`(() => {
@@ -75,15 +134,19 @@ export async function runNodeWars(client) {
         })()`);
         assert.deepEqual(rows, ["我方", "橙方", "紫方", "红方"].slice(0, count).map(name => [name, true, true]));
     }
-    // Freeze only the opposition during the two scripted supply-line scenarios.
-    // Restore live decisions before the next opening, including all pace checks.
-    const replay = orders => read(`(() => {
-        const { ai } = NodeWars;
-        const decide = ai.decide;
-        const orders = ${JSON.stringify(orders)};
-        ai.decide = state => orders.filter(order => order.tick === state.tick);
-        window.restoreNodeWarsAI = () => { ai.decide = decide; delete window.restoreNodeWarsAI; };
-    })()`);
+    // Only the supply-line fixtures override the AI. The three-way battle uses live decisions.
+    const simulate = (orders = null) => read(`(${manualFrames})(${JSON.stringify(orders)})`);
+    const finishSimulation = () => read("window.finishSimulation()");
+    async function advanceUntil(condition) {
+        const reached = await read(`(() => {
+            for (let ms = 0; ms < 10000; ms += 100) {
+                frameBy(100);
+                if (${condition}) return true;
+            }
+            return false;
+        })()`);
+        assert.ok(reached, "Node Wars replay did not reach " + condition);
+    }
     const paceValues = "Array.from(document.querySelectorAll('#paceDialog output'), el => el.value)";
     await wait(initial);
     assert.equal(await read(paceLabel), "普通");
@@ -119,39 +182,39 @@ export async function runNodeWars(client) {
 
     // Start from a continuous order. Keep the mode through three links, including
     // a neutral target becoming hostile and an enemy target becoming friendly.
-    await replay(recorded.supply);
+    await simulate(recorded.supply);
     await mouse("A");
     await key("5");
     await wait(supplyArmed + " && document.querySelector('[data-node=A].selected')");
     await mouse("B");
-    await wait("document.querySelector('.supply-line[data-from=A][data-to=B]:not(.attacking)')");
+    await advanceUntil("document.querySelector('.supply-line[data-from=A][data-to=B]:not(.attacking)')");
     assert.equal(await read("document.querySelectorAll('.army').length"), 0);
-    await wait("document.querySelector('.army.blue')?.textContent === '30'");
-    await wait("document.querySelector('[data-node=B].blue')");
+    await advanceUntil("document.querySelector('.army.blue')?.textContent === '30'");
+    await advanceUntil("document.querySelector('[data-node=B].blue')");
     await mouse("B", "D");
-    await wait(supplyArmed + " && document.querySelectorAll('.supply-line').length === 2");
+    await advanceUntil(supplyArmed + " && document.querySelectorAll('.supply-line').length === 2");
     const lineColor = "getComputedStyle(document.querySelector('.supply-line[data-from=B] line')).stroke";
     const neutralColor = await read(lineColor);
-    await wait("document.querySelector('[data-node=D].orange') && document.querySelector('.supply-line.attacking[data-from=B]')");
+    await advanceUntil("document.querySelector('[data-node=D].orange') && document.querySelector('.supply-line.attacking[data-from=B]')");
     assert.notEqual(await read(lineColor), neutralColor);
-    await wait("document.querySelector('[data-node=D].blue') && !document.querySelector('.supply-line.attacking')");
+    await advanceUntil("document.querySelector('[data-node=D].blue') && !document.querySelector('.supply-line.attacking')");
     assert.equal(await read(lineColor), neutralColor);
     await mouse("D", "E");
-    await wait(supplyArmed + " && document.querySelectorAll('.supply-line').length === 3 && document.querySelector('.attacking[data-to=E]')");
+    await advanceUntil(supplyArmed + " && document.querySelectorAll('.supply-line').length === 3 && document.querySelector('.attacking[data-to=E]')");
     await mouse("D");
     await wait("!document.querySelector('#stopSupply').hidden");
     assert.match(await read("document.querySelector('#hint').textContent"), /D → E 持续派兵中/);
     await key("4");
     await wait(supplyReady + " && document.querySelector('[data-node=D].selected')");
     await mouse("C");
-    await wait("document.querySelector('.army.blue[aria-label*=\"D 前往 C\"]')");
+    await advanceUntil("document.querySelector('.army.blue[aria-label*=\"D 前往 C\"]')");
     assert.equal(await read("document.querySelectorAll('.supply-line').length"), 3);
     await key("5");
-    await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+    await restart();
     await wait(supplyReady + " && document.querySelector('[data-ratio=\"100\"][aria-pressed=true]')");
     await key("2");
     await wait(initial);
-    await read("window.restoreNodeWarsAI()");
+    await finishSimulation();
 
     await mouse("A");
     assert.deepEqual(await read("Array.from(document.querySelectorAll('#ratios small'), el => el.textContent)"),
@@ -253,17 +316,15 @@ export async function runNodeWars(client) {
     await read("document.querySelector('#paceDialog [value=cancel]').click()");
     await wait("!document.querySelector('dialog[open]') && document.querySelector('#phase').textContent === '已暂停'");
     assert.equal(await read(paceLabel), "自定义");
-    await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+    await restart();
     await wait(initial);
-    await client.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await metrics(390, 844);
     await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     try {
         await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
-        assert.equal(await read("document.documentElement.scrollWidth <= innerWidth"), true);
-        assert.equal(await read("document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight"), true);
+        await controls.checkPhoneLayout(390, 844);
         await checkForces(2);
-        await touch("#aiPace");
-        await wait("document.querySelector('#paceDialog').open");
+        await touchDialog("#aiPace", "#paceDialog");
         assert.deepEqual(await read(paceValues), ["8 秒", "3 秒"]);
         await touch("[data-pace=easy]");
         await wait("document.querySelector('[data-pace=easy]').getAttribute('aria-pressed') === 'true'");
@@ -312,14 +373,14 @@ export async function runNodeWars(client) {
         await touch("#stopSupply");
         await wait("!document.querySelector('.supply-line')");
         assert.ok(await read("!!document.querySelector('.army.blue')"));
-        await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+        await restart();
         await wait("document.querySelector('#phase').textContent === '待出兵' && document.querySelector('#ratios button:first-child[aria-pressed=true]')");
         await key("2");
         await wait(initial);
         assert.equal(await read(paceLabel), "困难");
     } finally {
         await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-        await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+        await metrics(1440, 1000);
     }
 
     const changeSides = count => read(`document.querySelector('#sideCount').value = '${count}';
@@ -329,13 +390,14 @@ export async function runNodeWars(client) {
     await checkForces(3);
     await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=normal]').click(); document.querySelector('#paceDialog .primary').click()");
     await wait(paceLabel + " === '普通' && document.querySelector('#phase').textContent === '待出兵'");
+    await simulate();
     await mouse("A", "B");
     await key("4");
-    await wait("document.querySelector('[data-node=B].blue') && document.querySelector('.army.purple')?.textContent === '23'");
+    await advanceUntil("document.querySelector('[data-node=B].blue') && document.querySelector('.army.purple')?.textContent === '23'");
     await mouse("B", "D");
-    await wait("document.querySelector('.army.purple')?.textContent === '8' && !document.querySelector('.army.blue')");
+    await advanceUntil("document.querySelector('.army.purple')?.textContent === '8' && !document.querySelector('.army.blue')");
     assert.match(await read("document.querySelector('.army.purple').getAttribute('aria-label')"), /8 兵/);
-    await wait("document.querySelector('[data-node=B].purple')");
+    await advanceUntil("document.querySelector('[data-node=B].purple')");
     await changeSides(4);
     await read("document.querySelector('#confirmRestart [value=cancel]').click()");
     await wait("document.querySelector('#sideCount').value === '3' && document.querySelector('#phase').textContent === '对战中'");
@@ -347,40 +409,45 @@ export async function runNodeWars(client) {
         !document.querySelector('.supply-line, .army, .eliminated')`;
     await wait(fourReady);
     await checkForces(4);
-    await replay(recorded.four);
+    await finishSimulation();
+    await simulate(recorded.four);
     await key("2");
     await mouse("A", "C");
-    await wait("document.querySelectorAll('.army:not(.blue)').length === 3");
-    await wait("document.querySelector('[data-node=C].blue')");
+    await advanceUntil("document.querySelectorAll('.army:not(.blue)').length === 3");
+    await advanceUntil("document.querySelector('[data-node=C].blue')");
     await mouse("A");
     await selectSupply();
     await mouse("C");
-    await wait("document.querySelector('.supply-line[data-from=A][data-to=C]')");
-    await wait("document.querySelectorAll('.army.blue').length === 2");
-    await wait("document.querySelector('[data-node=A].purple') && !document.querySelector('.supply-line')");
+    await advanceUntil("document.querySelector('.supply-line[data-from=A][data-to=C]')");
+    await advanceUntil("document.querySelectorAll('.army.blue').length === 2");
+    await advanceUntil("document.querySelector('[data-node=A].purple') && !document.querySelector('.supply-line')");
     assert.match(await read("document.querySelector('#hint').textContent"), /起点失守.*A → C/);
     assert.ok(await read("!!document.querySelector('.army.blue')"));
-    await wait("document.querySelector('.sides .rose.eliminated') && document.querySelector('.army.purple')");
+    await advanceUntil("document.querySelector('.sides .rose.eliminated') && document.querySelector('.army.purple')");
     assert.equal(await read("document.querySelector('#phase').textContent"), "对战中");
-    await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+    await restart();
     await wait(fourReady);
-    await read("window.restoreNodeWarsAI()");
+    await finishSimulation();
     for (const [width, height] of [[320, 640], [375, 667]]) {
-        await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+        await metrics(width, height);
         await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
         await checkForces(4);
-        assert.ok(await read(`document.documentElement.scrollWidth <= innerWidth &&
-            document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight`));
+        await controls.checkPhoneLayout(width, height);
+        if (width === 320) {
+            await read("document.body.style.fontFamily = 'monospace'");
+            try { await controls.checkPhoneLayout(width, height); }
+            finally { await read("document.body.style.removeProperty('font-family')"); }
+        }
     }
-    await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await metrics(1440, 1000);
     await changeSides(2);
     await wait(initial);
     await checkForces(2);
-    await runMapPicker({ client, read, wait, mouse, touch, initial });
+    await runMapPicker(controls);
     await runRelease(controls);
 }
 
-async function runMapPicker({ client, read, wait, mouse, touch, initial }) {
+async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, metrics, checkPhoneLayout, initial }) {
     const click = selector => read(`document.querySelector('${selector}').click()`);
     const board = `[document.querySelector('#board').getAttribute('aria-label'),
         ...Array.from(document.querySelectorAll('.point'), p => [p.dataset.node, p.getAttribute('transform'),
@@ -453,20 +520,19 @@ async function runMapPicker({ client, read, wait, mouse, touch, initial }) {
     await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     try {
         for (const [width, height] of [[320, 640], [375, 667], [390, 844]]) {
-            await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+            await metrics(width, height);
             await wait(`document.querySelector('#board').viewBox.baseVal.height === ${height > 760 ? 790 : 646}`);
-            assert.ok(await read(`document.documentElement.scrollWidth <= innerWidth &&
-                document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight &&
-                Array.from(document.querySelectorAll('.point')).every(node => {
-                    const r = node.querySelector('.hit').getBoundingClientRect();
-                    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.point') === node;
-                })`));
+            await checkPhoneLayout(width, height);
+            const reachable = await read(`Array.from(document.querySelectorAll('.point')).every(node => {
+                const r = node.querySelector('.hit').getBoundingClientRect();
+                return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.point') === node;
+            })`);
+            assert.ok(reachable, `Dense map hit targets at ${width} × ${height}`);
         }
         await touch("[data-node=D]");
         await touch("[data-node=B]");
         await wait("document.querySelector('.army.blue')?.textContent === '15'");
-        await touch("#chooseMap");
-        await wait("document.querySelector('#mapDialog').open");
+        await touchDialog("#chooseMap", "#mapDialog");
         await touch("#presetMode");
         await wait("!document.querySelector('#mapList').hidden");
         await touch("[data-map=ring]");
@@ -474,7 +540,7 @@ async function runMapPicker({ client, read, wait, mouse, touch, initial }) {
         await wait(ready + " && document.querySelectorAll('.point').length === 18 && !location.hash");
     } finally {
         await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-        await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+        await metrics(1440, 1000);
     }
 
     // Limit the actual generator's area for one preview. The running map must survive failure.

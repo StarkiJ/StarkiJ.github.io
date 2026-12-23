@@ -1,21 +1,7 @@
 import assert from 'node:assert/strict';
-import { evaluate, delay } from './helpers/harness.mjs';
 
-export async function checkTaxDialog({ client }) {
-    const read = expression => evaluate(client, expression);
-    const click = selector => read(`document.querySelector(${JSON.stringify(selector)}).click()`);
-    const set = (selector, value) => read(`(() => {
-        const input = document.querySelector(${JSON.stringify(selector)});
-        input.value = ${JSON.stringify(value)};
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
-    const stored = () => read(`localStorage.getItem('starki.offerCompare.v2')`);
+export async function checkTaxDialog({ read, click, set, stored, key, saveSetting, saveExample, reset, checkWidths }) {
     const trigger = id => `.tax-cell[data-offer-id="${id}"] .tax-cell__trigger`;
-    const escape = async () => {
-        for (const type of ['keyDown', 'keyUp']) {
-            await client.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-        }
-    };
     const expected = id => read(`(() => {
         const calculation = window.OfferCompareCore.calculateAll(JSON.parse(localStorage.getItem('starki.offerCompare.v2')));
         const index = calculation.state.offers.findIndex(offer => offer.id === ${JSON.stringify(id)});
@@ -26,9 +12,7 @@ export async function checkTaxDialog({ client }) {
 
     assert.equal(await read(`document.querySelector('#taxExplanations, #taxExplanationList')`), null);
     assert.equal(await read(`document.querySelector('#taxDetailBody').childElementCount`), 0);
-    await set('#socialSecurityRate', '11');
-    await delay(220);
-    const baseline = await stored();
+    const baseline = await saveExample();
     const sortBefore = await read(`localStorage.getItem('starki.offerCompare.v2.view')`);
     for (const [id, close] of [['demo-a', 'closeTaxDetail'], ['demo-b', 'escape'], ['demo-c', 'dismissTaxDetail']]) {
         const calculation = await expected(id);
@@ -61,7 +45,7 @@ export async function checkTaxDialog({ client }) {
             assert.ok(dialog.body.includes(text), `Missing tax detail: ${text}`);
         }
         assert.equal(await stored(), baseline);
-        if (close === 'escape') { await escape(); } else { await click('#' + close); }
+        if (close === 'escape') { await key("Escape"); } else { await click('#' + close); }
         assert.equal(await read(`document.querySelector('#taxDetailDialog').open`), false);
         assert.equal(await read(`document.querySelector('#taxDetailBody').childElementCount`), 0);
         assert.equal(await read(`document.documentElement.classList.contains('tax-detail-open')`), false);
@@ -71,8 +55,7 @@ export async function checkTaxDialog({ client }) {
     assert.equal(await read(`localStorage.getItem('starki.offerCompare.v2.view')`), sortBefore);
 
     // Open after a year or Offer edit: show the current calculation, not a cached explanation.
-    await set('#taxYear', '2028');
-    await delay(220);
+    await saveSetting("#taxYear", "2028", "year", 2028);
     const laterYear = await expected('demo-a');
     await click(trigger('demo-a'));
     assert.equal(await read(`document.querySelector('.tax-detail-amount').textContent`), laterYear.amount);
@@ -87,8 +70,7 @@ export async function checkTaxDialog({ client }) {
     assert.equal(await read(`document.querySelector('#offerEditDialog').open`), false,
         await read(`document.querySelector('#offerEditStatus').textContent`));
     const zero = await expected('demo-a');
-    for (const width of [1440, 760, 390, 375, 320]) {
-        await client.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 800 });
+    await checkWidths(async width => {
         await click(trigger('demo-a'));
         const layout = await read(`(() => {
             const modal = document.querySelector('#taxDetailDialog');
@@ -106,8 +88,6 @@ export async function checkTaxDialog({ client }) {
         assert.ok(layout.overflow <= 1 && layout.bodyOverflow <= 1, `Tax window overflows at ${width}px`);
         assert.ok(layout.scroll > 0 && layout.closeBottom <= 844, 'Long details must scroll with Close accessible');
         await click('#dismissTaxDetail');
-    }
-    await client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await read(`(() => { const confirm = window.confirm; window.confirm = () => true;
-        try { document.querySelector('#resetOffersButton').click(); } finally { window.confirm = confirm; } })()`);
+    });
+    await reset();
 }

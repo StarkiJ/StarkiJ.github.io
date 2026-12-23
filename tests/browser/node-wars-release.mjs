@@ -4,8 +4,10 @@ const dense = "#version=1&seed=42&nodeCount=50&sideCount=4&density=dense";
 const clean = `phase.textContent === "待出兵" && timer.textContent === "00:00" && speed.textContent === "1×" &&
     !document.querySelector("dialog[open], .army, .supply-line, .recent, .intercept, .selected, .aim.visible, .zoomed")`;
 
-// Only the test page has a controllable frame source. Input, decisions, steps and rendering are live.
-function manualFrames() {
+// Use the real game loop with controllable frame times. Only scripted replays supply orders.
+export function manualFrames(orders) {
+    const request = window.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame;
     let time = 0;
     let next;
     let id = 0;
@@ -22,20 +24,30 @@ function manualFrames() {
         next = null;
         callback?.(time);
     };
+    const decide = NodeWars.ai.decide;
+    if (orders) NodeWars.ai.decide = state => orders.filter(order => order.tick === state.tick);
     const step = NodeWars.engine.step;
     NodeWars.engine.step = (state, ...args) => {
         window.game = state;
         return step(state, ...args);
+    };
+    window.finishSimulation = () => {
+        if (next) throw Error("stop the replay before restoring live frames");
+        window.requestAnimationFrame = request;
+        window.cancelAnimationFrame = cancel;
+        delete performance.now;
+        NodeWars.engine.step = step;
+        NodeWars.ai.decide = decide;
+        delete window.finishSimulation;
+        delete window.frameBy;
+        delete window.game;
     };
 }
 
 export async function runRelease(controls) {
     const { client, read, wait, initial } = controls;
     const url = await read("location.href.split('#')[0]");
-    const metrics = (width, height) => client.send("Emulation.setDeviceMetricsOverride", {
-        width, height, mobile: width < 1000, deviceScaleFactor: 1
-    });
-    async function visit(address = url) {
+    async function visit(address = url, { manual = true } = {}) {
         await read("window.leaving = true");
         if (await read("location.href.split('#')[0]") === address.split("#")[0]) {
             await read(`history.replaceState(null, "", ${JSON.stringify(address)})`);
@@ -44,13 +56,13 @@ export async function runRelease(controls) {
             await client.send("Page.navigate", { url: address });
         }
         await wait("!window.leaving && document.readyState === 'complete' && document.querySelector('.point')");
-        await read(`(${manualFrames})()`);
+        if (manual) await read(`(${manualFrames})()`);
     }
     async function restart() {
         await read("restart.click(); if (confirmRestart.open) confirmRestart.querySelector('.primary').click()");
         await wait(clean);
     }
-    const tools = { ...controls, metrics, visit, restart, url };
+    const tools = { ...controls, visit, restart, url };
     await read("localStorage.removeItem(NodeWars.preferences.key)");
     await visit();
     await wait(initial);
@@ -135,18 +147,19 @@ async function runGestures({ client, read, wait, center, dispatchMouse, mouse, t
         await wait(clean);
     }
 
-    await visit();
     await metrics(390, 844);
     await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await visit();
     await wait("board.viewBox.baseVal.height === 646");
-    const start = await point("A");
-    const end = await point("B");
     const releases = [];
     await read("board.addEventListener('pointerup', e => window.lifted.push(e.isPrimary))");
     for (const supply of [false, true]) {
         for (const reverse of [false, true]) {
             await read("window.lifted = []");
             if (supply) await key("5");
+            // Restarting can move the board when the browser restores focus or scroll.
+            const start = await point("A");
+            const end = await point("B");
             const id = reverse ? 2 : 1;
             const one = { ...end, id };
             const two = { x: end.x + 80, y: end.y, id: 3 - id };
@@ -158,11 +171,13 @@ async function runGestures({ client, read, wait, center, dispatchMouse, mouse, t
             await fingers("touchMove", { ...one, x: one.x - 24 }, { ...two, x: two.x + 24 });
             await wait("document.querySelector('.world').getCTM().a / board.getCTM().a > 1.55");
             const zoomed = await point("B");
-            assert.ok(Math.hypot(zoomed.x - end.x + 24, zoomed.y - end.y) < 2);
+            assert.ok(Math.hypot(zoomed.x - end.x + 24, zoomed.y - end.y) < 2,
+                `Pinch anchor drift: ${JSON.stringify({ supply, reverse, end, zoomed })}`);
             await fingers("touchEnd");
             releases.push(await read("lifted.join()"));
             assert.ok(await read(idle));
             await touch("#fitMap");
+            await wait("!board.classList.contains('zoomed')");
             await touch("[data-node=A]", false, 8);
             await touch("[data-node=B]");
             await read("frameBy(100)");
@@ -171,8 +186,8 @@ async function runGestures({ client, read, wait, center, dispatchMouse, mouse, t
         }
     }
     assert.equal(new Set(releases).size, 2, "test primary-first and secondary-first release");
-    await fingers("touchStart", start);
-    await fingers("touchMove", end);
+    await fingers("touchStart", await point("A"));
+    await fingers("touchMove", await point("B"));
     await fingers("touchCancel");
     assert.ok(await read(idle));
     await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
@@ -319,23 +334,43 @@ async function runPreferences({ read, wait, key, mouse, restart, visit, url }) {
     await read("localStorage.removeItem(NodeWars.preferences.key)");
 }
 
-async function runLayouts({ read, metrics, visit, url }) {
+async function runLayouts({ read, wait, metrics, visit, url }) {
     for (const hash of ["", dense]) {
-        await visit(url + hash);
+        // Hit testing needs native paints after resizing and scrolling. No battle is running.
+        await visit(url + hash, { manual: false });
         if (!hash) await read("sideCount.value='4'; sideCount.dispatchEvent(new Event('change'))");
         for (const [width, height] of [[1440, 1000], [320, 640], [375, 667], [390, 844], [640, 320], [844, 390]]) {
             await metrics(width, height);
-            const visible = await read(`(() => {
-                window.scrollTo({top: document.body.scrollHeight, behavior: "instant"});
-                const items = document.querySelectorAll(".sides h2, #ratios button, #pause, #zoomIn, #zoomOut, #fitMap, #speed, .point .hit");
-                return document.documentElement.scrollWidth <= innerWidth && document.querySelectorAll(".sides h2").length === 4 &&
-                    [...items].every(el => {
-                        const r = el.getBoundingClientRect();
-                        const at = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
-                        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && el.contains(at);
-                    });
+            await wait("board.viewBox.baseVal.height === Number(getComputedStyle(board).getPropertyValue('--board-height'))");
+            // Mobile viewport restoration can undo a scroll issued in the resize frame.
+            await wait(`(async () => {
+                await document.fonts.ready;
+                const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
+                const root = document.scrollingElement;
+                await paint();
+                window.scrollTo({ top: root.scrollHeight, behavior: "instant" });
+                await paint();
+                await paint();
+                return Math.abs(root.scrollHeight - root.clientHeight - root.scrollTop) <= 1;
             })()`);
-            assert.ok(visible, `controls and nodes at ${width} × ${height} ${hash}`);
+            const layout = await read(`(() => {
+                const items = document.querySelectorAll(".sides h2, #ratios button, #pause, #zoomIn, #zoomOut, #fitMap, #speed, .point .hit");
+                const missed = [];
+                for (const el of items) {
+                    const r = el.getBoundingClientRect();
+                    const at = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
+                    if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight || !el.contains(at)) {
+                        missed.push({ target: el.id || el.closest('.point')?.dataset.node || el.textContent,
+                            bounds: [r.left, r.top, r.right, r.bottom], hit: at?.id || at?.getAttribute('class') || at?.tagName });
+                    }
+                }
+                return { width: innerWidth, height: innerHeight, scrollY, contentHeight: document.documentElement.scrollHeight,
+                    contentWidth: document.documentElement.scrollWidth,
+                    sides: document.querySelectorAll(".sides h2").length, missed };
+            })()`);
+            assert.ok(layout.width === width && layout.height === height && layout.contentWidth <= width &&
+                layout.sides === 4 && !layout.missed.length,
+                `controls and nodes at ${width} × ${height} ${hash}: ${JSON.stringify(layout)}`);
         }
     }
     await metrics(1440, 1000);

@@ -1,27 +1,8 @@
 import assert from "node:assert/strict";
-import { evaluate, waitFor, delay } from "./helpers/harness.mjs";
+import { waitFor, delay } from "./helpers/harness.mjs";
 
-export async function checkOfferActions({ client }) {
-    const read = expression => evaluate(client, expression);
-    const click = selector => read(`document.querySelector(${JSON.stringify(selector)}).click()`);
-    const change = (selector, value, event = 'change') => read(`(() => {
-        const input = document.querySelector(${JSON.stringify(selector)});
-        input.value = ${JSON.stringify(value)};
-        input.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
-    })()`);
-    const stored = () => read(`localStorage.getItem('starki.offerCompare.v2')`);
-    const order = () => read(`[...document.querySelectorAll('#comparisonTableBody tr[data-offer-id]')].map(row => row.dataset.offerId)`);
+export async function checkOfferActions({ client, read, click, change, stored, order, key, viewport, saveExample }) {
     const mode = () => read(`document.querySelector('#resultPanel').dataset.offerMode`);
-    const key = async (key, keyCode) => {
-        for (const type of ['keyDown', 'keyUp']) {
-            await client.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: keyCode,
-                ...(type === 'keyDown' && key === 'Enter' ? { text: '\r' } : {}) });
-        }
-    };
-    const viewport = async (width, height = 1000) => {
-        await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width <= 640 });
-        await delay(35);
-    };
     const mouseClick = async selector => {
         const point = await read(`(() => {
             const element = document.querySelector(${JSON.stringify(selector)});
@@ -55,6 +36,7 @@ export async function checkOfferActions({ client }) {
         for (let i = 1; i <= 8; i++) { await input('move', point.y + (point.end - point.y) * i / 8); }
         await input('end', point.end);
         if (touch) { await client.send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
+        // The order list suppresses clicks for 300 ms after dragging.
         await delay(320);
     };
 
@@ -65,9 +47,7 @@ export async function checkOfferActions({ client }) {
     assert.deepStrictEqual(await read(`[...document.querySelectorAll('#comparisonTable thead th')].map(cell => cell.textContent)`),
         ['公司 / 部门', '税前月薪', '总薪数', '税前年收入', '个人所得税', '税后年收入', '公积金', '综合年收入', '周工时', '税前时薪', '税后时薪', '综合时薪']);
     assert.equal(await read(`document.querySelector('#comparisonTableBody tr td:nth-child(5) .tax-cell__trigger') !== null`), true);
-    await change('#socialSecurityRate', '11', 'input');
-    await delay(220);
-    const initial = await stored();
+    const initial = await saveExample();
     // The list shares the collapsible panel behavior and keeps saved data intact.
     const panelToggle = '#toggleOfferList';
     const panelOpen = () => read(`document.querySelector('#toggleOfferList').getAttribute('aria-expanded') === 'true'`);
@@ -85,9 +65,9 @@ export async function checkOfferActions({ client }) {
     await click('#dataMenu > summary');
     assert.equal(await read(`document.querySelector('#dataMenu').open`), true);
     assert.equal(await panelOpen(), false);
-    await key('Escape', 27);
+    await key('Escape');
     await read(`document.querySelector('#toggleOfferList').focus()`);
-    await key('Enter', 13);
+    await key('Enter');
     assert.equal(await panelOpen(), true);
     const beforeCollapseOrder = await order();
     for (const action of ['#copyOfferButton', '#deleteOfferButton', '#reorderOffersButton']) {
@@ -111,7 +91,7 @@ export async function checkOfferActions({ client }) {
     await click('#copyOfferButton');
     assert.equal(await mode(), 'copy');
     assert.equal(await read(`document.querySelector('#reorderOffersButton').disabled && document.querySelector('#sortMetric').disabled`), true);
-    await key('Escape', 27);
+    await key('Escape');
     assert.equal(await mode(), '');
     assert.equal(await read(`document.activeElement.id`), 'copyOfferButton');
     assert.equal(await stored(), initial);
@@ -147,7 +127,7 @@ export async function checkOfferActions({ client }) {
     // Keyboard movement and Done persist only the order, never the Offer contents.
     await click('#reorderOffersButton');
     await read(`document.querySelector('#comparisonTableBody tr:first-child .offer-drag-handle').focus()`);
-    await key('ArrowDown', 40);
+    await key('ArrowDown');
     const manual = await order();
     assert.deepStrictEqual(manual, [visual[1], visual[0], ...visual.slice(2)]);
     assert.equal(await read(`document.activeElement.dataset.offerId`), visual[0]);
@@ -186,7 +166,7 @@ export async function checkOfferActions({ client }) {
         })()`);
         assert.ok(box.left >= 0 && box.right <= width, `Data menu escapes ${width}px: ${JSON.stringify(box)}`);
         assert.ok(box.overflow <= 1);
-        await key('Escape', 27);
+        await key('Escape');
         assert.equal(await read(`document.querySelector('#dataMenu').open`), false);
     }
     await viewport(1440);

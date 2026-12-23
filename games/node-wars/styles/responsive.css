@@ -348,6 +348,20 @@
 }
 
 @media (max-width: 359px) {
+    /* Wider fallback fonts can otherwise wrap the title and toolbar onto two lines. */
+    .game-heading h1, #chooseMap, #fitMap {
+        white-space: nowrap;
+    }
+
+    #chooseMap {
+        min-width: 0;
+    }
+
+    #chooseMap .chevron {
+        flex-shrink: 1;
+        min-width: 5px;
+    }
+
     #fitMap .icon {
         display: none;
     }

@@ -3,10 +3,11 @@ import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const helpersDirectory = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.resolve(helpersDirectory, "../../..");
+const optionalNotesEntry = pathToFileURL(path.resolve(workspace, "../StarkiJ.notes/entry.js")).href;
 const browserCandidates = [
     "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
@@ -44,16 +45,13 @@ function contentType(filePath) {
 
 async function startPublicExampleServer() {
     let seedFilesUnavailable = false;
-    let seedResponseDelayMilliseconds = 0;
+    let examplesReady;
     const server = createServer(async (request, response) => {
         try {
             const requestUrl = new URL(request.url, "http://127.0.0.1");
             const pathname = decodeURIComponent(requestUrl.pathname);
 
-            if (seedResponseDelayMilliseconds > 0 &&
-                    pathname === "/tools/offer-compare/data/examples.json") {
-                await delay(seedResponseDelayMilliseconds);
-            }
+            if (pathname === "/tools/offer-compare/data/examples.json") await examplesReady;
 
             if (pathname === "/tools/offer-compare/data/private.json") {
                 response.writeHead(seedFilesUnavailable ? 503 : 404);
@@ -102,8 +100,10 @@ async function startPublicExampleServer() {
     server.setSeedFilesUnavailable = (value) => {
         seedFilesUnavailable = Boolean(value);
     };
-    server.setSeedResponseDelay = (milliseconds) => {
-        seedResponseDelayMilliseconds = Math.max(0, Number(milliseconds) || 0);
+    server.holdExamples = () => {
+        const { promise, resolve } = Promise.withResolvers();
+        examplesReady = promise;
+        return resolve;
     };
     return server;
 }
@@ -266,11 +266,13 @@ async function evaluate(client, expression) {
 }
 
 async function waitFor(client, expression, message) {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-        if (await evaluate(client, expression)) {
-            return;
-        }
-        await delay(100);
+    const deadline = performance.now() + 10_000;
+    // Most UI updates finish in a frame. Back off during longer game and network waits.
+    for (let interval = 20; ; interval = Math.min(interval * 2, 100)) {
+        if (await evaluate(client, expression)) return;
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) break;
+        await delay(Math.min(interval, remaining));
     }
     throw new Error(message);
 }
@@ -415,8 +417,11 @@ async function startSiteBrowser(entryPath = "/tools/offer-compare/") {
                 entry.url.endsWith("/tools/offer-compare/data/private.json") ||
                 entry.url.endsWith("/tools/offer-compare/data/examples.json")
             );
-            if (entry.level === "error" && !expectedSeedFileMiss) {
-                runtimeErrors.push(entry.text);
+            // file:// navigation also works in a public checkout without the sibling notes repo.
+            const missingLocalNotes = entry.source === "network" && entry.url === optionalNotesEntry &&
+                entry.text.endsWith("net::ERR_FILE_NOT_FOUND");
+            if (entry.level === "error" && !expectedSeedFileMiss && !missingLocalNotes) {
+                runtimeErrors.push(entry.url ? `${entry.text} (${entry.url})` : entry.text);
             }
         });
 

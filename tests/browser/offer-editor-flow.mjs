@@ -1,34 +1,18 @@
 import assert from "node:assert/strict";
-import { evaluate, waitFor, delay } from "./helpers/harness.mjs";
+import { delay } from "./helpers/harness.mjs";
 
-export async function checkEditorFlow({ client }) {
-    const read = (expression) => evaluate(client, expression);
-    const click = (selector) => read(`document.querySelector(${JSON.stringify(selector)}).click()`);
-    const set = (selector, value, event = "input") => read(`(() => {
-        const control = document.querySelector(${JSON.stringify(selector)});
-        control.value = ${JSON.stringify(value)};
-        control.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
-    })()`);
+export async function checkEditorFlow({ read, click, set, stored, order, key, saveExample, reset }) {
     const field = (path) => `#offerEditFields [data-path="${path}"]`;
-    const stored = () => read(`localStorage.getItem('starki.offerCompare.v2')`);
-    const order = () => read(`[...document.querySelectorAll('#comparisonTableBody tr[data-offer-id]')].map(e => e.dataset.offerId)`);
+    const fieldValue = (path, property = "value") => read(`document.querySelector(${JSON.stringify(field(path))}).${property}`);
     const save = async () => {
         await click("#saveOfferEdit");
         assert.equal(await read(`document.querySelector('#offerEditDialog').open`), false);
     };
-    const reset = async () => read(`(() => {
-        const original = window.confirm;
-        window.confirm = () => true;
-        try { document.querySelector('#resetOffersButton').click(); }
-        finally { window.confirm = original; }
-    })()`);
 
     // The editor is a single reusable dialog; no hidden forms are mounted per Offer.
     assert.equal(await read(`document.querySelectorAll('#offerList, #offerEditorPanel, .comparison-edit-label').length`), 0);
     assert.equal(await read(`document.querySelector('#addOfferButton').closest('#resultPanel') !== null`), true);
-    await set("#socialSecurityRate", "11");
-    await delay(220);
-    const initialStorage = await stored();
+    const initialStorage = await saveExample();
     const initialRows = await read(`document.querySelector('#comparisonTableBody').textContent`);
     await click('.comparison-offer-link[data-offer-id="demo-a"]');
     const accessibility = await read(`(() => {
@@ -53,31 +37,35 @@ export async function checkEditorFlow({ client }) {
     assert.equal(accessibility.scheduleAlwaysVisible, true);
     assert.equal(accessibility.overtimeCollapsed, true);
     assert.ok(accessibility.controls > 30);
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("pay.otherAnnualCash"))}).value`), "");
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("pay.otherAnnualCash"))}).required`), false);
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("pay.otherAnnualCash"))}).placeholder`), "默认 0 元");
+    assert.equal(await fieldValue("pay.otherAnnualCash"), "");
+    assert.equal(await fieldValue("pay.otherAnnualCash", "placeholder"), "默认 0 元");
+    const constraints = await read(`Object.fromEntries(Array.from(
+        document.querySelectorAll('#offerEditFields input[type="number"]'),
+        field => [field.dataset.path || field.dataset.action,
+            [field.min, field.max, field.step, field.required, field.dataset.nullable === 'true']]
+    ))`);
+    assert.deepEqual(constraints["cycle-weeks"], ["1", "52", "1", true, false]);
+    assert.deepEqual(constraints["schedule.lunchBreakHours"], ["0", "8", "0.25", false, true]);
+    assert.deepEqual(constraints.socialInsuranceRate, ["0", "100", "0.1", false, true]);
+    assert.deepEqual(constraints.housingFundRate, ["0", "100", "0.1", true, false]);
+    assert.deepEqual(constraints["pay.otherAnnualCash"], ["0", "", "100", false, false]);
     const beforePreview = await read(`document.querySelector('#offerEditPreview').textContent`);
     await set(field("pay.monthlySalary"), "38000");
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("housingFundBaseMonthly"))}).placeholder`), "默认按月薪 38,000 元");
+    assert.equal(await fieldValue("housingFundBaseMonthly", "placeholder"), "默认按月薪 38,000 元");
     await set(field("city"), "北京市");
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("housingFundBaseMonthly"))}).placeholder`), "按城市上限 36,348 元");
+    assert.equal(await fieldValue("housingFundBaseMonthly", "placeholder"), "按城市上限 36,348 元");
     await set(field("housingFundBaseMonthly"), "38123");
     assert.equal(await read(`document.querySelector('.housing-fund-note').textContent`), "高于北京参考上限 36,348 元");
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("housingFundBaseMonthly"))}).validity.valid`), true);
-    await set(field("housingFundBaseMonthly"), "");
-    assert.equal(await read(`document.querySelector('.housing-fund-note').hidden`), true);
-    await set(field("city"), "上海");
-    assert.equal(await read(`document.querySelector('.housing-fund-note').hidden`), true);
+    assert.equal(await fieldValue("housingFundBaseMonthly", "validity.valid"), true);
     assert.equal(await read(`document.querySelector('[data-path="city"]').list.options.length`), 19);
-    await set(field("city"), "武汉市");
-    assert.equal(await read(`document.querySelector('.housing-fund-note').hidden`), true);
-    await set(field("housingFundBaseMonthly"), "36072.25");
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("housingFundBaseMonthly"))}).validity.valid`), true);
-    assert.equal(await read(`document.querySelector('.housing-fund-note').hidden`), true);
-    await set(field("city"), "通用");
-    assert.equal(await read(`document.querySelector('.housing-fund-note').hidden`), true);
-    await set(field("housingFundBaseMonthly"), "");
-    assert.equal(await read(`document.querySelector('.housing-fund-note').hidden`), true);
+    for (const [path, value] of [
+        ["housingFundBaseMonthly", ""], ["city", "上海"], ["city", "武汉市"],
+        ["housingFundBaseMonthly", "36072.25"], ["city", "通用"], ["housingFundBaseMonthly", ""]
+    ]) {
+        await set(field(path), value);
+        assert.equal(await read("document.querySelector('.housing-fund-note').hidden"), true, `${path} = ${value}`);
+        if (path === "housingFundBaseMonthly" && value) assert.ok(await fieldValue(path, "validity.valid"));
+    }
     await set(field("company"), "临时修改");
     assert.notEqual(await read(`document.querySelector('#offerEditPreview').textContent`), beforePreview);
     await delay(220);
@@ -93,8 +81,7 @@ export async function checkEditorFlow({ client }) {
         await click('.comparison-offer-link[data-offer-id="demo-a"]');
         await set(field("company"), "仍然不保存");
         if (closeMethod === "escape") {
-            await client.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-            await client.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await key("Escape");
         } else { await click("#closeOfferEdit"); }
         assert.equal(await read(`document.querySelector('#offerEditDialog').open`), false);
         assert.equal(await read(`document.documentElement.classList.contains('offer-editor-open')`), false);
@@ -111,7 +98,7 @@ export async function checkEditorFlow({ client }) {
         await set(field(path), invalid);
         await click("#saveOfferEdit");
         assert.equal(await read(`document.querySelector('#offerEditDialog').open`), true);
-        assert.equal(await read(`document.querySelector(${JSON.stringify(field(path))}).getAttribute('aria-invalid')`), "true");
+        assert.equal(await fieldValue(path, "getAttribute('aria-invalid')"), "true");
         assert.equal(await stored(), initialStorage);
         await set(field(path), valid);
     }
@@ -122,8 +109,8 @@ export async function checkEditorFlow({ client }) {
     await set(field("pay.monthlySalary"), "");
     await set(field("overtime.shiftsPerYear"), "");
     await set('#offerEditFields [data-action="apply-template"]', "standard-965", "change");
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("pay.monthlySalary"))}).value`), "");
-    assert.equal(await read(`document.querySelector(${JSON.stringify(field("overtime.shiftsPerYear"))}).value`), "");
+    assert.equal(await fieldValue("pay.monthlySalary"), "");
+    assert.equal(await fieldValue("overtime.shiftsPerYear"), "");
     await click("#saveOfferEdit");
     assert.equal(await read(`document.querySelector('#offerEditDialog').open`), true);
     await set(field("pay.monthlySalary"), "28000");
@@ -167,7 +154,7 @@ export async function checkEditorFlow({ client }) {
     await set(field("schedule.dinnerBreakHours"), "0.5");
     await set('#offerEditFields [data-action="apply-template"]', "995-early", "change");
     for (const [path, value] of [["socialInsuranceRate", "20"], ["schedule.lunchBreakHours", "1"], ["schedule.dinnerBreakHours", "0.5"]]) {
-        assert.equal(await read(`document.querySelector(${JSON.stringify(field(path))}).value`), value);
+        assert.equal(await fieldValue(path), value);
     }
     await set('#offerEditFields [data-action="cycle-weeks"]', "3", "change");
     assert.equal(await read(`document.querySelector('#offerEditFields .schedule-matrix').tBodies.length`), 3);
@@ -238,14 +225,7 @@ export async function checkEditorFlow({ client }) {
     assert.deepStrictEqual(await order(), ["demo-a", "demo-b", "demo-c", "demo-d"]);
 }
 
-export async function checkComparisonAndLayout({ client }) {
-    const read = (expression) => evaluate(client, expression);
-    const click = (selector) => read(`document.querySelector(${JSON.stringify(selector)}).click()`);
-    const change = (selector, value) => read(`(() => {
-        const control = document.querySelector(${JSON.stringify(selector)});
-        control.value = ${JSON.stringify(value)};
-        control.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+export async function checkComparisonAndLayout({ read, click, change, checkWidths }) {
     const tableBefore = await read(`document.querySelector('#comparisonTableBody').textContent`);
     const combinedRows = () => read(`(() => {
         const numeric = cell => Number(cell.firstChild.textContent.replace(/[^0-9.-]/g, ''));
@@ -289,9 +269,8 @@ export async function checkComparisonAndLayout({ client }) {
     assert.equal(await read(`document.querySelector('#primaryHoursBasis').value`), 'presence');
     await checkCombinedRows();
 
-    for (const width of [1440, 760, 390, 375, 320]) {
-        await client.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 800 });
-        await read(`window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    await checkWidths(async width => {
+        await read(`window.scrollTo({ top: 0, left: 0, behavior: 'instant' });`);
         const page = await read(`(() => {
             const root = document.documentElement;
             const wrap = document.querySelector('.comparison-table-wrap');
@@ -336,7 +315,6 @@ export async function checkComparisonAndLayout({ client }) {
         assert.ok(await read(`document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1`));
         assert.equal(await read(`document.querySelector('#offerOrderList').getClientRects().length > 0`), width <= 640);
         await click('#cancelOfferMode');
-    }
-    await client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    });
     await change('#sortMetric', 'afterTaxHourly');
 }
