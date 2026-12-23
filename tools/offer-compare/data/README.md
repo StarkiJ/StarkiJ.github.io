@@ -46,13 +46,15 @@
 | 宁波 | 2026-07 起 | 38,907 元（暂行） | [海曙区政府](https://www.haishu.gov.cn/col/col1229100020/art/2026/art_ed8daf35d53e482893accae0bcb57abd.html) |
 | 佛山 | 2026-07 起 | 31,395 元 | [佛山市公积金中心通告（转载）](https://static.nfnews.com/content/202606/29/c12573188.html) |
 
-加载优先级如下：
+## 启动与重置
 
-1. 当前浏览器已经自动保存的数据；
-2. 本机的 `private.json`；
-3. 公开的 `examples.json`。
+页面优先显示当前浏览器中有效的自动保存数据。没有可用存档时，依次使用
+`private.json`、`examples.json`，两者均不可用时从空白数据开始。
 
-静态网页无法静默写回仓库文件。页面中的增删改查只保存在当前浏览器；
-如需更新私有文件，请导出 JSON 后手动将其内容替换到稳定文件
-`private.json`。除公开示例 `examples.json` 外，
-`tools/offer-compare/data/private.json` 不会被 Git 跟踪，防止误提交。
+即使已有浏览器存档，初始化时仍先请求 `private.json`，读取或校验失败时再请求
+`examples.json`。页面将这一结果保留为重置用的快照，然后读取浏览器存档。
+修改本机文件后需刷新页面才能更新快照。
+
+页面编辑只保存在当前浏览器。要更新本机文件，请导出 JSON 并手动替换
+`private.json`。可在仓库根目录运行 `npm run check:private` 校验该文件。
+默认测试只校验公开示例和测试样本。
