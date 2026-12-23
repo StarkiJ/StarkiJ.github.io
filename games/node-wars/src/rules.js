@@ -25,12 +25,12 @@
         const { tick, side, action, from, to } = order;
         const source = state.nodes[from];
         if (state.result || tick !== state.tick || !side || source?.owner !== side) return "请选择己方节点";
-        if (action === "stop") return source.supply ? null : "该节点未设置输送";
-        if (action !== "supply" || !map.steps(from, to) || state.nodes[to]?.owner !== side) {
-            return "只能输送到相邻的己方节点";
+        if (action === "stop") return source.supply ? null : "该节点未设置持续派兵";
+        if (action !== "supply" || from === to || !state.nodes[to] || !map.steps(from, to)) {
+            return "只能派往直接相连的节点";
         }
         for (let id = to; id; id = state.nodes[id].supply?.to) {
-            if (id === from) return "补给路线会形成循环";
+            if (id === from) return "派兵路线会形成循环";
         }
         return null;
     }

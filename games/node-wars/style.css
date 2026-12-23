@@ -37,14 +37,13 @@ body {
     font-weight: 800;
 }
 
-#mapName {
-    border-left: 1px solid #c8d8d0;
-    padding-left: 16px;
+#mapInfo {
     color: var(--muted);
+    font-size: 14px;
     font-weight: 600;
 }
 
-#sideCount {
+#chooseMap, #sideCount {
     background: white;
     color: var(--teal-dark);
     font-size: 14px;
@@ -54,6 +53,19 @@ body {
     padding: 5px 7px;
     min-height: 36px;
     cursor: pointer;
+}
+
+#chooseMap {
+    padding-inline: 12px 8px;
+    background: #e5f5ee;
+}
+
+#chooseMap .chevron {
+    width: 15px;
+}
+
+button[hidden] {
+    display: none;
 }
 
 button {
@@ -215,6 +227,28 @@ button.primary:hover:enabled {
     -webkit-tap-highlight-color: transparent;
 }
 
+#board.expanded {
+    aspect-ratio: 900 / 530;
+}
+
+#board.expanded .shape {
+    transform: none;
+}
+
+#board.compact .letter {
+    font-size: 25px;
+    transform: translateY(2px);
+}
+
+#board.compact .troops {
+    font-size: 36px;
+    transform: translateY(3px);
+}
+
+#board.compact .token text, #board.compact .duration text {
+    font-size: 23px;
+}
+
 #board text {
     text-anchor: middle;
     font-size: 18px;
@@ -265,8 +299,11 @@ button.primary:hover:enabled {
 }
 
 .supply-line path {
-    stroke: #154eaa;
     stroke-width: 7;
+}
+
+.supply-line.attacking {
+    stroke: #c52337;
 }
 
 .aim, .duration {
@@ -618,7 +655,7 @@ button.primary:hover:enabled {
 
 @media (hover: hover) and (min-width: 921px) {
     #preview:empty::before {
-        content: "数字键 1–4";
+        content: "数字键 1–5";
         color: var(--muted);
         font-size: 13px;
         font-weight: 500;
@@ -674,8 +711,8 @@ button.primary:hover:enabled {
     gap: 8px;
 }
 
-#supply {
-    color: var(--teal-dark);
+#stopSupply {
+    color: #ac2635;
 }
 
 .actions:has(#stopSupply[hidden]) #supply {
@@ -717,9 +754,14 @@ button.primary:hover:enabled {
     color: var(--muted);
 }
 
-.overlay-panel button {
-    margin: auto;
-    padding: 0 28px;
+.result-actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+}
+
+.result-actions button {
+    padding: 0 16px;
 }
 
 dialog {
@@ -751,6 +793,141 @@ dialog button {
 
 body:has(dialog[open]) .overlay {
     visibility: hidden;
+}
+
+#mapDialog {
+    width: min(610px, 100% - 20px);
+}
+
+.map-modes {
+    margin: 16px 0;
+    display: flex;
+    padding: 4px;
+    border-radius: 12px;
+    background: #edf3ef;
+}
+
+.map-modes button {
+    flex: 1;
+    min-height: 38px;
+    border: none;
+    border-radius: 9px;
+    color: var(--muted);
+    background: transparent;
+}
+
+.map-modes button[aria-pressed=true] {
+    background: white;
+    color: var(--teal-dark);
+    box-shadow: 0 1px 5px #194c3820;
+}
+
+#mapList:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+
+#mapList button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    text-align: left;
+    gap: 0;
+    padding: 8px 10px;
+}
+
+#mapList [aria-pressed=true] {
+    border-color: var(--teal);
+    box-shadow: inset 0 0 0 1px var(--teal);
+    color: var(--teal-dark);
+    background: #f0fbf5;
+}
+
+#mapDialog svg {
+    width: 100%;
+    display: block;
+    background: #edf5e0;
+    border-radius: 7px;
+    margin-bottom: 6px;
+    stroke: #92aa8b;
+    stroke-width: 2;
+}
+
+#mapDialog circle {
+    fill: var(--core);
+    stroke: var(--rim);
+    stroke-width: 1.5;
+}
+
+#mapDialog small, #mapHint, #randomSummary {
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 13px;
+}
+
+#randomOptions:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 12px 20px;
+}
+
+.map-fields {
+    display: grid;
+    grid-template-columns: 1.5fr minmax(96px, 1fr);
+    align-items: end;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.map-fields input, .map-fields select {
+    width: 100%;
+    min-height: 42px;
+    margin-top: 4px;
+    padding: 5px 8px;
+    border: 1px solid #bed8d0;
+    border-radius: 9px;
+    background: white;
+    color: var(--ink);
+    font-size: 16px;
+}
+
+.map-fields button, #fallback {
+    min-height: 42px;
+    color: var(--teal-dark);
+    background: var(--surface-strong);
+}
+
+.map-fields label, .map-preview {
+    min-width: 0;
+}
+
+.density-field, #replayHint {
+    grid-column: 1 / -1;
+}
+
+#mapError {
+    color: #a12242;
+    margin: 0;
+}
+
+#fallback {
+    margin-top: 10px;
+    width: 100%;
+}
+
+#mapDialog form {
+    margin-top: 18px;
+}
+
+#mapHint {
+    margin-right: auto;
+}
+
+#mapDialog form button {
+    flex: none;
 }
 
 .presets, .timing {
@@ -952,14 +1129,82 @@ body:has(dialog[open]) .overlay {
         margin-bottom: 10px;
     }
 
-    #mapName {
-        padding-left: 10px;
+    #sideCount, #chooseMap {
+        font-size: 13px;
+        padding-inline: 4px;
+        gap: 2px;
+    }
+
+    #mapInfo {
+        font-size: 12px;
+    }
+
+    #mapDialog {
+        padding: 15px;
+        max-height: 95dvh;
+    }
+
+    #mapDialog h2 {
+        font-size: 20px;
+    }
+
+    .map-modes {
+        margin: 10px 0;
+    }
+
+    #mapList:not([hidden]) {
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+    }
+
+    #mapList button {
+        padding: 6px;
         font-size: 14px;
     }
 
-    #sideCount {
-        font-size: 13px;
-        padding-inline: 4px;
+    #mapList svg {
+        height: clamp(50px, 10dvh, 90px);
+        margin-bottom: 3px;
+    }
+
+    #randomOptions:not([hidden]) {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    #randomPreview {
+        height: clamp(84px, 18dvh, 180px);
+    }
+
+    .map-preview {
+        min-height: calc(clamp(84px, 18dvh, 180px) + 32px);
+        display: grid;
+        align-content: center;
+    }
+
+    #mapDialog form {
+        margin-top: 12px;
+        flex-wrap: wrap;
+    }
+
+    #mapHint {
+        width: 100%;
+    }
+
+    .map-fields {
+        gap: 6px;
+    }
+
+    .map-fields input, .map-fields select {
+        margin-top: 0;
+    }
+
+    .overlay-panel {
+        padding: 16px;
+    }
+
+    .result-actions button {
+        padding-inline: 10px;
     }
 
     .actions {
@@ -1063,6 +1308,10 @@ body:has(dialog[open]) .overlay {
         aspect-ratio: 900 / 646;
     }
 
+    #board.expanded {
+        aspect-ratio: 900 / 790;
+    }
+
     .shape {
         transform: scale(1.42);
     }
@@ -1088,13 +1337,31 @@ body:has(dialog[open]) .overlay {
     }
 }
 
-@media (max-width: 410px) {
-    #mapName, .actions:has(#stopSupply:not([hidden])) .icon {
+@media (max-width: 510px) {
+    #help span, #mapInfo, .actions:has(#stopSupply:not([hidden])) .icon {
+        display: none;
+    }
+
+    .game-heading {
+        gap: 6px;
+    }
+}
+
+@media (max-width: 359px) {
+    .game-heading h1 {
+        font-size: 20px;
+    }
+
+    #chooseMap .icon:first-child {
         display: none;
     }
 }
 
 @media (max-width: 640px) and (max-height: 760px) {
+    #board.expanded {
+        aspect-ratio: 900 / 646;
+    }
+
     .war-shell {
         padding: 4px 0;
     }

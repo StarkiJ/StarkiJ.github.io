@@ -1,0 +1,130 @@
+(() => {
+    "use strict";
+
+    const { maps, generator } = NodeWars;
+    const byId = id => document.getElementById(id);
+    const list = byId("mapList");
+    const random = byId("randomOptions");
+    const seed = byId("mapSeed");
+    const count = byId("nodeCount");
+    const sides = byId("randomSides");
+    const density = byId("density");
+    const play = byId("playMap");
+    const error = byId("mapError");
+    const fallback = byId("fallback");
+    let selected = maps.firstMap;
+    let generated;
+
+    function preview(svg, data) {
+        const { nodes, edges, spawns } = data;
+        const x = d3.scaleLinear(d3.extent(nodes, p => p.x), [10, 166]);
+        const y = d3.scaleLinear(d3.extent(nodes, p => p.y), [9, 89]);
+        const points = new Map(nodes.map(p => [p.id, [x(p.x), y(p.y)]]));
+        const starts = new Map(Object.entries(spawns).map(([side, id]) => [id, side]));
+        svg.attr("viewBox", "0 0 176 98");
+        svg.selectAll("path").data(edges).join("path").lower()
+            .attr("d", ([a, b]) => `M${points.get(a)}L${points.get(b)}`);
+        svg.selectAll("circle").data(nodes).join("circle")
+            .attr("class", p => starts.get(p.id) ?? "neutral")
+            .attr("cx", p => x(p.x)).attr("cy", p => y(p.y))
+            .attr("r", p => starts.has(p.id) ? 6 : nodes.length > 25 ? 3 : 4);
+    }
+
+    const cards = d3.select(list).selectAll("button").data(maps.presets).join("button")
+        .attr("type", "button").attr("data-map", m => m.id).on("click", (_, m) => pick(m));
+    cards.append("svg").attr("aria-hidden", true).each(function (m) { preview(d3.select(this), m); });
+    cards.append("span").text(m => m.name);
+    cards.append("small").text(m => `${m.nodes.length} 点 · ${Object.keys(m.spawns).length} 方`);
+
+    function pick(map) {
+        selected = map;
+        cards.attr("aria-pressed", m => m.id === map.id);
+        mode(false);
+    }
+
+    function mode(isRandom, version = generator.version) {
+        random.hidden = !isRandom;
+        list.hidden = isRandom;
+        byId("presetMode").setAttribute("aria-pressed", !isRandom);
+        byId("randomMode").setAttribute("aria-pressed", isRandom);
+        play.disabled = false;
+        if (isRandom) renderRandom(version);
+    }
+
+    function renderRandom(version = generator.version) {
+        const config = { version, seed: seed.valueAsNumber, nodeCount: count.valueAsNumber,
+            sideCount: Number(sides.value), density: density.value };
+        generated = null;
+        let message = "";
+        if (!seed.validity.valid) message = "种子须为 0～4294967295 的整数。";
+        else if (!count.validity.valid) message = "节点数须为 10～50 的整数。";
+        else {
+            try {
+                generated = generator.generate(d3, graphlib, config);
+            } catch (failure) {
+                message = failure.message;
+            }
+        }
+        error.textContent = message;
+        error.hidden = !message;
+        play.disabled = !generated;
+        const substitute = maps.presets.find(m => Object.keys(m.spawns).length === config.sideCount);
+        fallback.hidden = !!generated || !substitute || !seed.validity.valid || !count.validity.valid;
+        if (substitute) {
+            fallback.textContent = `改选「${substitute.name}」· ${config.sideCount} 方`;
+            fallback.onclick = () => pick(substitute);
+        }
+        byId("previewGraphic").hidden = !generated;
+        if (generated) {
+            preview(d3.select("#randomPreview"), generated);
+            byId("randomSummary").textContent =
+                `${config.nodeCount} 个节点 · ${generated.edges.length} 条路线 · 蓝方 ${generated.spawns.blue}`;
+        }
+    }
+
+    function roll() {
+        seed.value = Math.floor(Math.random() * 2 ** 32);
+    }
+
+    function fill(config) {
+        seed.value = config.seed;
+        count.value = config.nodeCount;
+        sides.value = config.sideCount;
+        density.value = config.density;
+    }
+
+    function prepare(map) {
+        if (map.config) {
+            fill(map.config);
+            mode(true);
+        } else {
+            pick(maps.presets.find(m => m.id === map.id));
+        }
+    }
+
+    // A bookmark carries only the five replay parameters, never an ongoing battle.
+    function save(map) {
+        const hash = map.config ? "#" + new URLSearchParams(map.config) : "";
+        if (location.hash !== hash) history.replaceState(null, "", location.href.split("#")[0] + hash);
+    }
+
+    function restore() {
+        const params = new URLSearchParams(location.hash.slice(1));
+        if (!params.has("seed")) {
+            pick(maps.firstMap);
+            return maps.firstMap;
+        }
+        fill(Object.fromEntries(params));
+        mode(true, Number(params.get("version")));
+        return generated;
+    }
+
+    byId("replayHint").textContent = `生成器 v${generator.version} · 开局后收藏地址即可重玩此图。`;
+    byId("presetMode").onclick = () => mode(false);
+    byId("randomMode").onclick = () => mode(true);
+    byId("rollSeed").onclick = () => { roll(); renderRandom(); };
+    random.oninput = () => renderRandom();
+    roll();
+    pick(maps.firstMap);
+    NodeWars.mapPicker = { prepare, save, restore, choice: () => random.hidden ? selected : generated };
+})();

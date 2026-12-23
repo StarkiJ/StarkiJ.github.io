@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="节点战争是一款单机即时战略游戏。沿路线派兵，抢占七个节点，挑战电脑对手。">
+    <meta name="description" content="节点战争是一款单机即时战略游戏。在六张预设地图或种子随机地图上沿线派兵，与电脑争夺全部节点。">
     <title>节点战争 | Starki</title>
     <link rel="canonical" href="https://starkij.github.io/games/node-wars/index.html">
     <link rel="icon" href="../../images/head.jpg">
@@ -14,6 +14,8 @@
     <script src="./lib/graphlib.min.js" defer></script>
     <script src="./src/rules.js" defer></script>
     <script src="./src/maps.js" defer></script>
+    <script src="./src/generator.js" defer></script>
+    <script src="./src/map-picker.js" defer></script>
     <script src="./src/engine.js" defer></script>
     <script src="./src/ai.js" defer></script>
     <script src="./src/renderer.js" defer></script>
@@ -41,18 +43,25 @@
     <main class="war-shell">
         <div class="game-heading">
             <h1>节点战争</h1>
-            <span id="mapName"></span>
+            <button id="chooseMap" type="button" aria-haspopup="dialog" aria-controls="mapDialog" title="选择地图">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15"></path>
+                </svg>
+                <span id="mapName"></span>
+                <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+            </button>
+            <span id="mapInfo" hidden></span>
             <select id="sideCount" aria-label="对战势力数" autocomplete="off">
                 <option value="2">两方对战</option>
                 <option value="3">三方混战</option>
                 <option value="4">四方混战</option>
             </select>
-            <button id="help" type="button">
+            <button id="help" type="button" aria-label="玩法说明">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="12" r="9"></circle>
                     <path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14m0 3v.1"></path>
                 </svg>
-                玩法说明
+                <span>玩法说明</span>
             </button>
         </div>
 
@@ -74,7 +83,10 @@
                         <div class="overlay-panel">
                             <h2 id="headline" role="status"></h2>
                             <p id="summary"></p>
-                            <button class="primary" id="resume" type="button">继续对战</button>
+                            <div class="result-actions">
+                                <button id="otherMap" type="button" aria-haspopup="dialog" hidden>返回选图</button>
+                                <button class="primary" id="resume" type="button">继续对战</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -106,7 +118,7 @@
 
             <section class="panel orders" aria-labelledby="ratioLabel">
                 <div class="ratio-title">
-                    <h2 id="ratioLabel">派兵比例</h2>
+                    <h2 id="ratioLabel">派兵方式</h2>
                     <strong id="preview"></strong>
                 </div>
                 <div id="ratios" role="group" aria-labelledby="ratioLabel"></div>
@@ -115,9 +127,9 @@
                         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M3 12h2m4 0h2m4 0h6m-5-5 5 5-5 5"></path>
                         </svg>
-                        <span>自动输送</span>
+                        <span>持续派兵</span>
                     </button>
-                    <button id="stopSupply" type="button" hidden>停止输送</button>
+                    <button id="stopSupply" type="button" hidden>停止派兵</button>
                     <button class="primary" id="pause" type="button">
                         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                             <path id="playIcon" d="M9 5v14m6-14v14"></path>
@@ -135,6 +147,53 @@
         </div>
     </main>
 
+    <dialog id="mapDialog" aria-labelledby="mapTitle">
+        <h2 id="mapTitle">选择地图</h2>
+        <div class="map-modes" role="group" aria-label="地图类型">
+            <button type="button" id="presetMode">预设地图</button>
+            <button type="button" id="randomMode">随机地图</button>
+        </div>
+        <div id="mapList" role="group" aria-label="预设地图"></div>
+        <div id="randomOptions" hidden>
+            <div class="map-preview">
+                <div id="previewGraphic">
+                    <svg id="randomPreview" aria-label="随机地图预览"></svg>
+                    <span id="randomSummary"></span>
+                </div>
+                <p id="mapError" role="alert" hidden></p>
+                <button type="button" id="fallback" hidden></button>
+            </div>
+            <div class="map-fields">
+                <label for="mapSeed">地图种子
+                    <input type="number" id="mapSeed" min="0" max="4294967295" step="1" inputmode="numeric" required>
+                </label>
+                <button type="button" id="rollSeed">换一个</button>
+                <label for="nodeCount">节点数 (10～50)
+                    <input type="number" id="nodeCount" min="10" max="50" step="1" value="25" inputmode="numeric" required>
+                </label>
+                <label for="randomSides">势力数
+                    <select id="randomSides">
+                        <option value="2">2 方</option>
+                        <option value="3">3 方</option>
+                        <option value="4">4 方</option>
+                    </select>
+                </label>
+                <label class="density-field" for="density">连线密度
+                    <select id="density">
+                        <option value="sparse">稀疏</option>
+                        <option value="standard" selected>标准</option>
+                        <option value="dense">密集</option>
+                    </select>
+                </label>
+            </div>
+            <small id="replayHint"></small>
+        </div>
+        <form method="dialog">
+            <span id="mapHint"></span>
+            <button value="cancel">取消</button>
+            <button class="primary" value="play" id="playMap">开始对局</button>
+        </form>
+    </dialog>
     <dialog id="paceDialog" aria-labelledby="paceTitle">
         <h2 id="paceTitle">电脑操作速度</h2>
         <p>秒数越大，电脑行动越慢。所有电脑共用此速度，各方产兵和行军速度不变。</p>
@@ -163,15 +222,17 @@
     </dialog>
     <dialog id="instructions" aria-labelledby="helpTitle">
         <h2 id="helpTitle">玩法说明</h2>
-        <p>你是蓝方，从 A 出发。首次派兵后开始计时。占领全部 7 个节点且没有敌军在途时获胜。己方在途部队不影响胜利。顶部可切换两方、三方或四方对战。每台电脑独立行动，彼此也会交战。</p>
+        <p>你控制蓝方。首次派兵或设置持续派兵路线后开始计时。占领全部节点且没有敌军在途时获胜。己方在途部队不影响胜利。每台电脑独立行动，彼此也会交战。</p>
+        <h3>选择地图</h3>
+        <p>点顶部地图名，选择预设地图或输入种子生成随机地图。蓝点是你的出生点。随机地图开局后可收藏页面地址，按相同参数重玩。「初次交锋」还可在顶部切换对战方数。</p>
         <h3>电脑操作速度</h3>
-        <p>点战况栏的速度按钮，可选简单、普通、困难，或用滑块自定义速度。默认「普通」，电脑在你首次派兵 1 秒后行动，此后每台每 2 秒最多派一批。设置时自动暂停，重开保留选择。</p>
+        <p>点战况栏的速度按钮，可选简单、普通、困难，或用滑块自定义速度。默认「普通」，电脑在计时开始 1 秒后行动，此后每台每 2 秒最多派一批。设置时自动暂停，重开保留选择。</p>
         <h3>沿线派兵</h3>
         <p>点选蓝方节点，再点相邻节点，或按住起点拖到目标，看到箭头后松手。点空白或按 Esc 取消。</p>
-        <p>可随时点击比例或按数字键 1～4 切换派兵比例。只有选择 100% 才能派出最后一兵。</p>
-        <h3>自动输送</h3>
-        <p>选中起点，点「自动输送」，再选相邻的己方节点。虚线箭头表示输送方向，满 1 秒后每秒送出多于 1 兵的部分。同一时刻手动派兵优先。</p>
-        <p>重选起点可改线或停止。允许逐段转运，不能形成循环。任一端失守会切断路线，已出发的部队继续行军。</p>
+        <p>选起点前后都能切换派兵方式。数字键 1～4 对应四档比例，5 对应持续派兵。只有 100% 能派出最后一兵。派兵、取消或暂停后保留当前方式。</p>
+        <h3>持续派兵</h3>
+        <p>点「持续派兵」后可连续设置多条路线。从蓝方起点向任意相邻节点派兵，蓝色虚线表示增援或扩张，红色表示进攻。满 1 秒后首次出兵，此后每秒留 1 兵，派出其余兵力。</p>
+        <p>每个起点只能有一条路线，不能形成循环。重选起点可改选目标或点「停止派兵」。切回比例不会停派，手动派兵优先。目标易主后继续派兵，起点失守后停止，已出发的部队继续行军。</p>
         <h3>争夺据点</h3>
         <p>驻军每秒增加 1 兵，满 100 停产。友军抵达后增援，允许超过上限。总兵力包含在途部队。</p>
         <p>同一路线上相向的敌军途中一比一抵消，幸存者按原计划抵达。节点上各方先合并兵力，再反复从最多的两方各减 1 兵，全部耗尽则转为中立。</p>

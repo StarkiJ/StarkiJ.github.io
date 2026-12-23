@@ -1,11 +1,9 @@
 (() => {
     "use strict";
 
-    const { maps, rules, engine, ai, renderer, input } = NodeWars;
-    const map = maps.build(graphlib);
-    const view = renderer.create(map);
-    const ui = { selected: null, target: null, drag: null, supplying: false, notice: null,
-        ratio: 50, paused: false, message: "" };
+    const { maps, mapPicker, rules, engine, ai, renderer, input } = NodeWars;
+    const ui = { selected: null, target: null, drag: null, notice: null,
+        mode: 50, paused: false, message: "" };
     const pending = [];
     const sideCount = document.getElementById("sideCount");
     const aiPace = document.getElementById("aiPace");
@@ -13,10 +11,13 @@
     const presets = paceDialog.querySelectorAll("[data-pace]");
     const firstDelay = document.getElementById("firstDelay");
     const aiInterval = document.getElementById("aiInterval");
-    const controls = input.connect(map, ui, () => state, submit, draw, view);
+    const mapDialog = document.getElementById("mapDialog");
     const instructions = document.getElementById("instructions");
     const confirmRestart = document.getElementById("confirmRestart");
     const stepMs = 1000 / rules.HZ;
+    let map;
+    let view;
+    let controls;
     let state;
     let pace = ai.paces.normal;
     let schedule;
@@ -34,13 +35,14 @@
         ui.notice = { text, until: state.tick + rules.HZ * seconds };
     }
 
-    function submit(from, to, action = "send") {
+    function submit(from, to, action) {
         const order = {
-            action, side: "blue", ratio: ui.ratio, from, to,
+            action, side: "blue", from, to,
             tick: state.tick, sequence: pending.length
         };
         if (ui.paused) return false;
         if (action === "send") {
+            order.ratio = ui.mode;
             const army = rules.dispatch(state, map, order);
             if (!army || pending.some(item => item.action === "send" && item.from === from)) return false;
             notify(`${from} → ${to}　已派出 ${army.troops} 兵`);
@@ -76,11 +78,11 @@
             const cuts = [];
             for (const event of events) {
                 if (event.type === "cut") cuts.push(`${event.from} → ${event.to}`);
-                if (event.type === "supply") notify(`${event.from} → ${event.to}　每秒输送，留守 1 兵`, 2);
-                if (event.type === "stop") notify(`${event.from} 已停止输送`);
+                if (event.type === "supply") notify(`${event.from} → ${event.to}　持续派兵，每秒留 1 兵`, 2);
+                if (event.type === "stop") notify(`${event.from} 已停止持续派兵`);
                 if (event.type === "reject") notify(event.error);
             }
-            if (cuts.length) notify(`补给中断　${cuts.join("、")}`, 3);
+            if (cuts.length) notify(`起点失守，派兵中断　${cuts.join("、")}`, 3);
             if (ui.notice && state.tick >= ui.notice.until) {
                 ui.notice = null;
                 changed = true;
@@ -95,24 +97,38 @@
             stop();
         } else {
             if (ui.selected && state.nodes[ui.selected].owner !== "blue") controls.clear();
-            if (ui.supplying && ui.target && state.nodes[ui.target].owner !== "blue") ui.target = null;
             frame = requestAnimationFrame(loop);
         }
         if (changed) view.update(state, ui);
         view.animate(state, elapsed / stepMs);
     }
 
+    function loadMap(data) {
+        stop();
+        controls?.clear();
+        map = maps.build(graphlib, data);
+        sideCount.hidden = map.id !== maps.firstMap.id;
+        sideCount.value = Object.keys(map.spawns).length;
+        const info = document.getElementById("mapInfo");
+        info.hidden = !sideCount.hidden;
+        info.textContent = `${map.nodes.length} 点 · ${sideCount.value} 方` + (map.config ? ` · 种子 ${map.config.seed}` : "");
+        document.getElementById("chooseMap").setAttribute("aria-label", "选择地图，当前为" + map.name);
+        view = renderer.create(map);
+        controls = input.connect(map, ui, () => state, submit, draw, view);
+        restart();
+    }
+
     function restart() {
         stop();
         controls.clear();
         pending.length = 0;
-        map.spawns = maps.starts[sideCount.value];
+        if (map.id === maps.firstMap.id) map.spawns = maps.starts[sideCount.value];
         state = engine.create(map);
         schedule = pace;
         ui.notice = null;
         elapsed = 0;
         ui.paused = document.hidden;
-        ui.ratio = 50;
+        ui.mode = 50;
         draw();
     }
 
@@ -172,7 +188,7 @@
             ? "设置将在下一局生效。"
             : state.tick > schedule.first
                 ? "修改间隔后，从继续对战时重新计时。开局等待从下一局生效。"
-                : "从你首次派兵起计时。每台电脑每次最多派一批兵。";
+                : "从你首次派兵或设好路线起计时。每台电脑每次最多派一批兵。";
         openDialog(paceDialog);
     };
     showPace();
@@ -181,19 +197,32 @@
     document.getElementById("resume").onclick = () => state.result ? restart() : pause(false);
     function requestRestart() {
         if (state.result || (!state.tick && !pending.length)) return restart();
-        const mode = sideCount.selectedOptions[0].textContent;
-        document.getElementById("restartHint").textContent = `当前对局将结束。重新开始「${mode}」，各方初始兵力为 30。`;
+        const mode = sideCount.hidden ? state.sides.length + " 方" : sideCount.selectedOptions[0].textContent;
+        document.getElementById("restartHint").textContent = `当前对局将结束。重新开始「${map.name}」${mode}，各方初始兵力为 30。`;
         openDialog(confirmRestart);
     }
+    function showMapDialog() {
+        const running = !state.result && (state.tick || pending.length);
+        document.getElementById("mapHint").textContent = running ? "开始新对局会结束当前对战" : "蓝点是你的出生点";
+        openDialog(mapDialog);
+    }
+    function chooseMap() {
+        mapPicker.prepare(map);
+        showMapDialog();
+    }
+    document.getElementById("chooseMap").onclick = chooseMap;
+    document.getElementById("otherMap").onclick = chooseMap;
     document.getElementById("restart").onclick = requestRestart;
     sideCount.onchange = requestRestart;
     document.getElementById("help").onclick = () => openDialog(instructions);
-    window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
+    function relayout() {
         if (ui.drag) controls.clear();
         view.layout();
         draw();
-    });
-    for (const dialog of [instructions, confirmRestart, paceDialog]) {
+    }
+    window.matchMedia("(max-width: 640px)").addEventListener("change", relayout);
+    window.matchMedia("(max-height: 760px)").addEventListener("change", relayout);
+    for (const dialog of [instructions, confirmRestart, paceDialog, mapDialog]) {
         dialog.onclose = () => {
             if (dialog.returnValue === "apply") {
                 pace = readPace();
@@ -201,6 +230,12 @@
                 showPace();
             }
             if (dialog.returnValue === "restart") return restart();
+            if (dialog.returnValue === "play") {
+                loadMap(mapPicker.choice());
+                mapPicker.save(map);
+                return;
+            }
+            if (dialog === mapDialog) mapPicker.save(map);
             if (dialog === confirmRestart) sideCount.value = state.sides.length;
             if (resumeAfterDialog && !document.hidden) pause(false);
         };
@@ -211,5 +246,14 @@
             pause(true);
         }
     });
-    restart();
+    const initial = mapPicker.restore();
+    loadMap(initial ?? maps.firstMap);
+    if (!initial) showMapDialog();
+    // Opening a bookmark on the same page can change only the fragment.
+    window.addEventListener("hashchange", () => {
+        if (document.querySelector("dialog[open]")) return mapPicker.save(map);
+        const data = mapPicker.restore();
+        if (!data || (!state.result && (state.tick || pending.length))) return showMapDialog();
+        loadMap(data);
+    });
 })();

@@ -8,20 +8,15 @@
         const locked = () => ui.paused || !!getState().result;
         const nodeId = element => element?.closest("[data-node]")?.dataset.node;
         const friendly = id => getState().nodes[id]?.owner === "blue";
-        const available = () => ui.selected && (ui.supplying ||
-            NodeWars.rules.sendCount(getState().nodes[ui.selected].troops, ui.ratio));
-        const canAim = id => id && available() && map.steps(ui.selected, id) && (!ui.supplying || friendly(id));
-        const snap = (from, position) => {
-            const id = view.snap(from, position);
-            return ui.supplying && !friendly(id) ? null : id;
-        };
+        const available = () => ui.selected && (ui.mode === "supply" ||
+            NodeWars.rules.sendCount(getState().nodes[ui.selected].troops, ui.mode));
+        const canAim = id => id && available() && map.steps(ui.selected, id);
 
         function clear() {
             const old = pointer;
             pointer = null;
             if (old && svg.hasPointerCapture(old.id)) svg.releasePointerCapture(old.id);
             ui.selected = null;
-            ui.supplying = false;
             ui.target = null;
             ui.drag = null;
             ui.message = "";
@@ -41,11 +36,9 @@
             } else if (!ui.selected) {
                 if (friendly(id)) ui.selected = id;
                 else ui.message = "请先选择我方的蓝色节点";
-            } else if (ui.supplying) {
-                if (submit(ui.selected, id, "supply")) clear();
             } else if (!map.steps(ui.selected, id)) {
                 ui.message = "只能派往直接相连的节点";
-            } else if (submit(ui.selected, id)) {
+            } else if (submit(ui.selected, id, ui.mode === "supply" ? "supply" : "send")) {
                 clear();
             }
             redraw();
@@ -81,7 +74,6 @@
                 return preview(canAim(over) ? over : null);
             }
             if (pointer.id !== event.pointerId || !friendly(pointer.from)) return;
-            if (ui.supplying && pointer.from !== ui.selected) return;
             if (!ui.drag) {
                 if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < pointer.threshold) return;
                 ui.selected = pointer.from;
@@ -89,12 +81,12 @@
                 ui.message = "";
                 if (!available()) return redraw();
                 ui.drag = d3.pointer(event, svg);
-                ui.target = snap(ui.selected, ui.drag) ?? null;
+                ui.target = view.snap(ui.selected, ui.drag) ?? null;
                 redraw();
                 return;
             }
             ui.drag = d3.pointer(event, svg);
-            preview(snap(ui.selected, ui.drag) ?? null);
+            preview(view.snap(ui.selected, ui.drag) ?? null);
         }).on("pointerleave", () => {
             if (!pointer && ui.target) preview(null);
         }).on("pointerup", event => {
@@ -107,8 +99,7 @@
                 return;
             }
             if (!friendly(from)) return cancel();
-            if (ui.supplying && from !== ui.selected) return cancel();
-            const target = snap(from, d3.pointer(event, svg)) ?? to;
+            const target = view.snap(from, d3.pointer(event, svg)) ?? to;
             if (!target || target === from) return cancel();
             ui.selected = from;
             choose(target);
@@ -120,26 +111,20 @@
             choose(nodeId(event.target));
         });
 
-        function setRatio(ratio) {
-            if (locked() || ui.supplying) return;
-            ui.ratio = ratio;
+        function setMode(mode) {
+            if (locked()) return;
+            ui.mode = mode;
             ui.message = "";
+            ui.notice = null;
             if (!available()) ui.target = ui.drag = null;
             redraw();
         }
 
+        const modes = d3.selectAll("#ratios button, #supply").on("click", (_, mode) => setMode(mode)).data();
         d3.select(window).on("keydown.nodeWars", event => {
             if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
             if (event.key === "Escape") cancel();
-            if (/^[1-4]$/.test(event.key)) setRatio(NodeWars.rules.RATIOS[Number(event.key) - 1]);
-        });
-        d3.selectAll("#ratios button").on("click", (_, ratio) => setRatio(ratio));
-        d3.select("#supply").on("click", () => {
-            if (locked() || !ui.selected || pointer) return;
-            ui.supplying = !ui.supplying;
-            ui.message = "";
-            ui.target = null;
-            redraw();
+            if (/^[1-5]$/.test(event.key)) setMode(modes[Number(event.key) - 1]);
         });
         d3.select("#stopSupply").on("click", () => {
             if (locked() || !ui.selected || pointer) return;

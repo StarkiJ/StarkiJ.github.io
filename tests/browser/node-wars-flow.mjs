@@ -56,6 +56,63 @@ export async function runNodeWars(client) {
     assert.deepEqual(await read(`[document.querySelectorAll('.route').length,
         NodeWars.maps.build(graphlib).distance('G', 'A')]`), [10, 216]);
 
+    // Only one mode stays selected across node selection, cancellation and pause.
+    const supplyReady = "document.querySelector('#supply:enabled[aria-pressed=false]')";
+    const supplyArmed = "document.querySelector('#supply:enabled[aria-pressed=true]') && !document.querySelector('#ratios [aria-pressed=true]')";
+    const selectSupply = () => read("document.querySelector('#supply').click()");
+    await wait(supplyReady);
+    await selectSupply();
+    await wait(supplyArmed + " && !document.querySelector('.selected, .target')");
+    assert.match(await read("document.querySelector('#hint').textContent"), /持续派兵.*请选择起点/);
+    await selectSupply();
+    await wait(supplyArmed);
+    await mouse("G");
+    await wait(supplyArmed + " && !document.querySelector('.selected')");
+    await mouse("A");
+    await wait(supplyArmed + " && document.querySelector('[data-node=A].selected') && document.querySelectorAll('.target').length === 2");
+    await mouse("D");
+    assert.equal(await read("document.querySelector('#hint').textContent"), "只能派往直接相连的节点");
+    await key("Escape");
+    await wait(supplyArmed + " && !document.querySelector('.selected, .army, .supply-line')");
+    await read("document.querySelector('#pause').click()");
+    assert.ok(await read("document.querySelector('#supply:disabled[aria-pressed=true]')"));
+    await read("document.querySelector('#resume').click()");
+    await wait(supplyArmed);
+    await key("2");
+    await wait(supplyReady + " && " + initial);
+
+    // Start from a continuous order. Keep the mode through three links, including
+    // a neutral target becoming hostile and an enemy target becoming friendly.
+    await mouse("A");
+    await key("5");
+    await wait(supplyArmed + " && document.querySelector('[data-node=A].selected')");
+    await mouse("B");
+    await wait("document.querySelector('.supply-line[data-from=A][data-to=B]:not(.attacking)')");
+    assert.equal(await read("document.querySelectorAll('.army').length"), 0);
+    await wait("document.querySelector('.army.blue')?.textContent === '30'");
+    await wait("document.querySelector('[data-node=B].blue')");
+    await mouse("B", "D");
+    await wait(supplyArmed + " && document.querySelectorAll('.supply-line').length === 2");
+    const lineColor = "getComputedStyle(document.querySelector('.supply-line[data-from=B] line')).stroke";
+    const neutralColor = await read(lineColor);
+    await wait("document.querySelector('[data-node=D].orange') && document.querySelector('.supply-line.attacking[data-from=B]')");
+    assert.notEqual(await read(lineColor), neutralColor);
+    await wait("document.querySelector('[data-node=D].blue') && !document.querySelector('.supply-line.attacking')");
+    assert.equal(await read(lineColor), neutralColor);
+    await mouse("D", "E");
+    await wait(supplyArmed + " && document.querySelectorAll('.supply-line').length === 3 && document.querySelector('.attacking[data-to=E]')");
+    await mouse("D");
+    await wait("!document.querySelector('#stopSupply').hidden");
+    assert.match(await read("document.querySelector('#hint').textContent"), /D → E 持续派兵中/);
+    await key("4");
+    await wait(supplyReady + " && document.querySelector('[data-node=D].selected')");
+    await mouse("C");
+    await wait("document.querySelector('.army.blue[aria-label*=\"D 前往 C\"]')");
+    assert.equal(await read("document.querySelectorAll('.supply-line').length"), 3);
+    await key("5");
+    await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+    await wait(supplyReady + " && " + initial);
+
     await mouse("A");
     assert.deepEqual(await read("Array.from(document.querySelectorAll('#ratios small'), el => el.textContent)"),
         ["7兵", "15兵", "22兵", "30兵"]);
@@ -187,22 +244,27 @@ export async function runNodeWars(client) {
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:01");
         await wait("document.querySelectorAll('.army.orange').length === 2");
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:02");
-        await touch("[data-node=A]");
         await touch("#supply");
-        await wait("document.querySelector('#supply[aria-pressed=true]')");
-        assert.deepEqual(await read("Array.from(document.querySelectorAll('.target'), el => el.dataset.node)"), ["C"]);
-        await touch("[data-node=B]");
-        await wait("document.querySelector('#hint').textContent === '只能输送到相邻的己方节点'");
+        await wait(supplyArmed + " && !document.querySelector('.selected')");
+        await touch("[data-node=A]");
+        await wait("document.querySelector('[data-node=A].selected')");
+        assert.deepEqual(await read("Array.from(document.querySelectorAll('.target'), el => el.dataset.node)"), ["B", "C"]);
+        await touch("[data-node=D]");
+        await wait("document.querySelector('#hint').textContent === '只能派往直接相连的节点'");
         await touch("[data-node=C]");
         await wait("document.querySelector('.supply-line[data-from=A][data-to=C]')");
+        await wait(supplyArmed);
         await touch("[data-node=C]");
-        await touch("#supply");
         await touch("[data-node=A]");
-        await wait("document.querySelector('#hint').textContent === '补给路线会形成循环'");
+        await wait("document.querySelector('#hint').textContent === '派兵路线会形成循环'");
         assert.equal(await read("document.querySelectorAll('.supply-line').length"), 1);
         await key("Escape");
+        await wait(supplyArmed);
         await wait("document.querySelector('.army.blue') && document.querySelector('[data-node=A] .troops').textContent === '1'");
         await touch("[data-node=A]");
+        await touch("#ratios button:first-child");
+        await wait(supplyReady + " && document.querySelector('#ratios [data-ratio=\"25\"]:enabled[aria-pressed=true]')");
+        assert.equal(await read("document.querySelectorAll('.supply-line').length"), 1);
         await touch("#stopSupply");
         await wait("!document.querySelector('.supply-line')");
         assert.ok(await read("!!document.querySelector('.army.blue')"));
@@ -241,12 +303,12 @@ export async function runNodeWars(client) {
     await wait("document.querySelectorAll('.army:not(.blue)').length === 3");
     await wait("document.querySelector('[data-node=C].blue')");
     await mouse("A");
-    await read("document.querySelector('#supply').click()");
+    await selectSupply();
     await mouse("C");
     await wait("document.querySelector('.supply-line[data-from=A][data-to=C]')");
     await wait("document.querySelectorAll('.army.blue').length === 2");
     await wait("document.querySelector('[data-node=A].purple') && !document.querySelector('.supply-line')");
-    assert.match(await read("document.querySelector('#hint').textContent"), /补给中断.*A → C/);
+    assert.match(await read("document.querySelector('#hint').textContent"), /起点失守.*A → C/);
     assert.ok(await read("!!document.querySelector('.army.blue')"));
     await wait("document.querySelector('.sides .rose.eliminated') && document.querySelector('.army.purple')");
     assert.equal(await read("document.querySelector('#phase').textContent"), "对战中");
@@ -260,5 +322,142 @@ export async function runNodeWars(client) {
     }
     await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await changeSides(2);
+    await wait(initial);
+    await runMapPicker({ client, read, wait, mouse, touch, initial });
+}
+
+async function runMapPicker({ client, read, wait, mouse, touch, initial }) {
+    const click = selector => read(`document.querySelector('${selector}').click()`);
+    const board = `[document.querySelector('#board').getAttribute('aria-label'),
+        ...Array.from(document.querySelectorAll('.point'), p => [p.dataset.node, p.getAttribute('transform'),
+            p.getAttribute('aria-label')]),
+        ...Array.from(document.querySelectorAll('.route'), r => [r.getAttribute('transform'),
+            r.querySelector('line').getAttribute('x2')])]`;
+    const ready = `!document.querySelector('dialog[open], .army, .supply-line, .selected') &&
+        document.querySelector('#phase').textContent === '待出兵' &&
+        document.querySelector('#timer').textContent === '00:00' &&
+        document.querySelector('#ratios [aria-pressed=true]').textContent === '50%'`;
+    async function restart(snapshot) {
+        await wait("document.querySelector('.army.blue')?.textContent === '15'");
+        await click("#restart");
+        await click("#confirmRestart .primary");
+        await wait(ready);
+        assert.deepEqual(await read(board), snapshot);
+    }
+    for (const [id, name, count, sides] of [
+        ["first-encounter", "初次交锋", 7, 2], ["two-fronts", "双线战场", 12, 2],
+        ["chokepoint", "咽喉要道", 17, 2], ["ring", "环形战争", 18, 3],
+        ["triad", "三足鼎立", 25, 3], ["four-corners", "四方混战", 36, 4]
+    ]) {
+        await click("#chooseMap");
+        await click(`[data-map=${id}]`);
+        await click("#playMap");
+        await wait(ready + ` && document.querySelector('#mapName').textContent === '${name}'`);
+        assert.deepEqual(await read(`[document.querySelectorAll('.point').length,
+            document.querySelectorAll('.point.neutral').length, document.querySelectorAll('#ratios button').length,
+            ...Array.from(document.querySelectorAll('[data-stat=troops]'), t => Number(t.textContent))]`),
+            [count, count - sides, 4, ...Array(sides).fill(30)]);
+        const snapshot = await read(board);
+        await mouse("A", "B");
+        await restart(snapshot);
+    }
+
+    await click("#chooseMap");
+    await click("#randomMode");
+    const input = (id, value) => read(`(() => {
+        const element = document.getElementById('${id}');
+        element.value = '${value}';
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await input("mapSeed", -1);
+    assert.ok(await read("document.querySelector('#playMap').disabled"));
+    await input("mapSeed", 42);
+    await input("nodeCount", 50);
+    await input("randomSides", 4);
+    await input("density", "dense");
+    assert.equal(await read("document.querySelectorAll('#randomPreview circle').length"), 50);
+    await click("#playMap");
+    const hash = "#version=1&seed=42&nodeCount=50&sideCount=4&density=dense";
+    await wait(ready + ` && location.hash === '${hash}'`);
+    assert.deepEqual(await read(`[document.querySelectorAll('.route').length,
+        ...Array.from(document.querySelectorAll('.point:not(.neutral)'), p => p.dataset.node)]`),
+        [95, "D", "T", "AR", "AX"]);
+    const randomBoard = await read(board);
+    await mouse("D", "B");
+    await wait("document.querySelector('.army.blue')");
+    await click("#chooseMap");
+    await click("#rollSeed");
+    await click("#mapDialog [value=cancel]");
+    await wait("document.querySelector('#phase').textContent === '对战中'");
+    assert.equal(await read("location.hash"), hash);
+    await restart(randomBoard);
+    await read("window.beforeMapReload = true");
+    await client.send("Page.reload");
+    await wait("!window.beforeMapReload && document.querySelectorAll('.point').length === 50");
+    assert.deepEqual(await read(board), randomBoard);
+
+    await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    try {
+        for (const [width, height] of [[320, 640], [375, 667], [390, 844]]) {
+            await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+            await wait(`document.querySelector('#board').viewBox.baseVal.height === ${height > 760 ? 790 : 646}`);
+            assert.ok(await read(`document.documentElement.scrollWidth <= innerWidth &&
+                document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight &&
+                Array.from(document.querySelectorAll('.point')).every(node => {
+                    const r = node.querySelector('.hit').getBoundingClientRect();
+                    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.point') === node;
+                })`));
+        }
+        await touch("[data-node=D]");
+        await touch("[data-node=B]");
+        await wait("document.querySelector('.army.blue')?.textContent === '15'");
+        await touch("#chooseMap");
+        await wait("document.querySelector('#mapDialog').open");
+        await touch("#presetMode");
+        await wait("!document.querySelector('#mapList').hidden");
+        await touch("[data-map=ring]");
+        await touch("#playMap");
+        await wait(ready + " && document.querySelectorAll('.point').length === 18 && !location.hash");
+    } finally {
+        await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+        await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    }
+
+    // Limit the actual generator's area for one preview. The running map must survive failure.
+    await click("#chooseMap");
+    await read(`(() => {
+        const { generator } = NodeWars;
+        const original = generator.generate;
+        generator.generate = (...args) => original(...args, { width: 1, height: 1 });
+        try { document.querySelector('#randomMode').click(); }
+        finally { generator.generate = original; }
+    })()`);
+    assert.match(await read("document.querySelector('#mapError').textContent"), /种子 42 尝试 8 次/);
+    assert.equal(await read("document.querySelector('#mapSeed').value"), "42");
+    assert.ok(await read("document.querySelector('#playMap').disabled && document.querySelectorAll('.point').length === 18"));
+    await click("#fallback");
+    await click("#playMap");
+    await wait(ready + " && document.querySelectorAll('.point').length === 36 && document.querySelectorAll('.sides h2').length === 4");
+
+    await read(`location.hash = '${hash.replace("version=1", "version=2")}'`);
+    await wait("document.querySelector('#mapDialog').open && document.querySelector('#playMap').disabled");
+    assert.match(await read("document.querySelector('#mapError').textContent"), /版本/);
+    await click("#mapDialog [value=cancel]");
+    await wait(ready + " && !location.hash && document.querySelectorAll('.point').length === 36");
+
+    // In this layout a road used to clip the edge of an unrelated hit area.
+    await read("location.hash = '#version=1&seed=1&nodeCount=13&sideCount=4&density=dense'");
+    await wait(ready + " && document.querySelectorAll('.point').length === 13");
+    assert.ok(await read(`Array.from(document.querySelectorAll('.road')).every(line => {
+        const inverse = line.getScreenCTM().inverse();
+        return Array.from(document.querySelectorAll('.hit')).every(circle => {
+            const center = new DOMPoint().matrixTransform(circle.getScreenCTM()).matrixTransform(inverse);
+            return center.x < .01 || center.x > line.x2.baseVal.value - .01 || Math.abs(center.y) > circle.r.baseVal.value;
+        });
+    })`));
+    await click("#chooseMap");
+    await click("#presetMode");
+    await click("[data-map=first-encounter]");
+    await click("#playMap");
     await wait(initial);
 }

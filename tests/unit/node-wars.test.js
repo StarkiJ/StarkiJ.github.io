@@ -410,13 +410,32 @@ test("Node Wars | supply leaves one after production, only a valid manual send s
     }
 });
 
+test("Node Wars | continuous orders expand or attack, then reinforce on the same schedule", () => {
+    for (const owner of [null, "orange"]) {
+        const state = engine.create(map);
+        if (owner) occupy(state, "B", owner, 10);
+        advance(state, 30, [supply("A", "B"), supply("A", "B", 15)]);
+        assert.equal(state.armies.length, 0);
+        assert.equal(state.nodes.A.troops, 31);
+        assert.deepEqual(state.nodes.A.supply, { to: "B", next: 30 });
+        const events = advance(state, 61);
+        assert.deepEqual(events.filter(e => e.type === "depart").map(e => [e.army.start, e.army.troops]),
+            [[30, 30], [60, 1], [90, 1]]);
+        assert.ok(!events.some(e => e.type === "cut"));
+        checkNode(state, "B", "blue", owner ? 17 : 30, 1);
+        assert.deepEqual(state.nodes.A.supply, { to: "B", next: 120 });
+        advance(state, 29);
+        checkNode(state, "B", "blue", owner ? 19 : 32);
+    }
+});
+
 test("Node Wars | changing and cancelling supply on the due tick supersedes the old route", () => {
     const state = engine.create(map);
     occupy(state, "B", "blue", 1);
     occupy(state, "C", "blue", 0);
     advance(state, 30, [supply("A", "B")]);
     const errors = advance(state, 30, [
-        supply("A", "C", 30), supply("C", "F", 30), supply("A", "G", 30), supply("G", "E", 30)
+        supply("A", "C", 30), supply("C", "C", 30), supply("A", "G", 30), supply("G", "E", 30)
     ]).filter(e => e.type === "reject");
     assert.equal(errors.length, 3);
     assert.deepEqual(state.nodes.A.supply, { to: "C", next: 60 });
@@ -426,7 +445,7 @@ test("Node Wars | changing and cancelling supply on the due tick supersedes the 
     assert.deepEqual(state.armies.map(a => [a.to, a.troops, a.start]), [["C", 31, 60]]);
 });
 
-test("Node Wars | reject cycles, losing a relay cuts both links but not troops on the road", () => {
+test("Node Wars | reject cycles and cut only the outgoing order when a relay falls", () => {
     for (const attackers of [1, 2]) {
         const state = engine.create(map);
         for (const id of "BCDF") occupy(state, id, "blue", 8);
@@ -434,13 +453,16 @@ test("Node Wars | reject cycles, losing a relay cuts both links but not troops o
         const orders = ["AB", "BD", "DB", "DC", "CA", "FD"].map(([from, to], i) => supply(from, to, 0, i));
         const events = advance(state, 35, orders.reverse());
         assert.deepEqual(events.filter(e => e.type === "reject").map(e => e.error),
-            ["补给路线会形成循环", "补给路线会形成循环"]);
-        assert.deepEqual(events.filter(e => e.type === "cut").map(e => e.from), ["A", "B"]);
+            ["派兵路线会形成循环", "派兵路线会形成循环"]);
+        assert.deepEqual(events.filter(e => e.type === "cut"), [{ type: "cut", from: "B", to: "D" }]);
         checkNode(state, "B", attackers === 1 ? null : "orange", attackers - 1);
-        assert.equal(state.nodes.A.supply, undefined);
+        assert.deepEqual(state.nodes.A.supply, { to: "B", next: 60 });
         assert.equal(state.nodes.D.supply.to, "C");
         assert.equal(state.armies.length, 4);
-        advance(state, 55);
+        const later = advance(state, 55);
+        assert.deepEqual(later.filter(e => e.type === "depart" && e.army.from === "A")
+            .map(e => [e.army.to, e.army.start, e.army.troops]), [["B", 60, 1]]);
+        assert.deepEqual(state.nodes.A.supply, { to: "B", next: 90 });
         checkNode(state, "B", "blue", attackers === 1 ? 30 : 28);
         assert.equal(state.nodes.B.supply, undefined);
         assert.ok(state.nodes.D.troops >= 16);
@@ -535,7 +557,8 @@ test("Node Wars | all computers decide from one snapshot and fight each other af
         }
         assert.deepEqual(decisions[0], [30, state.sides.slice(1)]);
         assert.ok(attacks.length > 0);
-        assert.deepEqual(cuts, [[count === 3 ? 90 : 390, "A", opening]]);
+        assert.deepEqual(cuts, [[count === 3 ? 270 : 390, "A", opening]]);
+        if (count === 3) assert.equal(state.nodes.B.owner, "blue");
         assert.equal(state.result, null);
         if (count === 4) {
             assert.ok(attacks.some(([, side, target]) => side === "orange" && target === "rose"));

@@ -111,18 +111,14 @@
             events.push({ type: "arrive", id, losses });
             if (owner !== node.owner) events.push({ type: "capture", id, owner });
         }
-        const lost = new Set();
         for (const result of results) {
             const node = state.nodes[result.id];
-            if (node.owner !== result.owner) lost.add(node.id);
-            Object.assign(node, result);
-        }
-        if (lost.size) {
-            for (const node of Object.values(state.nodes)) {
-                if (!node.supply || !(lost.has(node.id) || lost.has(node.supply.to))) continue;
+            // Orders belong to the source. A change at the destination just changes who we fight.
+            if (node.owner !== result.owner && node.supply) {
                 events.push({ type: "cut", from: node.id, to: node.supply.to });
                 delete node.supply;
             }
+            Object.assign(node, result);
         }
 
         state.tick++;

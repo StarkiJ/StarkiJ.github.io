@@ -4,6 +4,7 @@
     const { HZ, statistics, sendCount, RATIOS } = NodeWars.rules;
     const names = { blue: "我方", orange: "橙方", purple: "紫方", rose: "红方", neutral: "中立" };
     const outcomes = { victory: "胜利", defeat: "失败", draw: "平局" };
+    const seconds = steps => Number((steps / HZ).toFixed(2)) + " 秒";
     const clock = tick => {
         const seconds = Math.floor(tick / HZ);
         return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
@@ -12,8 +13,16 @@
     function create(map) {
         const board = d3.select("#board");
         const narrow = window.matchMedia("(max-width: 640px)");
-        const x = id => 90 + map.point(id).x * 45;
-        const y = id => narrow.matches ? 104 + map.point(id).y * 73 : 90 + map.point(id).y * 50;
+        const original = map.id === NodeWars.maps.firstMap.id;
+        const xScale = d3.scaleLinear().domain(d3.extent(map.nodes, p => p.x));
+        const yScale = d3.scaleLinear().domain(d3.extent(map.nodes, p => p.y));
+        const x = id => xScale(map.point(id).x);
+        const y = id => yScale(map.point(id).y);
+        let size;
+        let snapRadius;
+        board.selectAll("*").remove();
+        board.classed("expanded", !original);
+        d3.select("#ratios").selectAll("button").remove();
         const line = (from, to) => {
             const dx = x(to) - x(from);
             const dy = y(to) - y(from);
@@ -26,7 +35,7 @@
         routes.append("line").attr("class", "trail");
         const supplies = board.append("g").attr("class", "supplies");
         const labels = board.append("g").selectAll("g").data(map.edges).join("g").attr("class", "duration");
-        labels.append("text").text(e => (e.steps / HZ) + " 秒");
+        labels.append("text").text(e => seconds(e.steps));
         const arrow = board.append("g").attr("class", "aim");
         arrow.append("line");
         arrow.append("path").attr("d", "M0 0L-20 -12L-16 0L-20 12Z");
@@ -52,15 +61,35 @@
         counter.append("text").attr("y", 22).attr("class", "troops");
 
         function layout() {
-            board.attr("viewBox", narrow.matches ? "0 0 900 646" : "0 0 900 480");
-            routes.attr("transform", e => `translate(${x(e.from)} ${y(e.from)}) rotate(${line(e.from, e.to).angle})`);
-            routes.selectAll("line").attr("x2", e => line(e.from, e.to).length);
+            const mobile = narrow.matches;
+            const short = window.matchMedia("(max-height: 760px)").matches;
+            const height = mobile ? (original || short ? 646 : 790) : (original ? 480 : 530);
+            const padding = map.nodes.length > 24 ? 48 : 70;
+            const padX = original ? 90 : padding;
+            const padY = original ? (mobile ? 104 : 90) : padding;
+            board.attr("viewBox", `0 0 900 ${height}`);
+            xScale.range([padX, 900 - padX]);
+            yScale.range([padY, height - padY]);
+            // Keep hit areas separate even when the nearest points aren't connected.
+            const gap = d3.min(map.nodes, a => d3.min(map.nodes, b =>
+                a === b ? Infinity : Math.hypot(x(a.id) - x(b.id), y(a.id) - y(b.id))));
+            size = original ? 1 : Math.min(mobile ? 1.15 : 1, gap / 139, padding / 62);
+            if (map.config) {
+                // Stretching the axes differently must not put a route inside another hit circle.
+                const unit = Math.min(xScale(1) - xScale(0), yScale(1) - yScale(0));
+                size = Math.min(size, NodeWars.generator.clearance * unit / 60);
+            }
+            snapRadius = original ? (mobile ? 98 : 74) : Math.min(gap / 2, 77 * size);
+            board.classed("compact", size < .8);
+            routes.attr("transform", e =>
+                `translate(${x(e.from)} ${y(e.from)}) rotate(${line(e.from, e.to).angle}) scale(${size})`);
+            routes.selectAll("line").attr("x2", e => line(e.from, e.to).length / size);
             labels.attr("transform", e => {
                 const { dx, dy, length } = line(e.from, e.to);
-                const gap = (narrow.matches ? 44 : 31) / length;
-                return `translate(${x(e.from) + dx / 2 + dy * gap} ${y(e.from) + dy / 2 - dx * gap})`;
+                const offset = (mobile ? 44 : 31) * size / length;
+                return `translate(${x(e.from) + dx / 2 + dy * offset} ${y(e.from) + dy / 2 - dx * offset}) scale(${size})`;
             });
-            points.attr("transform", d => `translate(${x(d.id)} ${y(d.id)})`);
+            points.attr("transform", d => `translate(${x(d.id)} ${y(d.id)}) scale(${size})`);
             batches.select("text").attr("transform", d => `rotate(${-line(d.from, d.to).angle})`);
         }
         layout();
@@ -113,29 +142,34 @@
                 return group;
             });
             paths.attr("data-from", node => node.id).attr("data-to", node => node.supply.to)
+                .classed("attacking", node => {
+                    const defender = state.nodes[node.supply.to].owner;
+                    return defender !== null && defender !== node.owner;
+                })
                 .each(function ({ id, supply }) {
                     const { angle, length } = line(id, supply.to);
                     const group = d3.select(this);
-                    const offset = narrow.matches ? 43 : 32;
-                    const margin = narrow.matches ? 65 : 44;
-                    group.attr("transform", `translate(${x(id)} ${y(id)}) rotate(${angle}) translate(0 ${offset})`);
-                    group.select("line").attr("x1", margin).attr("x2", length - margin);
-                    group.select("path").attr("transform", `translate(${length / 2} 0)`);
+                    const offset = original && narrow.matches ? 43 : 32;
+                    const margin = original && narrow.matches ? 65 : 44;
+                    group.attr("transform", `translate(${x(id)} ${y(id)}) rotate(${angle}) scale(${size}) translate(0 ${offset})`);
+                    group.select("line").attr("x1", margin).attr("x2", length / size - margin);
+                    group.select("path").attr("transform", `translate(${length / (2 * size)} 0)`);
                 });
         }
         const ratios = d3.select("#ratios").selectAll("button").data(RATIOS).join("button")
-            .attr("type", "button").attr("data-ratio", d => d)
-            .attr("aria-keyshortcuts", (_, i) => i + 1).attr("title", (_, i) => "快捷键 " + (i + 1));
+            .attr("type", "button").attr("data-ratio", d => d);
         ratios.append("span").attr("class", "pie").style("--portion", d => d + "%");
         ratios.append("span").text(d => d + "%");
         ratios.append("small");
+        d3.select("#supply").datum("supply");
+        const modes = d3.selectAll("#ratios button, #supply")
+            .attr("aria-keyshortcuts", (_, i) => i + 1).attr("title", (_, i) => "快捷键 " + (i + 1));
 
         // Use the same viewBox and centers for snapping and for the preview.
         function snap(from, position) {
             const [px, py] = position;
             if (px < 0 || px > 900 || py < 0 || py > board.node().viewBox.baseVal.height) return;
-            return map.neighbors(from).find(id =>
-                Math.hypot(px - x(id), py - y(id)) <= (narrow.matches ? 98 : 74));
+            return map.neighbors(from).find(id => Math.hypot(px - x(id), py - y(id)) <= snapRadius);
         }
 
         function aim(ui) {
@@ -147,23 +181,23 @@
             const [px, py] = target ? [x(target), y(target)] : drag;
             const dx = px - x(selected);
             const dy = py - y(selected);
-            const start = narrow.matches ? 80 : 56;
-            const length = Math.hypot(dx, dy) - (target ? start + 5 : 0);
-            arrow.attr("transform", `translate(${x(selected)} ${y(selected)}) rotate(${Math.atan2(dy, dx) * 180 / Math.PI})`)
+            const start = original && narrow.matches ? 80 : 56;
+            const length = Math.hypot(dx, dy) / size - (target ? start + 5 : 0);
+            arrow.attr("transform", `translate(${x(selected)} ${y(selected)}) rotate(${Math.atan2(dy, dx) * 180 / Math.PI}) scale(${size})`)
                 .classed("snapped", !!target).classed("visible", length > start + 12);
             arrow.select("line").attr("x1", start).attr("x2", length - 12);
             arrow.select("path").attr("transform", `translate(${length} 0)`);
         }
 
         function update(state, ui) {
-            const { selected, target, ratio, paused, message, supplying } = ui;
+            const { selected, target, mode, paused, message } = ui;
+            const continuous = mode === "supply";
             const locked = paused || !!state.result;
             updateArmies(state.armies);
             updateSupplies(state);
             const source = state.nodes[selected];
-            const count = source ? sendCount(source.troops, ratio) : 0;
-            const targets = supplying ? map.neighbors(selected).filter(id => state.nodes[id].owner === "blue") :
-                count ? map.neighbors(selected) : [];
+            const count = source && !continuous ? sendCount(source.troops, mode) : 0;
+            const targets = source && (continuous || count) ? map.neighbors(selected) : [];
             const active = e => (selected === e.from && targets.includes(e.to)) ||
                 (selected === e.to && targets.includes(e.from));
             const aimed = e => target && active(e) && (target === e.from || target === e.to);
@@ -185,30 +219,39 @@
                 .attr("aria-pressed", d => d.id === selected)
                 .attr("aria-label", ({ id }) => {
                     const node = state.nodes[id];
-                    const route = node.supply ? `，输送至 ${node.supply.to}` : "";
+                    const route = node.supply ? `，持续派兵至 ${node.supply.to}` : "";
                     return `${id}，${names[node.owner ?? "neutral"]}，${node.troops} 兵${route}`;
                 });
-            points.select(".troops").text(d => state.nodes[d.id].troops);
+            points.select(".troops").text(d => state.nodes[d.id].troops)
+                .style("font-size", d => state.nodes[d.id].troops >= 100 ? "29px" : null);
             aim(ui);
 
             const blue = updateForces(state);
             d3.select("#objectiveText").text(blue.nodes === map.nodes.length && !state.result
                 ? "全图已占，敌军在途" : "占领全图，消灭敌军");
-            d3.select("#supply").property("disabled", locked || !source).attr("aria-pressed", supplying)
-                .select("span").text(supplying ? "取消选择" : source?.supply ? "修改输送" : "自动输送");
+            modes.attr("aria-pressed", d => d === mode).property("disabled", locked);
             d3.select("#stopSupply").property("hidden", !source?.supply).property("disabled", locked);
-            ratios.attr("aria-pressed", d => d === ratio).property("disabled", locked || supplying);
-            ratios.select("small").text(d => source && !supplying ? sendCount(source.troops, d) + "兵" : "");
-            d3.select("#preview").text(supplying ? "每秒留守 1 兵" : source ? `${selected} · 派出 ${count} 兵` : "");
-            let hint = state.tick ? "点选或拖动蓝方节点，向相邻节点派兵" : "点 A 再点 B 或 C，也可以直接拖动";
+            ratios.select("small").text(d => source ? sendCount(source.troops, d) + "兵" : "");
+            d3.select("#preview").text(continuous ? "每秒派兵，留守 1 兵" : source ? `${selected} · 派出 ${count} 兵` : "");
+            let hint = continuous ? "持续派兵 · 请选择起点" : "点选或拖动蓝方节点，向相邻节点派兵";
+            if (!state.tick && !continuous) {
+                const from = map.spawns.blue;
+                const to = map.neighbors(from).find(id => !state.nodes[id].owner);
+                hint = original ? "点 A 再点 B 或 C，也可以直接拖动" : `点 ${from} 再点 ${to}，也可以直接拖动`;
+            }
             if (ui.notice) hint = ui.notice.text;
-            if (source) {
+            if (source && continuous) {
+                hint = source.supply ? `${selected} → ${source.supply.to} 持续派兵中，可改选目标` :
+                    `从 ${selected} 持续派兵，请选相邻节点`;
+            } else if (source) {
                 hint = count ? `已选 ${selected}，派出 ${count} 兵，留守 ${source.troops - count} 兵` :
                     source.troops ? "仅剩 1 兵，选择 100% 可派出" : "驻军为 0，等待产兵";
-                if (source.supply) hint = `${selected} → ${source.supply.to} 输送中 · ` +
+                if (source.supply) hint = `${selected} → ${source.supply.to} 持续派兵中 · ` +
                     (count ? `可手动派 ${count} 兵` : source.troops ? "选 100% 可派最后 1 兵" : "等待产兵");
-                if (target) hint = `${selected} → ${target}　${count} 兵 · ${map.steps(selected, target) / HZ} 秒 · ${ui.drag ? "松手" : "点击"}派兵`;
-                if (supplying) hint = targets.length ? `从 ${selected} 输送，请选相邻的己方节点` : `${selected} 暂无相邻的己方节点`;
+            }
+            if (target) {
+                const action = continuous ? "持续派兵" : count + " 兵";
+                hint = `${selected} → ${target}　${action} · ${seconds(map.steps(selected, target))} · ${ui.drag ? "松手" : "点击"}${continuous ? "设置" : "派兵"}`;
             }
             if (message) hint = message;
             if (paused) hint = "已暂停，继续后恢复行军";
@@ -221,6 +264,7 @@
             d3.select("#pause").property("disabled", !!state.result).select("span").text(paused ? "继续" : "暂停");
             d3.select("#playIcon").attr("d", paused ? "M7 4l12 8-12 8Z" : "M9 5v14m6-14v14");
             d3.select("#overlay").property("hidden", !locked);
+            d3.select("#otherMap").property("hidden", !state.result);
             if (locked) {
                 d3.select("#headline").text(outcomes[state.result] ?? "对局已暂停");
                 d3.select("#summary").text(state.result ?
@@ -248,9 +292,11 @@
                 const { dx, dy, length, angle } = line(d.from, d.to);
                 const t = (state.tick + fraction - d.start) / (d.arrival - d.start);
                 // Leave room between consecutive one-second supply batches.
-                const margin = (narrow.matches ? 82 : 66) / length;
+                const margin = (original ? (narrow.matches ? 82 : 66) : 54) * size / length;
                 const p = margin + t * (1 - 2 * margin);
-                return `translate(${x(d.from) + p * dx} ${y(d.from) + p * dy}) rotate(${angle})`;
+                const perSecond = length * (1 - 2 * margin) * HZ / (d.arrival - d.start);
+                const scale = original ? 1 : Math.max(.5, Math.min(Math.max(size, .65), perSecond / 49));
+                return `translate(${x(d.from) + p * dx} ${y(d.from) + p * dy}) rotate(${angle}) scale(${scale})`;
             });
         }
 
