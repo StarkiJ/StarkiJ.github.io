@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { evaluate, startSiteBrowser, waitFor } from "./helpers/harness.mjs";
+import { captureDownload } from "./helpers/probes.mjs";
 import { runNodeWars } from "./node-wars-flow.mjs";
 
 const browser = await startSiteBrowser("/index.html");
@@ -96,6 +97,11 @@ try {
         document.querySelectorAll("#roster button").length
     ]`), ["true", "甲", "乙", "乙", "0", "甲", 1]);
 
+    const backup = await evaluate(client, `(${captureDownload})('#export')`);
+    assert.match(backup.name, /^亲属关系簿-\d{4}-\d{2}-\d{2}\.json$/);
+    assert.equal(backup.attached, false);
+    assert.deepEqual(JSON.parse(backup.text).people.map(person => person.name), ["甲", "乙"]);
+
     await visit("/games/gobang/index.html", "typeof window.GobangAI === 'object' && document.querySelector('#gameStatus').textContent.length > 0");
     for (const difficulty of ["normal", "medium", "hard"]) {
         await evaluate(client, `
@@ -125,6 +131,16 @@ try {
     assert.deepEqual(await evaluate(client, "Array.from(document.querySelectorAll('#randomNumberContainer .chip'), e => Number(e.textContent)).sort((a,b) => a-b)"),
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
+    assert.deepEqual(await evaluate(client, `(() => {
+        const submit = count => {
+            document.querySelector("#count").value = count;
+            document.querySelector("#randomNumberForm").requestSubmit();
+            return [document.querySelector("#resultPanel").classList.contains("is-error"),
+                document.querySelectorAll("#randomNumberContainer .chip").length];
+        };
+        return [submit(11), submit(1)];
+    })()`), [[true, 0], [false, 1]]);
+
     await visit("/tools/random-groups/index.html", "typeof window.ToolRandom === 'object'");
     await evaluate(client, String.raw`
         document.querySelector('#names').value = '甲\n乙\n丙\n丁\n戊';
@@ -134,12 +150,45 @@ try {
     assert.deepEqual(await evaluate(client, "Array.from(document.querySelectorAll('.group-list'), e => e.children.length)"), [3, 2]);
     assert.equal(await evaluate(client, "new Set(Array.from(document.querySelectorAll('.group-list li'), e => e.textContent)).size"), 5);
 
-    for (const game of ["snake", "tetris"]) {
-        await visit(`/games/${game}/index.html`, "typeof gameState === 'string'");
-        await evaluate(client, "document.querySelector('#startButton').click()");
-        assert.equal(await evaluate(client, "gameState"), "playing");
+    for (const name of ["snake", "tetris"]) {
+        await visit(`/games/${name}/index.html`, `document.querySelector('#${name}Board') && typeof game === 'object'`);
+        const state = () => evaluate(client, "[game.state, document.querySelector('#boardMessage').hidden]");
+        assert.deepEqual(await state(), ["idle", false]);
+        const [x, y] = await evaluate(client, `(() => {
+            const { left, top } = document.querySelector('.board-stage').getBoundingClientRect();
+            return [left + 60, top + 60];
+        })()`);
+        const mouse = (type, dx = 0, dy = 0) => client.send("Input.dispatchMouseEvent",
+            { type, x: x + dx, y: y + dy, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+        await mouse("mousePressed");
+        await mouse("mouseReleased");
+        assert.deepEqual(await state(), ["playing", true]);
         await evaluate(client, "document.querySelector('#pauseButton').click()");
-        assert.equal(await evaluate(client, "gameState"), "paused");
+        assert.deepEqual(await state(), ["paused", false]);
+        await mouse("mousePressed");
+        await mouse("mouseMoved", 0, 45);
+        await mouse("mouseReleased", 0, 45);
+        assert.deepEqual(await state(), ["playing", true]);
+        assert.equal(await evaluate(client, name === "snake" ?
+            "pendingDirection === DIRECTIONS.down" : "score > 0"), true);
+        await evaluate(client, `document.addEventListener("pointerdown", event => {
+            window.lastPointerId = event.pointerId;
+        }, { once: true })`);
+        await mouse("mousePressed");
+        await evaluate(client, `
+            document.querySelector(".board-stage").dispatchEvent(new PointerEvent("pointercancel", { pointerId: window.lastPointerId }));
+        `);
+        assert.equal(await evaluate(client, "!!document.querySelector('.is-gesturing')"), false);
+        await mouse("mouseReleased");
+        await evaluate(client, `
+            Object.defineProperty(document, "hidden", { value: true, configurable: true });
+            document.dispatchEvent(new Event("visibilitychange"));
+            delete document.hidden;
+        `);
+        assert.deepEqual(await state(), ["paused", false]);
+        await evaluate(client, "document.querySelector('#startButton').click()");
+        assert.deepEqual(await state(), ["playing", true]);
+        assert.equal(await evaluate(client, "score"), 0);
     }
 
     assert.deepEqual(runtimeErrors, []);

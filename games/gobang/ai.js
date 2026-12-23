@@ -247,6 +247,52 @@
             return threat.openTwos >= 2 ? 1 : 0;
         }
 
+        function scoreWindows(row, col, player, potential) {
+            const opponent = player === HUMAN ? COMPUTER : HUMAN;
+            let score = 0;
+            DIRECTIONS.forEach(([rowStep, colStep]) => {
+                for (let start = -4; start <= 0; start += 1) {
+                    let stoneCount = 0;
+                    let isAvailable = true;
+
+                    for (let offset = 0; offset < 5; offset += 1) {
+                        const currentRow = row + (start + offset) * rowStep;
+                        const currentCol = col + (start + offset) * colStep;
+
+                        if (!isInside(currentRow, currentCol) || board[currentRow][currentCol] === opponent) {
+                            isAvailable = false;
+                            break;
+                        }
+
+                        if (board[currentRow][currentCol] === player) {
+                            stoneCount += 1;
+                        }
+                    }
+
+                    if (!isAvailable) {
+                        continue;
+                    }
+
+                    let openEnds = 0;
+                    const beforeRow = row + (start - 1) * rowStep;
+                    const beforeCol = col + (start - 1) * colStep;
+                    const afterRow = row + (start + 5) * rowStep;
+                    const afterCol = col + (start + 5) * colStep;
+
+                    if (isInside(beforeRow, beforeCol) && board[beforeRow][beforeCol] === EMPTY) {
+                        openEnds += 1;
+                    }
+
+                    if (isInside(afterRow, afterCol) && board[afterRow][afterCol] === EMPTY) {
+                        openEnds += 1;
+                    }
+
+                    score += potential(stoneCount, openEnds);
+                }
+            });
+            return score;
+        }
+
         function inspectMove(row, col, player) {
             if (board[row][col] !== EMPTY) {
                 return {
@@ -263,7 +309,6 @@
                 };
             }
 
-            const opponent = player === HUMAN ? COMPUTER : HUMAN;
             let score = getCenterScore(row, col);
             board[row][col] = player;
 
@@ -291,46 +336,7 @@
                     score += 180000;
                 }
 
-                DIRECTIONS.forEach(([rowStep, colStep]) => {
-                    for (let start = -4; start <= 0; start += 1) {
-                        let stoneCount = 0;
-                        let isAvailable = true;
-
-                        for (let offset = 0; offset < 5; offset += 1) {
-                            const currentRow = row + (start + offset) * rowStep;
-                            const currentCol = col + (start + offset) * colStep;
-
-                            if (!isInside(currentRow, currentCol) || board[currentRow][currentCol] === opponent) {
-                                isAvailable = false;
-                                break;
-                            }
-
-                            if (board[currentRow][currentCol] === player) {
-                                stoneCount += 1;
-                            }
-                        }
-
-                        if (!isAvailable) {
-                            continue;
-                        }
-
-                        let openEnds = 0;
-                        const beforeRow = row + (start - 1) * rowStep;
-                        const beforeCol = col + (start - 1) * colStep;
-                        const afterRow = row + (start + 5) * rowStep;
-                        const afterCol = col + (start + 5) * colStep;
-
-                        if (isInside(beforeRow, beforeCol) && board[beforeRow][beforeCol] === EMPTY) {
-                            openEnds += 1;
-                        }
-
-                        if (isInside(afterRow, afterCol) && board[afterRow][afterCol] === EMPTY) {
-                            openEnds += 1;
-                        }
-
-                        score += getPatternPotential(stoneCount, openEnds);
-                    }
-                });
+                score += scoreWindows(row, col, player, getPatternPotential);
 
                 return { score, threat };
             } finally {
@@ -444,7 +450,6 @@
                 return -Infinity;
             }
 
-            const opponent = player === HUMAN ? COMPUTER : HUMAN;
             let score = getCenterScore(row, col);
             board[row][col] = player;
 
@@ -453,46 +458,7 @@
                     return WIN_SCORE;
                 }
 
-                DIRECTIONS.forEach(([rowStep, colStep]) => {
-                    for (let start = -4; start <= 0; start += 1) {
-                        let stoneCount = 0;
-                        let isAvailable = true;
-
-                        for (let offset = 0; offset < 5; offset += 1) {
-                            const currentRow = row + (start + offset) * rowStep;
-                            const currentCol = col + (start + offset) * colStep;
-
-                            if (!isInside(currentRow, currentCol) || board[currentRow][currentCol] === opponent) {
-                                isAvailable = false;
-                                break;
-                            }
-
-                            if (board[currentRow][currentCol] === player) {
-                                stoneCount += 1;
-                            }
-                        }
-
-                        if (!isAvailable) {
-                            continue;
-                        }
-
-                        let openEnds = 0;
-                        const beforeRow = row + (start - 1) * rowStep;
-                        const beforeCol = col + (start - 1) * colStep;
-                        const afterRow = row + (start + 5) * rowStep;
-                        const afterCol = col + (start + 5) * colStep;
-
-                        if (isInside(beforeRow, beforeCol) && board[beforeRow][beforeCol] === EMPTY) {
-                            openEnds += 1;
-                        }
-
-                        if (isInside(afterRow, afterCol) && board[afterRow][afterCol] === EMPTY) {
-                            openEnds += 1;
-                        }
-
-                        score += getMediumPatternPotential(stoneCount, openEnds);
-                    }
-                });
+                score += scoreWindows(row, col, player, getMediumPatternPotential);
 
                 return score;
             } finally {

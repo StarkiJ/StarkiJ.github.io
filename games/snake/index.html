@@ -9,6 +9,7 @@
     <link rel="canonical" href="https://starkij.github.io/games/snake/index.html">
     <link rel="icon" href="../../images/head.jpg">
     <link rel="stylesheet" href="../../styles.css">
+    <link rel="stylesheet" href="../shared/board.css">
     <link rel="stylesheet" href="./style.css">
     <script src="../../site-navigation.js" defer></script>
 </head>
@@ -29,12 +30,12 @@
         </div>
     </header>
 
-    <main class="snake-shell">
+    <main class="board-shell">
         <a class="back-link" href="../../index.html#games">返回游戏</a>
 
-        <section class="snake-layout" aria-labelledby="game-title">
+        <section class="board-layout" aria-labelledby="game-title">
             <div class="board-stage" aria-label="贪吃蛇棋盘">
-                <canvas id="snakeBoard" class="snake-canvas" width="588" height="588"></canvas>
+                <canvas id="snakeBoard" class="board-canvas" width="588" height="588"></canvas>
                 <div class="gesture-guide" aria-label="手势操作说明">
                     <span>滑动转向</span>
                     <span>连续滑动可快速转弯</span>
@@ -97,6 +98,7 @@
         </section>
     </main>
 
+    <script src="../shared/board.js"></script>
     <script src="./script.js"></script>
 </body>
 

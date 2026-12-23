@@ -1,0 +1,196 @@
+.board-shell {
+    width: min(1120px, calc(100% - 32px));
+    margin: 0 auto;
+    padding: 24px 0 56px;
+}
+
+.board-layout {
+    display: grid;
+    gap: 24px;
+    align-items: start;
+    margin-top: 18px;
+}
+
+.board-stage {
+    position: relative;
+    justify-self: center;
+    border: 1px solid var(--stage-border);
+    border-radius: 8px;
+    background: var(--stage-bg);
+    padding: 14px;
+    box-shadow: var(--shadow);
+    touch-action: none;
+    overscroll-behavior: contain;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+}
+
+.board-stage.is-gesturing {
+    cursor: grabbing;
+}
+
+.board-canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: var(--board-ratio);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 6px;
+    background: var(--canvas-bg);
+    touch-action: none;
+}
+
+.board-message {
+    position: absolute;
+    inset: 14px 14px auto;
+    box-sizing: border-box;
+    width: calc(100% - 28px);
+    aspect-ratio: var(--board-ratio);
+    display: grid;
+    place-content: center;
+    gap: 6px;
+    border-radius: 6px;
+    background: var(--message-bg);
+    color: #ffffff;
+    padding: 24px;
+    text-align: center;
+}
+
+.gesture-guide {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 12px;
+    margin-top: 11px;
+    color: #d8e7de;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: center;
+}
+
+.gesture-guide span:not(:last-child)::after {
+    content: "·";
+    margin-left: 12px;
+    color: rgba(216, 231, 222, 0.48);
+}
+
+.board-message[hidden] {
+    display: none;
+}
+
+.board-message strong {
+    font-size: 1.35rem;
+}
+
+.board-message span {
+    color: #d8e7de;
+}
+
+.game-panel {
+    display: grid;
+    gap: 18px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    padding: 26px;
+}
+
+.game-panel h1 {
+    margin: -8px 0 0;
+    font-size: 2.2rem;
+    line-height: 1.15;
+}
+
+.game-note {
+    margin: 0;
+    color: var(--muted);
+}
+
+.score-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.score-grid div,
+.next-panel {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-strong);
+    padding: 14px 16px;
+}
+
+.score-grid span,
+.next-panel span {
+    display: block;
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-weight: 800;
+}
+
+.score-grid strong {
+    display: block;
+    min-height: 1.4em;
+    margin-top: 4px;
+    font-size: 1.45rem;
+}
+
+.game-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.game-actions .button:disabled {
+    border-color: var(--line);
+    background: var(--surface-strong);
+    color: var(--muted);
+    cursor: not-allowed;
+}
+
+.controls-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+}
+
+.controls-list div {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+}
+
+.controls-list dt {
+    color: var(--ink);
+    font-weight: 800;
+}
+
+.controls-list dd {
+    margin: 2px 0 0;
+    color: var(--muted);
+}
+
+@media (max-width: 520px) {
+    .board-shell {
+        width: min(100% - 20px, 1120px);
+    }
+
+    .score-grid,
+    .controls-list {
+        grid-template-columns: 1fr;
+    }
+
+    .game-panel h1 {
+        font-size: 1.9rem;
+    }
+
+    .gesture-guide {
+        gap: 4px 8px;
+    }
+
+    .gesture-guide span:not(:last-child)::after {
+        margin-left: 8px;
+    }
+}

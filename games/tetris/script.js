@@ -78,13 +78,15 @@ const boardContext = boardCanvas.getContext("2d");
 const nextCanvas = document.getElementById("nextPiece");
 const nextContext = nextCanvas.getContext("2d");
 const scoreElement = document.getElementById("score");
-const bestScoreElement = document.getElementById("bestScore");
 const levelElement = document.getElementById("level");
 const linesElement = document.getElementById("lines");
-const startButton = document.getElementById("startButton");
-const pauseButton = document.getElementById("pauseButton");
-const boardMessage = document.getElementById("boardMessage");
-const boardStage = boardCanvas.closest(".board-stage");
+const game = createBoardGame({
+    storageKey: BEST_SCORE_KEY,
+    pauseHint: "轻点棋盘或按“继续”回到游戏。",
+    reset: resetGame,
+    update,
+});
+const random = window.ToolRandom.create({ allowInsecure: true });
 
 let board = createBoard();
 let bag = [];
@@ -93,15 +95,10 @@ let nextPiece = null;
 let score = 0;
 let lines = 0;
 let level = 1;
-let bestScore = readBestScore();
 let dropInterval = START_DROP_INTERVAL;
 let dropCounter = 0;
 let lastTime = 0;
-let animationFrameId = 0;
-let gameState = "idle";
-let gesture = null;
 
-bestScoreElement.textContent = bestScore;
 drawBoard();
 drawNextPiece();
 
@@ -109,33 +106,13 @@ function createBoard() {
     return Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
 }
 
-function readBestScore() {
-    try {
-        const storedBestScore = Number.parseInt(localStorage.getItem(BEST_SCORE_KEY) || "0", 10);
-        return Number.isFinite(storedBestScore) ? storedBestScore : 0;
-    } catch (error) {
-        return 0;
-    }
-}
-
 function cloneMatrix(matrix) {
     return matrix.map((row) => [...row]);
 }
 
-function refillBag() {
-    const freshBag = [...PIECE_TYPES];
-
-    for (let index = freshBag.length - 1; index > 0; index -= 1) {
-        const swapIndex = Math.floor(Math.random() * (index + 1));
-        [freshBag[index], freshBag[swapIndex]] = [freshBag[swapIndex], freshBag[index]];
-    }
-
-    bag.push(...freshBag);
-}
-
 function takePiece() {
     if (bag.length === 0) {
-        refillBag();
+        bag = random.shuffle(PIECE_TYPES);
     }
 
     const type = bag.pop();
@@ -164,65 +141,12 @@ function resetGame() {
     drawNextPiece();
 }
 
-function startGame() {
-    cancelAnimationFrame(animationFrameId);
-    resetGame();
-    gameState = "playing";
-    lastTime = 0;
-    startButton.textContent = "重新开始";
-    pauseButton.disabled = false;
-    pauseButton.textContent = "暂停";
-    hideMessage();
-    animationFrameId = requestAnimationFrame(update);
-}
-
-function togglePause() {
-    if (gameState === "playing") {
-        gameState = "paused";
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = 0;
-        pauseButton.textContent = "继续";
-        showMessage("已暂停", "轻点棋盘或按“继续”回到游戏。");
-        return;
-    }
-
-    if (gameState === "paused") {
-        gameState = "playing";
-        pauseButton.textContent = "暂停";
-        hideMessage();
-        lastTime = 0;
-        animationFrameId = requestAnimationFrame(update);
-    }
-}
-
 function endGame() {
-    gameState = "gameover";
-    pauseButton.disabled = true;
-    startButton.textContent = "再来一局";
-    saveBestScore();
-    showMessage("游戏结束", "轻点棋盘再来一局。");
+    game.finish(score, "游戏结束", "轻点棋盘再来一局。");
 }
 
-function saveBestScore() {
-    if (score <= bestScore) {
-        return;
-    }
-
-    bestScore = score;
-    try {
-        localStorage.setItem(BEST_SCORE_KEY, String(bestScore));
-    } catch (error) {
-        // The game still works when the browser blocks local storage.
-    }
-    bestScoreElement.textContent = bestScore;
-}
-
-function update(time = 0) {
-    if (gameState !== "playing") {
-        return;
-    }
-
-    const delta = lastTime ? time - lastTime : 0;
+function update(time, firstFrame) {
+    const delta = !firstFrame && lastTime ? time - lastTime : 0;
     lastTime = time;
     dropCounter += delta;
 
@@ -230,12 +154,11 @@ function update(time = 0) {
         dropPiece();
     }
 
-    if (gameState !== "playing") {
+    if (game.state !== "playing") {
         return;
     }
 
     drawBoard();
-    animationFrameId = requestAnimationFrame(update);
 }
 
 function dropPiece() {
@@ -249,7 +172,7 @@ function dropPiece() {
 }
 
 function movePiece(rowOffset, colOffset) {
-    if (!currentPiece || gameState !== "playing") {
+    if (!currentPiece || game.state !== "playing") {
         return false;
     }
 
@@ -267,7 +190,7 @@ function movePiece(rowOffset, colOffset) {
 }
 
 function hardDrop() {
-    if (!currentPiece || gameState !== "playing") {
+    if (!currentPiece || game.state !== "playing") {
         return;
     }
 
@@ -283,7 +206,7 @@ function hardDrop() {
 }
 
 function rotatePiece(direction = 1) {
-    if (!currentPiece || gameState !== "playing") {
+    if (!currentPiece || game.state !== "playing") {
         return;
     }
 
@@ -426,7 +349,7 @@ function drawBoard() {
         return;
     }
 
-    if (gameState === "playing") {
+    if (game.state === "playing") {
         const ghost = getGhostPiece();
         forEachBlock(ghost, (row, col) => drawBlock(boardContext, col, row, currentPiece.color, 0.24));
     }
@@ -512,33 +435,11 @@ function updateStats() {
     scoreElement.textContent = score;
     levelElement.textContent = level;
     linesElement.textContent = lines;
-    saveBestScore();
-}
-
-function showMessage(title, copy) {
-    boardMessage.hidden = false;
-    boardMessage.querySelector("strong").textContent = title;
-    boardMessage.querySelector("span").textContent = copy;
-}
-
-function hideMessage() {
-    boardMessage.hidden = true;
+    game.record(score);
 }
 
 function handleAction(action) {
-    if (action === "start") {
-        startGame();
-        return;
-    }
-
-    if (action === "pause") {
-        togglePause();
-        return;
-    }
-
-    if (gameState !== "playing") {
-        return;
-    }
+    if (game.state !== "playing") return;
 
     if (action === "left") {
         movePiece(0, -1);
@@ -560,19 +461,8 @@ function handleAction(action) {
     }
 }
 
-startButton.addEventListener("click", () => handleAction("start"));
-pauseButton.addEventListener("click", () => handleAction("pause"));
-
-document.querySelectorAll("[data-action]").forEach((button) => {
-    button.addEventListener("click", () => handleAction(button.dataset.action));
-});
-
-document.addEventListener("keydown", (event) => {
-    if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea")) {
-        return;
-    }
-
-    const keyMap = {
+bindBoardInput(boardCanvas, game, {
+    keys: {
         ArrowLeft: "left",
         ArrowRight: "right",
         ArrowDown: "down",
@@ -583,16 +473,10 @@ document.addEventListener("keydown", (event) => {
         Z: "rotateBack",
         p: "pause",
         P: "pause",
-    };
-
-    const action = keyMap[event.key];
-
-    if (!action) {
-        return;
-    }
-
-    event.preventDefault();
-    handleAction(action);
+    },
+    action: handleAction,
+    move: applyGestureMovement,
+    finish: finishGesture,
 });
 
 function getGestureStep() {
@@ -600,56 +484,23 @@ function getGestureStep() {
     return Math.max(18, renderedCell * 0.78);
 }
 
-function beginGesture(event) {
-    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) {
-        return;
-    }
-
-    gesture = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        lastStepX: event.clientX,
-        lastStepY: event.clientY,
-        startTime: event.timeStamp,
-        axis: null,
-        rotatedUp: false,
-        initialState: gameState,
-    };
-
-    boardStage.classList.add("is-gesturing");
-    boardStage.setPointerCapture(event.pointerId);
-}
-
-function resumeForGesture() {
-    if (gameState === "paused") {
-        togglePause();
-    } else if (gameState !== "playing") {
-        startGame();
-    }
-}
-
-function applyGestureMovement(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return;
-    }
-
+function applyGestureMovement(event, gesture) {
     const totalX = event.clientX - gesture.startX;
     const totalY = event.clientY - gesture.startY;
 
     if (!gesture.axis && Math.max(Math.abs(totalX), Math.abs(totalY)) >= GESTURE_AXIS_THRESHOLD) {
         gesture.axis = Math.abs(totalX) > Math.abs(totalY) ? "horizontal" : "vertical";
-        resumeForGesture();
+        game.resumeForGesture();
     }
 
-    if (!gesture.axis || gameState !== "playing") {
+    if (!gesture.axis || game.state !== "playing") {
         return;
     }
 
     const step = getGestureStep();
 
     if (gesture.axis === "horizontal") {
-        const distance = event.clientX - gesture.lastStepX;
+        const distance = event.clientX - gesture.lastX;
         const steps = Math.min(COLS, Math.floor(Math.abs(distance) / step));
 
         if (steps > 0) {
@@ -657,12 +508,12 @@ function applyGestureMovement(event) {
             for (let count = 0; count < steps; count += 1) {
                 handleAction(action);
             }
-            gesture.lastStepX += Math.sign(distance) * steps * step;
+            gesture.lastX += Math.sign(distance) * steps * step;
         }
         return;
     }
 
-    const distance = event.clientY - gesture.lastStepY;
+    const distance = event.clientY - gesture.lastY;
 
     if (distance > 0) {
         const steps = Math.min(ROWS, Math.floor(distance / step));
@@ -672,7 +523,7 @@ function applyGestureMovement(event) {
         }
 
         if (steps > 0) {
-            gesture.lastStepY += steps * step;
+            gesture.lastY += steps * step;
         }
     } else if (!gesture.rotatedUp && gesture.startY - event.clientY >= step) {
         handleAction("rotate");
@@ -680,22 +531,7 @@ function applyGestureMovement(event) {
     }
 }
 
-function moveGesture(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return;
-    }
-
-    event.preventDefault();
-    applyGestureMovement(event);
-}
-
-function finishGesture(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return;
-    }
-
-    applyGestureMovement(event);
-
+function finishGesture(event, gesture) {
     const totalX = event.clientX - gesture.startX;
     const totalY = event.clientY - gesture.startY;
     const distance = Math.hypot(totalX, totalY);
@@ -709,33 +545,10 @@ function finishGesture(event) {
     if (initialState === "playing" && distance <= GESTURE_TAP_THRESHOLD) {
         handleAction("rotate");
     } else if (initialState === "paused" && distance <= GESTURE_TAP_THRESHOLD) {
-        togglePause();
+        game.togglePause();
     } else if (initialState !== "playing" && initialState !== "paused" && distance <= GESTURE_TAP_THRESHOLD) {
-        startGame();
-    } else if (initialState === "playing" && isQuickDownwardSwipe && gameState === "playing") {
+        game.start();
+    } else if (initialState === "playing" && isQuickDownwardSwipe && game.state === "playing") {
         handleAction("drop");
     }
-
-    gesture = null;
-    boardStage.classList.remove("is-gesturing");
 }
-
-function cancelGesture(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return;
-    }
-
-    gesture = null;
-    boardStage.classList.remove("is-gesturing");
-}
-
-boardStage.addEventListener("pointerdown", beginGesture);
-boardStage.addEventListener("pointermove", moveGesture);
-boardStage.addEventListener("pointerup", finishGesture);
-boardStage.addEventListener("pointercancel", cancelGesture);
-
-document.addEventListener("visibilitychange", () => {
-    if (document.hidden && gameState === "playing") {
-        togglePause();
-    }
-});

@@ -28,6 +28,13 @@ for (const difficulty of ["normal", "medium", "hard"]) {
         assert.equal(move.col, 7);
         assert.equal(JSON.stringify(board), before);
     });
+    test(`${difficulty} AI completes a blocked diagonal at the corner`, () => {
+        const board = createBoard();
+        for (let i = 1; i <= 4; i++) board[i][i] = COMPUTER;
+        board[5][5] = HUMAN;
+        const { row, col } = createSearch().chooseMove(board, difficulty);
+        assert.deepEqual([row, col], [0, 0]);
+    });
     test(`${difficulty} AI blocks an immediate loss`, () => {
         const board = createBoard();
         for (let row = 0; row < 4; row++) { board[row][0] = HUMAN; }

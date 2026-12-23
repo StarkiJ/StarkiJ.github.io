@@ -19,13 +19,14 @@ const DIRECTIONS = {
 const boardCanvas = document.getElementById("snakeBoard");
 const context = boardCanvas.getContext("2d");
 const scoreElement = document.getElementById("score");
-const bestScoreElement = document.getElementById("bestScore");
 const lengthElement = document.getElementById("snakeLength");
 const speedElement = document.getElementById("speedLevel");
-const startButton = document.getElementById("startButton");
-const pauseButton = document.getElementById("pauseButton");
-const boardMessage = document.getElementById("boardMessage");
-const boardStage = boardCanvas.closest(".board-stage");
+const game = createBoardGame({
+    storageKey: BEST_SCORE_KEY,
+    pauseHint: "轻点或滑动棋盘继续游戏。",
+    reset: resetGame,
+    update,
+});
 
 let snake = createStartSnake();
 let direction = DIRECTIONS.right;
@@ -33,14 +34,9 @@ let pendingDirection = DIRECTIONS.right;
 let food = { x: 15, y: 10 };
 let score = 0;
 let foodsEaten = 0;
-let bestScore = readBestScore();
 let moveInterval = START_INTERVAL;
 let lastMoveTime = 0;
-let animationFrameId = 0;
-let gameState = "idle";
-let gesture = null;
 
-bestScoreElement.textContent = bestScore;
 updateStats();
 drawGame();
 
@@ -52,29 +48,6 @@ function createStartSnake() {
     ];
 }
 
-function readBestScore() {
-    try {
-        const storedBestScore = Number.parseInt(localStorage.getItem(BEST_SCORE_KEY) || "0", 10);
-        return Number.isFinite(storedBestScore) ? storedBestScore : 0;
-    } catch (error) {
-        return 0;
-    }
-}
-
-function saveBestScore() {
-    if (score <= bestScore) {
-        return;
-    }
-
-    bestScore = score;
-    try {
-        localStorage.setItem(BEST_SCORE_KEY, String(bestScore));
-    } catch (error) {
-        // The game still works when the browser blocks local storage.
-    }
-    bestScoreElement.textContent = bestScore;
-}
-
 function resetGame() {
     snake = createStartSnake();
     direction = DIRECTIONS.right;
@@ -83,72 +56,20 @@ function resetGame() {
     foodsEaten = 0;
     moveInterval = START_INTERVAL;
     food = createFood();
-    lastMoveTime = 0;
     updateStats();
     drawGame();
 }
 
-function startGame() {
-    cancelAnimationFrame(animationFrameId);
-    resetGame();
-    gameState = "playing";
-    startButton.textContent = "重新开始";
-    pauseButton.disabled = false;
-    pauseButton.textContent = "暂停";
-    hideMessage();
-    animationFrameId = requestAnimationFrame(update);
-}
-
-function togglePause() {
-    if (gameState === "playing") {
-        gameState = "paused";
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = 0;
-        pauseButton.textContent = "继续";
-        showMessage("已暂停", "轻点或滑动棋盘继续游戏。");
-        return;
-    }
-
-    if (gameState === "paused") {
-        gameState = "playing";
-        pauseButton.textContent = "暂停";
-        hideMessage();
-        lastMoveTime = 0;
-        animationFrameId = requestAnimationFrame(update);
-    }
-}
-
-function endGame() {
-    finishGame("游戏结束", "撞到了，轻点或滑动棋盘再来一局。");
-}
-
 function finishGame(title, copy) {
-    gameState = "gameover";
-    cancelAnimationFrame(animationFrameId);
-    animationFrameId = 0;
-    pauseButton.disabled = true;
-    startButton.textContent = "再来一局";
-    saveBestScore();
+    game.finish(score, title, copy);
     drawGame();
-    showMessage(title, copy);
 }
 
-function update(time = 0) {
-    if (gameState !== "playing") {
-        return;
-    }
-
-    if (!lastMoveTime) {
-        lastMoveTime = time;
-    }
-
+function update(time, firstFrame) {
+    if (firstFrame || !lastMoveTime) lastMoveTime = time;
     if (time - lastMoveTime >= moveInterval) {
         stepGame();
         lastMoveTime = time;
-    }
-
-    if (gameState === "playing") {
-        animationFrameId = requestAnimationFrame(update);
     }
 }
 
@@ -164,7 +85,7 @@ function stepGame() {
     const bodyToCheck = willEatFood ? snake : snake.slice(0, -1);
 
     if (isOutsideBoard(nextHead) || bodyToCheck.some((cell) => isSameCell(cell, nextHead))) {
-        endGame();
+        finishGame("游戏结束", "撞到了，轻点或滑动棋盘再来一局。");
         return;
     }
 
@@ -182,7 +103,7 @@ function stepGame() {
         }
 
         food = createFood();
-        saveBestScore();
+        game.record(score);
     } else {
         snake.pop();
     }
@@ -194,7 +115,7 @@ function stepGame() {
 function setDirection(nextDirectionName) {
     const nextDirection = DIRECTIONS[nextDirectionName];
 
-    if (!nextDirection || gameState !== "playing") {
+    if (!nextDirection || game.state !== "playing") {
         return false;
     }
 
@@ -242,7 +163,6 @@ function isSameCell(first, second) {
 
 function updateStats() {
     scoreElement.textContent = score;
-    bestScoreElement.textContent = bestScore;
     lengthElement.textContent = snake.length;
     speedElement.textContent = getSpeedLevel();
 }
@@ -389,43 +309,8 @@ function fillRoundedRect(x, y, width, height, radius) {
     context.fill();
 }
 
-function showMessage(title, copy) {
-    boardMessage.hidden = false;
-    boardMessage.querySelector("strong").textContent = title;
-    boardMessage.querySelector("span").textContent = copy;
-}
-
-function hideMessage() {
-    boardMessage.hidden = true;
-}
-
-function handleAction(action) {
-    if (action === "start") {
-        startGame();
-        return;
-    }
-
-    if (action === "pause") {
-        togglePause();
-        return;
-    }
-
-    setDirection(action);
-}
-
-startButton.addEventListener("click", () => handleAction("start"));
-pauseButton.addEventListener("click", () => handleAction("pause"));
-
-document.querySelectorAll("[data-action]").forEach((button) => {
-    button.addEventListener("click", () => handleAction(button.dataset.action));
-});
-
-document.addEventListener("keydown", (event) => {
-    if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea")) {
-        return;
-    }
-
-    const keyMap = {
+bindBoardInput(boardCanvas, game, {
+    keys: {
         ArrowUp: "up",
         ArrowDown: "down",
         ArrowLeft: "left",
@@ -442,23 +327,10 @@ document.addEventListener("keydown", (event) => {
         P: "pause",
         " ": "start",
         Spacebar: "start",
-    };
-    const action = keyMap[event.key];
-
-    if (!action) {
-        return;
-    }
-
-    event.preventDefault();
-
-    if (action === "start" && gameState !== "playing") {
-        handleAction("start");
-        return;
-    }
-
-    if (action !== "start") {
-        handleAction(action);
-    }
+    },
+    action: setDirection,
+    move: applySwipe,
+    finish: finishGesture,
 });
 
 function getSwipeDirection(deltaX, deltaY) {
@@ -469,67 +341,21 @@ function getSwipeDirection(deltaX, deltaY) {
     return deltaY > 0 ? "down" : "up";
 }
 
-function beginGesture(event) {
-    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) {
-        return;
-    }
-
-    gesture = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        lastX: event.clientX,
-        lastY: event.clientY,
-        initialState: gameState,
-    };
-
-    boardStage.classList.add("is-gesturing");
-    boardStage.setPointerCapture(event.pointerId);
-}
-
-function resumeForGesture() {
-    if (gameState === "paused") {
-        togglePause();
-    } else if (gameState !== "playing") {
-        startGame();
-    }
-}
-
-function applySwipe(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return false;
-    }
-
+function applySwipe(event, gesture) {
     const deltaX = event.clientX - gesture.lastX;
     const deltaY = event.clientY - gesture.lastY;
 
     if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < SWIPE_THRESHOLD) {
-        return false;
+        return;
     }
 
-    resumeForGesture();
-    handleAction(getSwipeDirection(deltaX, deltaY));
+    game.resumeForGesture();
+    setDirection(getSwipeDirection(deltaX, deltaY));
     gesture.lastX = event.clientX;
     gesture.lastY = event.clientY;
-    return true;
 }
 
-function moveGesture(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return;
-    }
-
-    event.preventDefault();
-    applySwipe(event);
-}
-
-function finishGesture(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return;
-    }
-
-    applySwipe(event);
-
+function finishGesture(event, gesture) {
     const distance = Math.hypot(
         event.clientX - gesture.startX,
         event.clientY - gesture.startY,
@@ -537,32 +363,9 @@ function finishGesture(event) {
 
     if (distance <= TAP_THRESHOLD) {
         if (gesture.initialState === "paused") {
-            togglePause();
+            game.togglePause();
         } else if (gesture.initialState !== "playing") {
-            startGame();
+            game.start();
         }
     }
-
-    gesture = null;
-    boardStage.classList.remove("is-gesturing");
 }
-
-function cancelGesture(event) {
-    if (!gesture || gesture.pointerId !== event.pointerId) {
-        return;
-    }
-
-    gesture = null;
-    boardStage.classList.remove("is-gesturing");
-}
-
-boardStage.addEventListener("pointerdown", beginGesture);
-boardStage.addEventListener("pointermove", moveGesture);
-boardStage.addEventListener("pointerup", finishGesture);
-boardStage.addEventListener("pointercancel", cancelGesture);
-
-document.addEventListener("visibilitychange", () => {
-    if (document.hidden && gameState === "playing") {
-        togglePause();
-    }
-});
