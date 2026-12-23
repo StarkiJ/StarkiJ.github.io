@@ -101,18 +101,13 @@
             <section class="panel stats" aria-label="各方战况">
                 <div id="forces">
                     <button id="aiPace" type="button" aria-haspopup="dialog" aria-controls="paceDialog">
-                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M3 7h3m6 0h9M3 17h9m6 0h3"></path>
-                            <circle cx="9" cy="7" r="3"></circle>
-                            <circle cx="15" cy="17" r="3"></circle>
-                        </svg>
-                        <span>普通</span>
+                        电脑<span>普通</span>
                     </button>
                     <div class="sides"></div>
                     <div class="score" data-key="troops"><span>总兵力</span></div>
-                    <div class="balance" aria-hidden="true"></div>
                     <div class="score" data-key="nodes"><span>节点</span></div>
                     <div class="score" data-key="income"><span>每秒产兵</span></div>
+                    <div class="balance" aria-hidden="true"></div>
                 </div>
             </section>
 
@@ -195,9 +190,9 @@
         </form>
     </dialog>
     <dialog id="paceDialog" aria-labelledby="paceTitle">
-        <h2 id="paceTitle">电脑操作速度</h2>
-        <p>秒数越大，电脑行动越慢。所有电脑共用此速度，各方产兵和行军速度不变。</p>
-        <div class="presets" role="group" aria-label="速度预设">
+        <h2 id="paceTitle">电脑难度与速度</h2>
+        <p>简单优先就近扩张，普通会预测增援，困难还会多点集火。自定义时间使用普通策略。各方产兵和行军速度不变。</p>
+        <div class="presets" role="group" aria-label="难度预设">
             <button type="button" data-pace="easy">简单</button>
             <button type="button" data-pace="normal">普通</button>
             <button type="button" data-pace="hard">困难</button>
@@ -225,8 +220,8 @@
         <p>你控制蓝方。首次派兵或设置持续派兵路线后开始计时。占领全部节点且没有敌军在途时获胜。己方在途部队不影响胜利。每台电脑独立行动，彼此也会交战。</p>
         <h3>选择地图</h3>
         <p>点顶部地图名，选择预设地图或输入种子生成随机地图。蓝点是你的出生点。随机地图开局后可收藏页面地址，按相同参数重玩。「初次交锋」还可在顶部切换对战方数。</p>
-        <h3>电脑操作速度</h3>
-        <p>点战况栏的速度按钮，可选简单、普通、困难，或用滑块自定义速度。默认「普通」，电脑在计时开始 1 秒后行动，此后每台每 2 秒最多派一批。设置时自动暂停，重开保留选择。</p>
+        <h3>电脑难度与速度</h3>
+        <p>点战况栏的难度按钮选择预设。简单就近扩张，普通预测增援，困难会协同进攻。默认「普通」，电脑在计时开始 1 秒后行动，此后每台每 2 秒最多派一批。滑块调到预设以外的时间时使用普通策略。设置时自动暂停，重开保留选择。</p>
         <h3>沿线派兵</h3>
         <p>点选蓝方节点，再点相邻节点，或按住起点拖到目标，看到箭头后松手。点空白或按 Esc 取消。</p>
         <p>选起点前后都能切换派兵方式。数字键 1～4 对应四档比例，5 对应持续派兵。只有 100% 能派出最后一兵。派兵、取消或暂停后保留当前方式。</p>

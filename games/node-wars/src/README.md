@@ -20,17 +20,54 @@
 
 普通脚本按依赖顺序使用 `defer`。浏览器下将自有模块挂在同一个 `NodeWars` 命名空间，纯逻辑文件同时导出 CommonJS 接口，沿用[五子棋规则模块](../../gobang/rules.js)的做法。图查询和随机数函数由调用方传入。规则、引擎和 AI 不访问 DOM、存储或浏览器的全局库对象。
 
-## 第三阶段运行方式
+## 第四阶段运行方式
 
 - `maps.build(graphlib, data)` 接收 `maps.presets` 中的一张地图或生成器的返回值，省略数据时构建「初次交锋」。`maps.starts[2]`、`maps.starts[3]`、`maps.starts[4]` 保留七节点战场的固定出生点。换图时重建图索引与 SVG，重开复用当前地图和出生点。
 - `engine.create(map, seed)` 从 `map.spawns` 读取 `state.sides`，为每方分配一个起点和 30 兵。蓝方 `blue` 为玩家，其余为电脑。会战种子默认取 `map.config.seed`，预设图默认为 0，可显式覆盖。
 - 页面把待执行的玩家指令暂存在 `script.js`。首次有效派兵或设线启动时钟，首令在第 0 步执行。每一步先调用 `ai.decide(state, map, schedule)`，每台电脑只读同一份步初状态并独立选择至多一条指令。把各方指令一起传给 `engine.step(state, map, orders)`。纯规则回放可省略电脑决策。
-- `pace` 保存玩家选择的开局等待 `first` 和行动间隔 `interval`，单位为模拟步。`ai.paces` 的三个预设分别为简单 `easy`（90、120）、默认普通 `normal`（30、60）和困难 `hard`（30、30）。
+- `pace` 保存策略 `level`、开局等待 `first` 和行动间隔 `interval`，时间单位为模拟步。`ai.paces` 的三个预设分别为简单 `easy`（90、120）、默认普通 `normal`（30、60）和困难 `hard`（30、30）。页面根据两个时间匹配预设，其他组合使用普通策略。测试可传入相同的时间和不同的 `level` 隔离策略差异。
 - 重开时用所选 `pace` 初始化本局 `schedule`。中途应用设置时调用 `ai.reschedule(schedule, pace, state.tick)`，首次决策后改变间隔会用 `start` 标记下一次决策步号。回放需记录初始设置和每次应用的步号与参数。
 - 指令示例为 `{ tick: 0, sequence: 0, action: "send", side: "blue", from: "A", to: "B", ratio: 50 }`。只传当步的指令。引擎原地推进状态并返回本步事件，终局后再次调用返回空数组。可参考[固定步号回放](../../../tests/unit/node-wars.test.js)。
 - `ui.mode` 为 25、50、75、100 或 `"supply"`，按钮和数字键 1～5 使用同一个选择状态。完成指令、取消选点和暂停时保留方式，重开恢复 50。切换方式不改变已设路线。
 - 设置持续派兵使用 `action: "supply"`，撤销使用 `action: "stop"`，都不需要比例，撤销时只需指定起点。成功设置后起点持有 `supply: { to, next }`。变更目标重置周期，重复选择同一目标保留周期。拒绝设置时保留原路线。只有起点失守时引擎才清除这条路线并发出 `cut` 事件。目标归属变化只影响路线颜色和抵达结算。
 - 相向行军的标记分列路线两侧，显示偏移不影响行军时间。行军数量在 `intercept` 后更新。倍速和偏好存储按[阶段计划](../docs/progress.md)后续接入。
+
+## 无页面回放与对战
+
+在仓库根目录使用 Node.js 22 或以上版本运行[对战脚本](../../../scripts/node-wars.js)。直接复用游戏的本地库、地图、AI 和引擎。
+
+```sh
+node scripts/node-wars.js baseline
+node scripts/node-wars.js suite --summary
+node scripts/node-wars.js review --summary
+node scripts/node-wars.js replay match.json
+```
+
+- `baseline` 使用当前策略跑[第三阶段发现的四组输入](../docs/acceptance.md#第四阶段回归基线)。`repeated` 比较旧循环的两帧，`routes` 统计末十分钟的派兵方向。早于观察窗口终局时，缺失的快照和空统计表示未进入该窗口。
+- `suite` 轮换出生点并比较难度和先手。`review` 换一组对战种子并反转先手。详见[评估配置与结果](../docs/progress.md#第四阶段记录)。去掉 `--summary` 后每行是一局 JSON，可把任意一行保存成 `match.json` 供 `replay` 复跑。原始计时单位为步，汇总为秒。胜场按同档出生点或混合档阵营分组，均长只计已结束局。高驻军 `high` 按阵营和节点记录峰值、收到的友军批数、出发批数及最后一次出发步。
+- `replay` 输出步初指令 `orders`、实际出发和幸存抵达的批次、易主事件、摘要与终局状态。固定各方指令时，把输出的 `orders` 放回原配置，并删掉 `bots`。保留 `bots` 时，相应阵营会在每个决策步额外自主发令。也可在 Node 中调用 `run(config, true)` 获取相同对象。
+
+例如将以下内容存为 UTF-8 的 `match.json`，即可重放困难档的「三足鼎立」。省略 `spectator` 时按页面的蓝方胜负规则结算。
+
+```json
+{
+    "map": "triad", "seed": 0, "limit": 36000,
+    "bots": { "orange": "hard", "purple": "hard" },
+    "orders": [
+        { "tick": 0, "sequence": 0, "side": "blue", "action": "send", "from": "A", "to": "B", "ratio": 50 }
+    ]
+}
+```
+
+地图可用预设 ID、`"line"` 或五项随机图参数对象。外层 `seed` 是对战种子，默认沿用地图种子。可用 `initial` 按节点 ID 覆盖初值，值为 `[owner, troops, progress]`。电脑互战时设 `spectator: true` 并在 `bots` 中列出所有阵营，值为预设名或时间与策略对象。`rotate` 表示按蓝、橙、紫、红的顺序将出生位置循环左移几位。脚本调用 `ai.decide(state, map, schedule, [side])`，等所有阵营都选完再推进一步。`engine.create(map, seed, true)` 启用旁观结算，蓝方淘汰后继续，直到一方满足全图胜利条件或全灭平局。达到 `limit` 只在摘要标记 `timeout`，不改写 `state.result`。
+
+## 电脑如何决策
+
+引擎记录最近一次易主步 `lastCapture` 和每点的 `contests`。只保留近期连续易主数和各方最后一次抵达结果，易主后清除该点的旧失败次数。局部选择用种子、阵营、决策时间和目标计算偏好，不共享地图生成器或改动战斗平手排序。
+
+预测按抵达步分组，两次抵达之间补算产兵，同步会战复用 `rules.resolve`。保留首次失守时刻。困难档还会用抽兵后的驻军重新预测，并试算两处兵源相隔一个决策周期出兵的结果。预测以当前可见的行军批次为准，途中拦截和后续新指令会改变结果，每轮重算。
+
+连续打平会暂时降低目标得分。短期反复易主时，电脑参考邻近敌军的路程和兵力，先集结再进攻。长时间没有易主时扩大候选范围，允许尝试消耗守军。调兵以仍有缺口的前线为源，沿己方子图按行军步数运行多源 Dijkstra。每个安全后方点只向下一跳发送现有驻军，扣除前线和中途已有的支援。下一轮重建路径。
 
 ## 数据约定
 

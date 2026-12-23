@@ -20,8 +20,8 @@ body {
     font-size: 17px;
 }
 
-.game-heading, .map-toolbar, .objective, .order-hint, .ratio-title, .sides,
-.sides h2, .score, .actions, dialog form, button {
+.game-heading, .map-toolbar, .objective, .order-hint, .ratio-title,
+.sides h2, .actions, dialog form, button {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -498,29 +498,9 @@ button.primary:hover:enabled {
 
 #forces {
     display: grid;
-    grid-template-columns: minmax(116px, 1.25fr) 1fr .8fr 1fr;
+    grid-template-columns: minmax(78px, 1.2fr) 1fr .8fr minmax(52px, 1fr);
     align-items: center;
     gap: 3px 6px;
-}
-
-#forces.multiple {
-    grid-template-columns: minmax(78px, 1.2fr) 1fr .8fr minmax(52px, 1fr);
-}
-
-#forces.multiple #aiPace {
-    grid-area: 1 / 1;
-    justify-self: start;
-    padding-inline: 5px;
-    gap: 3px;
-}
-
-#forces.multiple #aiPace::before {
-    content: "电脑";
-    font-size: 12px;
-}
-
-.multiple #aiPace .icon {
-    display: none;
 }
 
 .ratio-title {
@@ -557,7 +537,9 @@ button.primary:hover:enabled {
 }
 
 #aiPace {
-    gap: 4px;
+    grid-area: 1 / 1;
+    justify-self: start;
+    gap: 3px;
     font-size: 13px;
     font-weight: 600;
     border: 1px solid #eed5be;
@@ -565,13 +547,8 @@ button.primary:hover:enabled {
     background: #fff7ef;
     color: #924618;
     min-height: 32px;
-    padding-inline: 7px;
+    padding-inline: 5px;
     white-space: nowrap;
-}
-
-#aiPace .icon {
-    width: 15px;
-    height: 15px;
 }
 
 #aiPace:hover {
@@ -609,7 +586,7 @@ button.primary:hover:enabled {
     gap: 4px;
 }
 
-.multiple .eliminated::after {
+.sides .eliminated::after {
     content: "淘汰";
     font-size: 11px;
     font-weight: 500;
@@ -982,42 +959,6 @@ body:has(dialog[open]) .overlay {
 }
 
 @media (min-width: 921px) {
-    #forces:not(.multiple) {
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        align-items: stretch;
-        gap: 10px;
-    }
-
-    #forces:not(.multiple) :is(.sides, .score) {
-        display: flex;
-        justify-content: space-between;
-    }
-
-    .sides .orange::before {
-        order: 1;
-    }
-
-    .multiple .sides .orange::before {
-        order: 0;
-    }
-
-    #forces:not(.multiple) .score [data-stat] {
-        min-width: 3ch;
-        font-size: 19px;
-        text-align: right;
-    }
-
-    #forces:not(.multiple) .score .blue {
-        order: -1;
-        text-align: left;
-    }
-
-    #forces:not(.multiple) .score strong[data-stat] {
-        font-size: 34px;
-    }
-
     .balance {
         height: 9px;
         margin-bottom: 6px;
@@ -1378,16 +1319,16 @@ body:has(dialog[open]) .overlay {
         padding-block: 6px;
     }
 
-    #forces.multiple {
+    #forces {
         gap: 1px 0;
     }
 
-    .multiple .sides h2 {
+    .sides h2 {
         font-size: 14px;
         line-height: 1.2;
     }
 
-    .multiple .balance {
+    .balance {
         margin-top: 0;
     }
 

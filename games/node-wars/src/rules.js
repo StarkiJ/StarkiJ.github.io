@@ -95,9 +95,13 @@
     function outcome(state) {
         const stats = statistics(state);
         const count = Object.keys(state.nodes).length;
-        if (stats.blue.nodes === count && state.armies.every(army => army.side === "blue")) return "victory";
-        if (stats.blue.nodes || stats.blue.troops) return null;
-        return Object.values(stats).some(side => side.nodes || side.troops) ? "defeat" : "draw";
+        const winner = state.sides.find(side => stats[side].nodes === count &&
+            state.armies.every(army => army.side === side));
+        if (!Object.values(stats).some(side => side.nodes || side.troops)) return "draw";
+        // A spectator keeps watching the remaining computers after blue falls.
+        if (state.spectator) return winner ?? null;
+        if (winner === "blue") return "victory";
+        return stats.blue.nodes || stats.blue.troops ? null : "defeat";
     }
 
     const rules = { HZ, LIMIT, RATIOS, sendCount, dispatch, supplyError, producing, production, resolve, statistics, outcome };

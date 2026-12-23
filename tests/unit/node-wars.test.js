@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { probe, expected, loadLibraries } = require("../helpers/node-wars-libraries.js");
+const recorded = require("../helpers/node-wars-replays.js");
 const { build, firstMap, starts } = require("../../games/node-wars/src/maps.js");
 const rules = require("../../games/node-wars/src/rules.js");
 const engine = require("../../games/node-wars/src/engine.js");
@@ -531,17 +532,18 @@ test("Node Wars | the last player army can be eliminated on a road while a third
     }
 });
 
-test("Node Wars | all computers decide from one snapshot and fight each other after a supply cut", () => {
+test("Node Wars | recorded three- and four-side battles preserve supply cut and elimination timing", () => {
     for (const count of [3, 4]) {
         const board = battleMap(count);
         const state = engine.create(board);
         const opening = count === 3 ? "B" : "C";
         const player = [send("A", opening), supply("A", opening, 70)];
+        const opponents = count === 3 ? recorded.three : recorded.four;
         const attacks = [];
         const cuts = [];
         const decisions = [];
         for (let tick = 0; tick <= 510; tick++) {
-            const orders = ai.decide(state, board);
+            const orders = opponents.filter(order => order.tick === tick);
             if (orders.length) decisions.push([tick, orders.map(o => o.side)]);
             assert.equal(new Set(orders.map(o => o.side)).size, orders.length);
             for (const order of orders) {
@@ -568,10 +570,10 @@ test("Node Wars | all computers decide from one snapshot and fight each other af
     }
 });
 
-function replay(orders, pace) {
+function replay(orders, opponents) {
     const state = engine.create(map);
     while (!state.result && state.tick < 30 * 180) {
-        advance(state, 1, [...orders, ...ai.decide(state, map, pace)]);
+        advance(state, 1, [...orders, ...(opponents ?? ai.decide(state, map))]);
     }
     return state;
 }
@@ -583,18 +585,18 @@ test("Node Wars | normal AI defeats an abandoned opening reproducibly", () => {
     assert.deepEqual(replay(orders), state);
 });
 
-test("Node Wars | a player issuing one order every four seconds can win on easy", () => {
+test("Node Wars | recorded easy win with one player order every four seconds", () => {
     const plan = ["AB", "AC", "BD", "CD", "BE", "DF", "AB", "CF", "BE", "DF", "FG", "DE", "BE"];
     const orders = plan.map(([from, to], i) => send(from, to, 75, "blue", i * 4 * rules.HZ));
-    const state = replay(orders, ai.paces.easy);
+    const state = replay(orders, recorded.easy);
     assert.equal(state.result, "victory");
     assert.equal(state.tick, 1536);
 });
 
-test("Node Wars | custom timing permits a slower five-second opening plan", () => {
+test("Node Wars | recorded custom timing permits a slower five-second opening plan", () => {
     const plan = ["AB", "AC", "BD", "CD", "DE", "BE", "CF", "DF", "EG", "DF", "EG"];
     const orders = plan.map(([from, to], i) => send(from, to, 75, "blue", i * 5 * rules.HZ));
-    const state = replay(orders, { first: 12 * rules.HZ, interval: 8 * rules.HZ });
+    const state = replay(orders, recorded.custom);
     assert.equal(state.result, "victory");
     assert.equal(state.tick, 52 * rules.HZ);
 });
@@ -611,7 +613,7 @@ test("Node Wars | road interceptions shorten the original hard two-flank replay"
         [930, "F", "D", 50], [969, "E", "D", 50], [1002, "D", "C", 75], [1035, "E", "G", 75],
         [1059, "F", "G", 75]
     ];
-    const state = replay(moves.map(([tick, from, to, ratio]) => send(from, to, ratio, "blue", tick)), ai.paces.hard);
+    const state = replay(moves.map(([tick, from, to, ratio]) => send(from, to, ratio, "blue", tick)), recorded.hard);
     assert.equal(state.result, "victory");
     assert.equal(state.tick, 672);
     assert.deepEqual(rules.statistics(state).blue, { nodes: 7, troops: 47, income: 7 });

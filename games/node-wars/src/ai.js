@@ -2,75 +2,237 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, LIMIT, sendCount } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const { HZ, LIMIT, sendCount, resolve } = commonJs ? require("./rules.js") : NodeWars.rules;
     const paces = {
-        easy: { first: 3 * HZ, interval: 4 * HZ },
-        normal: { first: HZ, interval: 2 * HZ },
-        hard: { first: HZ, interval: HZ }
+        easy: { first: 3 * HZ, interval: 4 * HZ, level: "easy" },
+        normal: { first: HZ, interval: 2 * HZ, level: "normal" },
+        hard: { first: HZ, interval: HZ, level: "hard" }
     };
 
-    function expectedGarrison(node, steps) {
-        if (!node.owner || node.troops >= LIMIT) return node.troops;
-        return Math.min(LIMIT, node.troops + Math.floor((node.progress + steps) / HZ));
-    }
-
-    // tick is the next unprocessed step. Once the opening is over, keep its
-    // original boundary even when the player changes the interval repeatedly.
+    // Preserve the opening boundary when changing the interval after the first turn.
     function reschedule(current, next, tick) {
         if (tick <= current.first) return { ...next, first: Math.max(tick, next.first) };
-        if (current.interval === next.interval) return current;
-        return { first: current.first, interval: next.interval, start: tick + next.interval };
+        const start = current.interval === next.interval ? current.start : tick + next.interval;
+        return { ...next, first: current.first, start };
     }
 
-    function decide(state, map, schedule = paces.normal) {
+    function decide(state, map, schedule = paces.normal, sides) {
         const { first, interval, start = first } = schedule;
         if (state.result || state.tick < start || (state.tick - start) % interval !== 0) return [];
-        return state.sides.filter(side => side !== "blue").map(side => decideFor(state, map, side)).filter(Boolean);
+        const computers = sides ?? state.sides.filter(side => side !== "blue");
+        return computers.map(side => decideFor(state, map, side, schedule)).filter(Boolean);
     }
 
-    function decideFor(state, map, side) {
-        const { nodes, armies, tick } = state;
+    // Independent, reproducible choices. No shared generator or dependency on bot order.
+    function preference(seed, side, tick, key) {
+        let n = seed >>> 0;
+        for (const ch of side + ":" + tick + ":" + key) n = Math.imul(n ^ ch.charCodeAt(0), 16777619);
+        n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+        return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    }
+
+    function grow(node, steps) {
+        if (!node.owner || node.troops >= LIMIT) return { ...node, progress: 0 };
+        const elapsed = node.progress + steps;
+        const troops = Math.min(LIMIT, node.troops + Math.floor(elapsed / HZ));
+        return { ...node, troops, progress: troops === LIMIT ? 0 : elapsed % HZ };
+    }
+
+    // Merge waves at the same ETA. A late recapture does not prevent an earlier loss.
+    function predict(state, node, armies, until = Infinity) {
+        let current = node;
+        let tick = state.tick;
+        let lost = Infinity;
+        const sorted = armies.filter(a => a.arrival <= until).sort((a, b) => a.arrival - b.arrival);
+        for (let i = 0; i < sorted.length;) {
+            const arrival = sorted[i].arrival;
+            const wave = [];
+            while (sorted[i]?.arrival === arrival) wave.push(sorted[i++]);
+            const battle = resolve(grow(current, arrival - tick), wave, state.seed, arrival);
+            current = { ...battle, id: node.id };
+            if (current.owner !== node.owner) lost = Math.min(lost, arrival);
+            tick = arrival;
+        }
+        if (Number.isFinite(until)) current = grow(current, until - tick);
+        return { ...current, lost };
+    }
+
+    // Multi-source Dijkstra on friendly roads. Each rear post serves the closest
+    // requesting front. Rebuild after every turn so captured relays cannot be used.
+    function reinforce(posts, map, offer) {
+        const open = new Set();
+        for (const post of posts.values()) {
+            if (post.need > 0) {
+                post.distance = 0;
+                post.front = post;
+                open.add(post);
+            }
+        }
+        while (open.size) {
+            let next;
+            for (const p of open) if (!next || p.distance < next.distance) next = p;
+            open.delete(next);
+            for (const id of next.neighbors) {
+                const post = posts.get(id);
+                if (!post || post.border || post.lost < Infinity) continue;
+                const distance = next.distance + map.steps(id, next.id);
+                if (distance >= post.distance) continue;
+                Object.assign(post, { distance, next, front: next.front });
+                open.add(post);
+            }
+        }
+        for (const post of posts.values()) {
+            if (!post.next || post.troops < 6 || post.support || !post.ratios.length) continue;
+            let need = post.front.need;
+            for (let p = post.next; p !== post.front; p = p.next) {
+                // In transit to a relay is reserved, never spendable there until arrival.
+                need -= p.support + Math.max(0, p.troops - 5);
+            }
+            if (need <= 0 || post.next.support) continue;
+            const ratio = post.ratios.findLast(r => sendCount(post.troops, r) >= need) ?? post.ratios[0];
+            const useful = Math.min(need, sendCount(post.troops, ratio));
+            const pressure = post.troops >= LIMIT ? 20 : 0;
+            offer(post.id, post.next.id, ratio, 60 + Math.min(80, useful) + pressure - post.distance / HZ);
+        }
+    }
+
+    function assessPosts(state, map, side, hard, arrivals) {
+        const { nodes } = state;
+        const posts = new Map();
+        for (const node of Object.values(nodes)) {
+            if (node.owner !== side) continue;
+            const { id, troops } = node;
+            const neighbors = map.neighbors(id);
+            const border = neighbors.some(to => nodes[to].owner !== side);
+            const waves = arrivals(id);
+            const support = waves.reduce((n, a) => n + (a.side === side ? a.troops : 0), 0);
+            const lost = waves.length ? predict(state, node, waves).lost : Infinity;
+            // Try smaller legal sends if a sortie would expose the origin.
+            const ratios = troops < 2 ? [] : [75, 50, 25].filter(ratio => {
+                const remaining = troops - sendCount(troops, ratio);
+                return !hard || !waves.length || predict(state, { ...node, troops: remaining }, waves).lost === Infinity;
+            });
+            posts.set(id, { id, troops, neighbors, border, support, lost, ratios, distance: Infinity, need: 0 });
+        }
+        return posts;
+    }
+
+    // An enemy one road beyond the objective could respond on its next turn.
+    function counterattack(nodes, map, side, to, neighbors, horizon) {
+        let rival = 0;
+        for (const id of neighbors) {
+            const enemy = nodes[id];
+            if (enemy.owner && enemy.owner !== side && map.steps(id, to) <= horizon) {
+                rival = Math.max(rival, sendCount(enemy.troops, 50));
+            }
+        }
+        return rival;
+    }
+
+    function decideFor(state, map, side, { interval, level = "normal" }) {
+        const { nodes, armies, tick, seed } = state;
+        const easy = level === "easy";
+        const hard = level === "hard";
+        const incoming = new Map();
+        for (const army of armies) {
+            if (!incoming.has(army.to)) incoming.set(army.to, []);
+            incoming.get(army.to).push(army);
+        }
+        const arrivals = id => incoming.get(id) ?? [];
+        const bias = key => preference(seed, side, tick, key);
+        const stalled = tick - state.lastCapture > (12 + bias("wait") * 10) * HZ;
+        // Keep a consistent willingness to save for a larger assault over several turns.
+        const patience = preference(seed, side, Math.floor(tick / (60 * HZ)), "rally");
         let best = null;
         let bestScore = 0;
-        for (const source of Object.values(nodes)) {
-            if (source.owner !== side || source.troops < 2) continue;
-            const from = source.id;
-            const neighbors = map.neighbors(from);
-            const rear = neighbors.every(id => nodes[id].owner === side);
+        function offer(from, to, ratio, score) {
+            score += bias(from + ":" + to) * (stalled ? 12 : 0.25);
+            if (score <= bestScore) return;
+            bestScore = score;
+            best = { action: "send", tick, sequence: 0, side, from, to, ratio };
+        }
+
+        const posts = assessPosts(state, map, side, hard, arrivals);
+        const joint = new Map();
+        for (const post of posts.values()) {
+            const { id: from, troops, neighbors, ratios } = post;
+            const ratio = ratios[0];
+            const strength = sendCount(troops, ratio);
+            let desired = Infinity;
             for (const to of neighbors) {
                 const target = nodes[to];
                 const steps = map.steps(from, to);
-                const incoming = armies.filter(army => army.to === to);
-                const support = incoming.filter(army => army.side === side).reduce((n, a) => n + a.troops, 0);
-                const threat = incoming.filter(army => army.side !== side).reduce((n, a) => n + a.troops, 0);
-                const defenders = expectedGarrison(target, steps);
-                const strength = sendCount(source.troops, 75);
-                let score = 0;
-                let ratio = 50;
-                if (target.owner === side) {
-                    const deficit = threat - support - defenders;
-                    if (threat && deficit >= 0 && strength > deficit) {
-                        score = 400;
-                        if (sendCount(source.troops, 50) <= deficit) ratio = 75;
-                    } else if (rear && source.troops >= 6 &&
-                        map.neighbors(to).some(id => nodes[id].owner !== side)) {
-                        score = 50 + source.troops / 10;
+                const arrival = tick + steps;
+                const waves = arrivals(to);
+                const friend = posts.get(to);
+                if (friend) {
+                    if (easy || arrival > friend.lost || friend.lost === Infinity) continue;
+                    for (const r of [50, 75, 25]) {
+                        if (!ratios.includes(r)) continue;
+                        const relief = { arrival, side, troops: sendCount(troops, r) };
+                        if (predict(state, target, [...waves, relief]).lost === Infinity) {
+                            offer(from, to, r, 500 - steps / HZ);
+                            break;
+                        }
                     }
-                } else if (!target.owner) {
-                    if (support || strength <= threat) continue;
-                    score = 300 + map.neighbors(to).length * 2;
-                    if (sendCount(source.troops, 50) <= threat) ratio = 75;
-                } else if (strength > defenders + threat && !support) {
-                    score = 200 + Math.min(50, strength - defenders - threat);
-                    ratio = 75;
+                    continue;
                 }
-                score -= steps / HZ;
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = { action: "send", tick, sequence: 0, side, from, to, ratio };
+
+                const predicted = predict(state, target, waves, arrival);
+                const backed = waves.some(a => a.side === side);
+                if (predicted.owner === side || (backed && predict(state, target, waves).owner === side)) continue;
+                const defenders = predicted.troops;
+                const contest = state.contests[to];
+                const record = contest?.sides[side];
+                const misses = record && tick - record.tick < 10 * HZ ? record.misses : 0;
+                const volatile = contest?.changes >= 3 && tick - contest.changed < 15 * HZ;
+                const neighborsOfTarget = map.neighbors(to);
+                const rival = counterattack(nodes, map, side, to, neighborsOfTarget, steps + interval);
+                // Repeated changes of ownership warrant enough reserves to hold after capture.
+                const reserve = volatile ? Math.ceil((40 + rival) * (0.5 + 2 * patience)) : Math.min(15, rival);
+                desired = Math.min(desired, Math.ceil((defenders + reserve + 3) / 0.75));
+                if (!ratio) continue;
+                if (misses >= 2 && tick - record.tick < (2 + bias(to) * 6) * HZ && strength <= rival + 5) continue;
+                const regroup = volatile && strength < defenders + reserve;
+                if (regroup && !stalled && !backed && post.lost === Infinity) continue;
+                const penalty = Math.min(3, misses) * 55 + (regroup ? 190 : 0);
+                const value = (easy ? 0 : neighborsOfTarget.length * 2) - steps / HZ - penalty;
+                if (!target.owner && !backed) {
+                    if (strength <= defenders) continue;
+                    const contested = defenders > 0 || rival >= sendCount(troops, 50) || misses > 0;
+                    const send = contested || !ratios.includes(50) ? ratio : 50;
+                    const risk = easy ? 0 : Math.min(80, Math.max(0, rival - strength));
+                    offer(from, to, send, 300 + value - risk + Math.min(25, defenders) * 0.2);
+                } else if (strength > defenders) {
+                    offer(from, to, ratio, (backed ? 350 : 220) + Math.min(50, strength - defenders) + value);
+                } else if (hard && !backed) {
+                    if (!joint.has(to)) joint.set(to, []);
+                    joint.get(to).push({ from, ratio, troops: strength, side, arrival });
+                }
+                // Full opposing fronts cannot break through by waiting for more production.
+                if (stalled && target.owner && !backed && !post.support && strength >= defenders * 0.6) {
+                    offer(from, to, ratio, 160 + value + 30 * strength / (defenders + 1));
+                }
+            }
+            if (desired < Infinity && post.lost === Infinity) post.need = desired - troops - post.support;
+        }
+
+        // Send only the first wave. Next turn the actual march and any new danger
+        // are visible, so follow-up uses the same forecast as a single attack.
+        for (const [to, candidates] of joint) {
+            for (const first of candidates) {
+                for (const other of candidates) {
+                    if (other === first) continue;
+                    const second = { ...other, arrival: other.arrival + interval };
+                    const until = Math.max(first.arrival, second.arrival);
+                    const result = predict(state, nodes[to], [...arrivals(to), first, second], until);
+                    if (result.owner === side) {
+                        offer(first.from, to, first.ratio, 210 + Math.min(30, result.troops) - (until - tick) / HZ);
+                    }
                 }
             }
         }
+        reinforce(posts, map, offer);
         return best;
     }
 

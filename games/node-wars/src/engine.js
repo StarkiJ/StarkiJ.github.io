@@ -4,7 +4,7 @@
     const commonJs = typeof module === "object" && module.exports;
     const rules = commonJs ? require("./rules.js") : NodeWars.rules;
 
-    function create(map, seed = map.config?.seed ?? 0) {
+    function create(map, seed = map.config?.seed ?? 0, spectator = false) {
         const nodes = {};
         for (const { id } of map.nodes) {
             nodes[id] = { id, owner: null, troops: 0, progress: 0 };
@@ -12,7 +12,8 @@
         for (const [owner, id] of Object.entries(map.spawns)) {
             Object.assign(nodes[id], { owner, troops: 30 });
         }
-        return { tick: 0, seed, sides: Object.keys(map.spawns), nodes, armies: [], nextId: 1, result: null };
+        return { tick: 0, seed, spectator, sides: Object.keys(map.spawns), nodes, armies: [], nextId: 1,
+            lastCapture: 0, contests: {}, result: null };
     }
 
     function depart(state, army, events) {
@@ -85,6 +86,24 @@
         if (meetings.length) state.armies = state.armies.filter(army => army.troops);
     }
 
+    // Keep only the most recent public result for each side and destination.
+    function rememberBattle(state, id, previousOwner, owner, group) {
+        const tick = state.tick + 1;
+        const record = state.contests[id] ??= { changed: 0, changes: 0, sides: {} };
+        if (owner !== previousOwner) {
+            state.lastCapture = tick;
+            record.changes = state.lastCapture - record.changed <= 15 * rules.HZ ? record.changes + 1 : 1;
+            record.changed = state.lastCapture;
+            record.sides = {};
+        }
+        for (const side of new Set(group.map(army => army.side))) {
+            const previous = record.sides[side];
+            const recent = previous && tick - previous.tick <= 12 * rules.HZ;
+            const misses = owner === side ? 0 : 1 + (recent ? previous.misses : 0);
+            record.sides[side] = { tick, owner, misses };
+        }
+    }
+
     function step(state, map, orders = []) {
         if (state.result) return [];
         const events = [];
@@ -108,7 +127,8 @@
             const node = state.nodes[id];
             const { owner, troops, progress, losses } = rules.resolve(node, group, state.seed, state.tick + 1);
             results.push({ id, owner, troops, progress });
-            events.push({ type: "arrive", id, losses });
+            events.push({ type: "arrive", id, losses, armies: group, previous: node.owner });
+            rememberBattle(state, id, node.owner, owner, group);
             if (owner !== node.owner) events.push({ type: "capture", id, owner });
         }
         for (const result of results) {

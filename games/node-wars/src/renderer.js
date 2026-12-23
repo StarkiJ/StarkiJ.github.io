@@ -95,17 +95,12 @@
         layout();
 
         const forces = d3.select("#forces");
-        const pace = document.getElementById("aiPace");
         let factionCount = 0;
 
         function configureForces(sides) {
             factionCount = sides.length;
-            const multiple = factionCount > 2;
-            forces.classed("multiple", multiple);
-            const headings = forces.select(".sides").selectAll("h2").data(sides).join("h2")
-                .attr("class", side => side).text(side => !multiple && side === "orange" ? "电脑" : names[side]);
-            const paceParent = multiple ? forces : headings.filter(side => side === "orange");
-            paceParent.node().append(pace);
+            forces.select(".sides").selectAll("h2").data(sides).join("h2")
+                .attr("class", side => side).text(side => names[side]);
             forces.selectAll(".score").each(function () {
                 const key = this.dataset.key;
                 d3.select(this).selectAll("[data-stat]").data(sides).join(key === "troops" ? "strong" : "b")

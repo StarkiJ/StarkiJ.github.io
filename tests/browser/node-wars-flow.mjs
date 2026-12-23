@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { delay, evaluate, waitFor } from "./helpers/harness.mjs";
 import libraries from "../helpers/node-wars-libraries.js";
+import recorded from "../helpers/node-wars-replays.js";
 
 export async function runNodeWars(client) {
     const read = expression => evaluate(client, expression);
@@ -49,9 +50,34 @@ export async function runNodeWars(client) {
     }
 
     const paceLabel = "document.querySelector('#aiPace span').textContent";
+    async function checkForces(count) {
+        const rows = await read(`(() => {
+            const panel = document.querySelector('#forces');
+            const pace = panel.querySelector('#aiPace').getBoundingClientRect();
+            const headings = [...panel.querySelectorAll('.sides h2')];
+            return headings.map((heading, i) => {
+                const row = heading.getBoundingClientRect();
+                const cells = [...panel.querySelectorAll('.score')].map(col =>
+                    col.querySelectorAll('[data-stat]')[i].getBoundingClientRect());
+                return [heading.textContent, pace.bottom <= row.top, cells.every((cell, j) =>
+                    cell.left >= (cells[j - 1] ?? row).right && cell.top < row.bottom && cell.bottom > row.top)];
+            });
+        })()`);
+        assert.deepEqual(rows, ["我方", "橙方", "紫方", "红方"].slice(0, count).map(name => [name, true, true]));
+    }
+    // Freeze only the opposition during the two scripted supply-line scenarios.
+    // Restore live decisions before the next opening, including all pace checks.
+    const replay = orders => read(`(() => {
+        const { ai } = NodeWars;
+        const decide = ai.decide;
+        const orders = ${JSON.stringify(orders)};
+        ai.decide = state => orders.filter(order => order.tick === state.tick);
+        window.restoreNodeWarsAI = () => { ai.decide = decide; delete window.restoreNodeWarsAI; };
+    })()`);
     const paceValues = "Array.from(document.querySelectorAll('#paceDialog output'), el => el.value)";
     await wait(initial);
     assert.equal(await read(paceLabel), "普通");
+    await checkForces(2);
     assert.deepEqual(await read(`(${libraries.probe})(d3, graphlib)`), libraries.expected);
     assert.deepEqual(await read(`[document.querySelectorAll('.route').length,
         NodeWars.maps.build(graphlib).distance('G', 'A')]`), [10, 216]);
@@ -83,6 +109,7 @@ export async function runNodeWars(client) {
 
     // Start from a continuous order. Keep the mode through three links, including
     // a neutral target becoming hostile and an enemy target becoming friendly.
+    await replay(recorded.supply);
     await mouse("A");
     await key("5");
     await wait(supplyArmed + " && document.querySelector('[data-node=A].selected')");
@@ -112,6 +139,7 @@ export async function runNodeWars(client) {
     await key("5");
     await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
     await wait(supplyReady + " && " + initial);
+    await read("window.restoreNodeWarsAI()");
 
     await mouse("A");
     assert.deepEqual(await read("Array.from(document.querySelectorAll('#ratios small'), el => el.textContent)"),
@@ -218,6 +246,7 @@ export async function runNodeWars(client) {
         await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
         assert.equal(await read("document.documentElement.scrollWidth <= innerWidth"), true);
         assert.equal(await read("document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight"), true);
+        await checkForces(2);
         await touch("#aiPace");
         await wait("document.querySelector('#paceDialog').open");
         assert.deepEqual(await read(paceValues), ["8 秒", "3 秒"]);
@@ -280,6 +309,7 @@ export async function runNodeWars(client) {
         document.querySelector('#sideCount').dispatchEvent(new Event('change'))`);
     await changeSides(3);
     await wait("document.querySelector('[data-node=D].purple') && document.querySelectorAll('.sides h2').length === 3");
+    await checkForces(3);
     await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=normal]').click(); document.querySelector('#paceDialog .primary').click()");
     await wait(paceLabel + " === '普通' && document.querySelector('#phase').textContent === '待出兵'");
     await mouse("A", "B");
@@ -299,6 +329,8 @@ export async function runNodeWars(client) {
         document.querySelectorAll('#forces [data-stat=troops]').length === 4 &&
         !document.querySelector('.supply-line, .army, .eliminated')`;
     await wait(fourReady);
+    await checkForces(4);
+    await replay(recorded.four);
     await mouse("A", "C");
     await wait("document.querySelectorAll('.army:not(.blue)').length === 3");
     await wait("document.querySelector('[data-node=C].blue')");
@@ -314,15 +346,18 @@ export async function runNodeWars(client) {
     assert.equal(await read("document.querySelector('#phase').textContent"), "对战中");
     await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
     await wait(fourReady);
+    await read("window.restoreNodeWarsAI()");
     for (const [width, height] of [[320, 640], [375, 667]]) {
         await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
         await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
+        await checkForces(4);
         assert.ok(await read(`document.documentElement.scrollWidth <= innerWidth &&
             document.querySelector('#restart').getBoundingClientRect().bottom <= innerHeight`));
     }
     await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await changeSides(2);
     await wait(initial);
+    await checkForces(2);
     await runMapPicker({ client, read, wait, mouse, touch, initial });
 }
 

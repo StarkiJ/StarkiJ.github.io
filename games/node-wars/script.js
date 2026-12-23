@@ -149,7 +149,10 @@
     }
 
     function readPace() {
-        return { first: firstDelay.valueAsNumber * rules.HZ, interval: aiInterval.valueAsNumber * rules.HZ };
+        const first = firstDelay.valueAsNumber * rules.HZ;
+        const interval = aiInterval.valueAsNumber * rules.HZ;
+        return Object.values(ai.paces).find(p => p.first === first && p.interval === interval)
+            ?? { first, interval, level: "normal" };
     }
 
     function matchesPreset(button, value) {
@@ -176,7 +179,7 @@
     function showPace() {
         const name = [...presets].find(button => matchesPreset(button, pace))?.textContent ?? "自定义";
         aiPace.querySelector("span").textContent = name;
-        aiPace.title = `调整电脑操作速度（${name}）· 开局等待 ${pace.first / rules.HZ} 秒，行动间隔 ${pace.interval / rules.HZ} 秒`;
+        aiPace.title = `调整电脑难度与速度（${name}）· 开局等待 ${pace.first / rules.HZ} 秒，行动间隔 ${pace.interval / rules.HZ} 秒`;
         aiPace.setAttribute("aria-label", aiPace.title);
     }
 
