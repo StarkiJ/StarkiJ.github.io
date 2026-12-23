@@ -1,17 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const vm = require("node:vm");
-const { probe, expected } = require("../helpers/node-wars-libraries.js");
+const { probe, expected, loadLibraries } = require("../helpers/node-wars-libraries.js");
 const { build, firstMap, starts } = require("../../games/node-wars/src/maps.js");
 const rules = require("../../games/node-wars/src/rules.js");
 const engine = require("../../games/node-wars/src/engine.js");
 const ai = require("../../games/node-wars/src/ai.js");
 
-const libs = vm.createContext({});
-for (const name of ["d3", "graphlib"]) {
-    vm.runInContext(readFileSync(require.resolve("../../games/node-wars/lib/" + name + ".min.js"), "utf8"), libs);
-}
+const libs = loadLibraries();
 const map = build(libs.graphlib);
 
 function send(from, to, ratio = 50, side = "blue", tick = 0, sequence = 0) {

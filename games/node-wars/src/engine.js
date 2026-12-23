@@ -4,7 +4,7 @@
     const commonJs = typeof module === "object" && module.exports;
     const rules = commonJs ? require("./rules.js") : NodeWars.rules;
 
-    function create(map, seed = 0) {
+    function create(map, seed = map.config?.seed ?? 0) {
         const nodes = {};
         for (const { id } of map.nodes) {
             nodes[id] = { id, owner: null, troops: 0, progress: 0 };
