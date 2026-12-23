@@ -1,0 +1,312 @@
+#board {
+    width: 100%;
+    /* Reserve the final height before the responsive SVG coordinates update. */
+    --board-layout: wide;
+    --board-height: 480;
+    aspect-ratio: 900 / var(--board-height);
+    display: block;
+    overflow: clip;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#board.zoomed {
+    cursor: grab;
+}
+
+#board.panning {
+    cursor: grabbing;
+}
+
+#board.expanded {
+    --board-height: 530;
+}
+
+#board.expanded .shape {
+    transform: none;
+}
+
+#board.compact .letter {
+    font-size: 25px;
+    transform: translateY(2px);
+}
+
+#board.compact .troops {
+    font-size: 36px;
+    transform: translateY(3px);
+}
+
+#board.compact .token text, #board.compact .duration text {
+    font-size: 23px;
+}
+
+#board text {
+    text-anchor: middle;
+    font-size: 18px;
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-weight: 750;
+}
+
+#board g {
+    pointer-events: none;
+}
+
+.route .border {
+    stroke: #fffef1;
+    stroke-width: 13;
+}
+
+.route .road {
+    stroke: #b4bf9f;
+    stroke-width: 8;
+}
+
+.route .trail {
+    stroke: #f9f6d9;
+    stroke-width: 3;
+    stroke-dasharray: 4 12;
+    stroke-linecap: round;
+}
+
+.route.active .road {
+    stroke: #58a3ee;
+}
+
+.route.active .trail {
+    stroke: #fff;
+}
+
+.route.intercept .border {
+    stroke: #b74424;
+    stroke-dasharray: 8 7;
+    stroke-width: 18;
+}
+
+.impact {
+    fill: none;
+}
+
+.recent:not(.selected, .target) .impact {
+    stroke: var(--accent, #7a5324);
+    stroke-width: 5;
+    animation: mark-arrival .45s ease-out;
+}
+
+.recent.combat .impact {
+    stroke-dasharray: 9 4;
+}
+
+@keyframes mark-arrival {
+    from { transform: scale(.8); opacity: .25; }
+    65% { transform: scale(1.16); }
+}
+
+.supply-line {
+    fill: none;
+    stroke: #175bbd;
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 1px 1px white);
+}
+
+.supply-line line {
+    stroke-dasharray: 10 10;
+}
+
+.supply-line path {
+    stroke-width: 7;
+}
+
+.supply-line.attacking {
+    stroke: #c52337;
+}
+
+.aim, .duration {
+    display: none;
+}
+
+.aim.visible, .duration.active {
+    display: block;
+}
+
+.aim line {
+    stroke: var(--blue);
+    stroke-width: 5;
+    stroke-dasharray: 10 7;
+    stroke-linecap: round;
+}
+
+.aim path {
+    fill: var(--blue);
+}
+
+.aim.snapped line {
+    stroke-width: 8;
+    stroke-dasharray: none;
+}
+
+.duration text {
+    fill: #1a568f;
+    paint-order: stroke;
+    stroke: #fcfff8;
+    stroke-width: 7;
+    stroke-linejoin: round;
+}
+
+.blue {
+    --accent: var(--blue);
+    --rim: #174caa;
+    --core: #357cef;
+}
+
+.orange {
+    --accent: var(--orange);
+    --rim: #b75320;
+    --core: #e86925;
+}
+
+.purple {
+    --accent: #8c54ce;
+    --rim: #60349a;
+    --core: #915acc;
+}
+
+.rose {
+    --accent: #ce395c;
+    --rim: #a12242;
+    --core: #da4061;
+}
+
+.neutral {
+    --rim: #a3b09b;
+    --core: #fffef6;
+}
+
+.point {
+    outline: none;
+}
+
+.point .hit {
+    fill: transparent;
+    pointer-events: all;
+}
+
+.point.blue {
+    cursor: grab;
+}
+
+.point.selected {
+    cursor: grabbing;
+}
+
+.point.target {
+    cursor: pointer;
+}
+
+.counter {
+    filter: drop-shadow(0 5px 3px #3e613531);
+    transition: transform .12s ease-out;
+}
+
+.point .base {
+    fill: var(--rim);
+    stroke: var(--rim);
+    stroke-width: 3;
+    transform: translateY(5px);
+}
+
+.point .face {
+    stroke: #fff;
+    stroke-width: 4;
+    fill: var(--core);
+}
+
+.point.neutral .face {
+    stroke: #c3cfb9;
+    stroke-width: 3;
+}
+
+.point:is(.orange, .purple, .rose) .round, .point:not(.orange) .hex,
+.point:not(.purple) .square, .point:not(.rose) .pentagon {
+    display: none;
+}
+
+#board .letter {
+    fill: white;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+#board .troops {
+    fill: white;
+    font-size: 32px;
+    font-weight: 800;
+}
+
+#board .neutral .letter {
+    fill: #617364;
+}
+
+#board .neutral .troops {
+    fill: #33483f;
+}
+
+.point .ring {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 3;
+}
+
+.point.target .ring {
+    stroke: #3377d4;
+    stroke-dasharray: 6 5;
+}
+
+.point.selected .ring, .point.aimed .ring, .point:focus-visible .ring {
+    fill: #8ccfff45;
+    stroke: #1b65d4;
+    stroke-width: 4;
+    stroke-dasharray: none;
+}
+
+.point.selected .counter {
+    transform: translateY(3px);
+}
+
+.point.aimed .counter {
+    transform: translateY(-3px) scale(1.06);
+}
+
+.point:focus-visible .ring {
+    stroke: #172e59;
+    stroke-width: 5;
+    stroke-dasharray: 4 3;
+}
+
+@media (hover: hover) {
+    .point.blue:not(.selected):not(.aimed):hover .counter {
+        transform: translateY(-4px);
+    }
+}
+
+.token {
+    fill: var(--accent);
+    filter: drop-shadow(0 2px 2px #37533c3b);
+}
+
+.token path {
+    stroke: white;
+    stroke-width: 3;
+    stroke-linejoin: round;
+}
+
+.token text {
+    fill: white;
+}
+
+.opposing .token {
+    transform: translateY(23px);
+}

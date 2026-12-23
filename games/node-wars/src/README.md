@@ -13,9 +13,12 @@
 | [engine.js](core/engine.js) | 创建和推进对局，统一修改状态并返回事件 |
 | [ai.js](core/ai.js) | 从步初局势生成各电脑的指令 |
 | [input.js](ui/input.js) · [viewport.js](ui/viewport.js) | Pointer Events、键盘、D3 视图变换及命中坐标换算 |
-| [renderer.js](ui/renderer.js) | 更新 SVG 与战况表，按路线或节点合并战斗事件 |
+| [renderer.js](ui/renderer.js) | 战场布局、派兵预览、SVG 绘制与行军插值 |
+| [feedback.js](ui/feedback.js) | 合并战报，更新操作提示、战况与结算 |
 | [clock.js](clock.js) · [preferences.js](preferences.js) | 固定步长、倍速与帧调度，开局偏好校验和读写 |
 | [script.js](../script.js) | 创建对局、暂存玩家指令、处理弹窗、暂停与重开 |
+
+[页面布局](../styles/layout.css)、[战场图形](../styles/battlefield.css)和[响应式样式](../styles/responsive.css)按此顺序加载。战场高度与窄屏模式由 CSS 决定，绘制和命中共用同一套 SVG 坐标。
 
 ## 时间与结算
 

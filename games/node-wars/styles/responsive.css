@@ -1,0 +1,548 @@
+@media (min-width: 921px) {
+    .balance {
+        height: 9px;
+        margin-bottom: 6px;
+    }
+}
+
+@media (max-width: 920px) {
+    .war-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto;
+        gap: 12px;
+    }
+
+    .war-shell {
+        max-width: 740px;
+        padding-top: 16px;
+    }
+
+    .game-heading {
+        margin-bottom: 14px;
+    }
+
+    .panel {
+        padding: 12px 16px;
+    }
+
+    .battlefield {
+        grid-row: 2;
+    }
+
+    .orders {
+        display: grid;
+        gap: 10px;
+    }
+
+    #ratios {
+        grid-template-columns: repeat(4, 1fr);
+        margin: 0;
+    }
+
+    #ratios button {
+        font-size: 14px;
+        gap: 3px;
+        flex-wrap: wrap;
+        align-content: center;
+        line-height: 1.2;
+    }
+
+    .actions button {
+        padding: 0 4px;
+        white-space: nowrap;
+    }
+
+    .actions {
+        grid-template-columns: repeat(4, 1fr);
+    }
+
+    .actions:has(#stopSupply[hidden]) #supply {
+        grid-column: span 2;
+    }
+}
+
+@media (min-width: 641px) and (max-width: 920px) {
+    .war-shell {
+        padding-top: 10px;
+    }
+
+    .war-layout {
+        gap: 8px;
+    }
+
+    .panel {
+        padding-block: 8px;
+    }
+
+    .map-toolbar {
+        padding-top: 10px;
+    }
+
+    .order-hint {
+        margin-bottom: 10px;
+    }
+
+    .orders {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .ratio-title {
+        grid-column: 1 / -1;
+    }
+
+    .actions {
+        font-size: 14px;
+    }
+
+    .actions:has(#stopSupply:not([hidden])) .icon {
+        display: none;
+    }
+}
+
+@media (max-width: 640px) {
+    .war-shell {
+        width: calc(100% - 20px);
+        padding: 12px 0 16px;
+    }
+
+    .game-heading {
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+
+    #sideCount, #chooseMap {
+        font-size: 13px;
+        padding-inline: 4px;
+        gap: 2px;
+    }
+
+    #mapInfo {
+        font-size: 12px;
+    }
+
+    #mapDialog {
+        padding: 15px;
+        max-height: 95dvh;
+    }
+
+    #mapDialog h2 {
+        font-size: 20px;
+    }
+
+    .map-modes {
+        margin: 10px 0;
+    }
+
+    #mapList:not([hidden]) {
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+    }
+
+    #mapList button {
+        padding: 6px;
+        font-size: 14px;
+    }
+
+    #mapList svg {
+        height: clamp(50px, 10dvh, 90px);
+        margin-bottom: 3px;
+    }
+
+    #randomOptions:not([hidden]) {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    #randomPreview {
+        height: clamp(84px, 18dvh, 180px);
+    }
+
+    .map-preview {
+        min-height: calc(clamp(84px, 18dvh, 180px) + 32px);
+        display: grid;
+        align-content: center;
+    }
+
+    #mapDialog form {
+        margin-top: 12px;
+        flex-wrap: wrap;
+    }
+
+    #mapHint {
+        width: 100%;
+    }
+
+    .map-fields {
+        gap: 6px;
+    }
+
+    .map-fields input, .map-fields select {
+        margin-top: 0;
+    }
+
+    .overlay-panel {
+        padding: 16px;
+    }
+
+    .result-actions button {
+        padding-inline: 10px;
+    }
+
+    .actions {
+        gap: 5px;
+        font-size: 14px;
+    }
+
+    #help {
+        padding: 0 8px;
+        font-size: 13px;
+        gap: 4px;
+    }
+
+    .war-layout {
+        gap: 10px;
+    }
+
+    .panel {
+        border-radius: 15px;
+        padding: 10px 14px;
+    }
+
+    #forces {
+        gap: 2px 0;
+    }
+
+    .score span {
+        font-size: 12px;
+    }
+
+    .sides h2 {
+        gap: 4px;
+    }
+
+    #aiPace {
+        padding-inline: 4px;
+        gap: 2px;
+        font-size: 12px;
+    }
+
+    #paceDialog {
+        padding: 18px;
+    }
+
+    .score [data-stat], .sides h2, .orders h2 {
+        font-size: 15px;
+    }
+
+    .orders {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+    }
+
+    #ratios {
+        gap: 5px;
+    }
+
+    #ratios button {
+        min-height: 46px;
+    }
+
+    #ratios small {
+        width: 100%;
+    }
+
+    .pie {
+        width: 13px;
+        height: 13px;
+    }
+
+    .map-toolbar {
+        padding: 10px 10px 0;
+    }
+
+    .objective {
+        display: none;
+    }
+
+    .viewport-tools {
+        margin-right: auto;
+    }
+
+    .viewport-tools button, #speed {
+        min-height: 34px;
+        min-width: 36px;
+        padding: 0 5px;
+        font-size: 13px;
+    }
+
+    #speed {
+        min-width: 39px;
+        margin: 0 5px;
+        font-size: 15px;
+    }
+
+    .objective, #phase, #timer, .order-hint {
+        padding: 0 9px;
+        height: 30px;
+        font-size: 12px;
+        gap: 4px;
+    }
+
+    #phase {
+        padding-right: 0;
+    }
+
+    #timer {
+        font-size: 14px;
+    }
+
+    .order-hint {
+        line-height: 1.2;
+        text-align: center;
+        margin-bottom: 10px;
+    }
+
+    #board {
+        --board-layout: narrow;
+        --board-height: 646;
+    }
+
+    #board.expanded {
+        --board-height: 790;
+    }
+
+    .shape {
+        transform: scale(1.42);
+    }
+
+    .token {
+        transform: scale(1.16);
+    }
+
+    .opposing .token {
+        transform: translateY(27px) scale(1.16);
+    }
+
+    #board .token text {
+        font-size: 21px;
+    }
+
+    #board .duration text {
+        font-size: 28px;
+    }
+
+    #board .letter {
+        font-size: 22px;
+    }
+}
+
+@media (max-width: 510px) {
+    #help span, #mapInfo, .actions:has(#stopSupply:not([hidden])) .icon {
+        display: none;
+    }
+
+    .game-heading {
+        gap: 6px;
+    }
+}
+
+@media (max-width: 359px) {
+    #fitMap .icon {
+        display: none;
+    }
+
+    #fitMap {
+        padding-inline: 7px;
+    }
+
+    .game-heading h1 {
+        font-size: 20px;
+    }
+
+    #chooseMap .icon:first-child {
+        display: none;
+    }
+}
+
+@media (max-width: 640px) and (max-height: 760px) {
+    #board.expanded {
+        --board-height: 646;
+    }
+
+    .war-shell {
+        padding: 4px 0;
+    }
+
+    .war-layout, .orders {
+        gap: 5px;
+    }
+
+    .game-heading {
+        margin-bottom: 4px;
+    }
+
+    .panel {
+        padding-block: 6px;
+    }
+
+    #forces {
+        gap: 1px 0;
+    }
+
+    .sides h2 {
+        font-size: 14px;
+        line-height: 1.2;
+    }
+
+    .balance {
+        margin-top: 0;
+    }
+
+    .map-toolbar {
+        padding-top: 4px;
+    }
+
+    .objective, #phase, #timer, .order-hint {
+        height: 27px;
+    }
+
+    .orders {
+        padding-block: 4px;
+    }
+
+    #ratios button {
+        min-height: 41px;
+    }
+
+    .order-hint {
+        margin-bottom: 4px;
+    }
+
+    .ratio-title {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+}
+
+/* A landscape phone can scroll the site header away and keep the entire battle in view. */
+@media (min-width: 568px) and (max-height: 500px) {
+    .site-header.site-header--sticky {
+        position: static;
+    }
+
+    .war-shell {
+        width: min(100% - 12px, 170dvh + 90px);
+        max-width: none;
+        padding: 4px 0;
+    }
+
+    .game-heading {
+        margin-bottom: 5px;
+    }
+
+    .game-heading h1 {
+        font-size: 20px;
+    }
+
+    .war-layout {
+        grid-template-columns: minmax(0, 1fr) 224px;
+        grid-template-rows: 1fr auto;
+        gap: 6px;
+    }
+
+    .battlefield {
+        grid-row: 1 / 3;
+    }
+
+    .map-toolbar {
+        padding: 5px 8px 0;
+    }
+
+    .objective, .actions .icon, .ratio-title {
+        display: none;
+    }
+
+    .viewport-tools {
+        margin-right: auto;
+    }
+
+    #phase, #timer, .order-hint {
+        font-size: 13px;
+        height: 30px;
+    }
+
+    .order-hint {
+        margin-bottom: 4px;
+    }
+
+    #board {
+        --board-layout: wide;
+        --board-height: 480;
+    }
+
+    #board.expanded {
+        --board-height: 530;
+    }
+
+    .shape {
+        transform: none;
+    }
+
+    .panel {
+        padding: 6px;
+        border-radius: 12px;
+    }
+
+    #forces {
+        grid-template-columns: 76px 1fr 32px 48px;
+        gap: 1px;
+    }
+
+    #aiPace, .score span {
+        font-size: 12px;
+        padding-inline: 0;
+        white-space: nowrap;
+    }
+
+    .score [data-stat], .sides h2 {
+        font-size: 14px;
+        line-height: 1.2;
+    }
+
+    .orders, #ratios, .actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+    }
+
+    .orders {
+        grid-template-columns: 1fr;
+    }
+
+    #ratios {
+        margin: 0;
+    }
+
+    #ratios button, .actions button {
+        font-size: 14px;
+        min-height: 36px;
+        gap: 3px;
+        padding: 0;
+    }
+
+    #ratios small {
+        width: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .war-shell *, dialog * {
+        transition: none;
+        animation: none !important;
+    }
+
+    button:active:enabled {
+        transform: none;
+    }
+}
