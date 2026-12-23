@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { delay, evaluate, waitFor } from "./helpers/harness.mjs";
 import libraries from "../helpers/node-wars-libraries.js";
 import recorded from "../helpers/node-wars-replays.js";
+import { runRelease } from "./node-wars-release.mjs";
 
-export async function runNodeWars(client) {
+export function gameControls(client) {
     const read = expression => evaluate(client, expression);
     const wait = condition => waitFor(client, condition, "Node Wars timed out: " + condition);
     const initial = `document.querySelector('#phase').textContent === '待出兵' &&
@@ -44,11 +45,20 @@ export async function runNodeWars(client) {
         await client.send("Input.dispatchTouchEvent", { type: cancel ? "touchCancel" : "touchEnd", touchPoints: [] });
     }
 
-    async function key(key) {
-        await client.send("Input.dispatchKeyEvent", { type: "keyDown", key });
-        await client.send("Input.dispatchKeyEvent", { type: "keyUp", key });
+    async function key(key, shift = false) {
+        const code = { Tab: 9, Enter: 13, Escape: 27, " ": 32 }[key] ?? key.charCodeAt(0);
+        const event = { key, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 };
+        const text = key === "Enter" ? "\r" : key.length === 1 ? key : "";
+        await client.send("Input.dispatchKeyEvent", { type: "keyDown", ...event, text });
+        await client.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     }
 
+    return { client, read, wait, initial, center, dispatchMouse, mouse, touch, key };
+}
+
+export async function runNodeWars(client) {
+    const controls = gameControls(client);
+    const { read, wait, initial, center, dispatchMouse, mouse, touch, key } = controls;
     const paceLabel = "document.querySelector('#aiPace span').textContent";
     async function checkForces(count) {
         const rows = await read(`(() => {
@@ -138,7 +148,9 @@ export async function runNodeWars(client) {
     assert.equal(await read("document.querySelectorAll('.supply-line').length"), 3);
     await key("5");
     await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
-    await wait(supplyReady + " && " + initial);
+    await wait(supplyReady + " && document.querySelector('[data-ratio=\"100\"][aria-pressed=true]')");
+    await key("2");
+    await wait(initial);
     await read("window.restoreNodeWarsAI()");
 
     await mouse("A");
@@ -184,6 +196,7 @@ export async function runNodeWars(client) {
     }
 
     // Real backgrounding requires disabling the site's focus-event workaround.
+    await read("document.querySelector('#speed').click()");
     await client.send("Emulation.setFocusEmulationEnabled", { enabled: false });
     const { targetId } = await client.send("Target.createTarget", { url: "about:blank" });
     try {
@@ -195,7 +208,9 @@ export async function runNodeWars(client) {
         await client.send("Page.bringToFront");
         await wait("!document.hidden");
         assert.deepEqual(await read(snapshot), paused);
+        assert.equal(await read("document.querySelector('#speed').textContent"), "2×");
         await read("document.querySelector('#resume').click()");
+        await read("document.querySelector('#speed').click()");
         await delay(150);
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:00");
         assert.equal(await read("document.querySelector('.army.blue')?.textContent"), "15");
@@ -298,6 +313,8 @@ export async function runNodeWars(client) {
         await wait("!document.querySelector('.supply-line')");
         assert.ok(await read("!!document.querySelector('.army.blue')"));
         await read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+        await wait("document.querySelector('#phase').textContent === '待出兵' && document.querySelector('#ratios button:first-child[aria-pressed=true]')");
+        await key("2");
         await wait(initial);
         assert.equal(await read(paceLabel), "困难");
     } finally {
@@ -331,6 +348,7 @@ export async function runNodeWars(client) {
     await wait(fourReady);
     await checkForces(4);
     await replay(recorded.four);
+    await key("2");
     await mouse("A", "C");
     await wait("document.querySelectorAll('.army:not(.blue)').length === 3");
     await wait("document.querySelector('[data-node=C].blue')");
@@ -359,6 +377,7 @@ export async function runNodeWars(client) {
     await wait(initial);
     await checkForces(2);
     await runMapPicker({ client, read, wait, mouse, touch, initial });
+    await runRelease(controls);
 }
 
 async function runMapPicker({ client, read, wait, mouse, touch, initial }) {

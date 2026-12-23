@@ -12,7 +12,7 @@
 
     function create(map) {
         const board = d3.select("#board");
-        const narrow = window.matchMedia("(max-width: 640px)");
+        const narrow = window.matchMedia("(max-width: 567px), (max-width: 640px) and (min-height: 501px)");
         const original = map.id === NodeWars.maps.firstMap.id;
         const xScale = d3.scaleLinear().domain(d3.extent(map.nodes, p => p.x));
         const yScale = d3.scaleLinear().domain(d3.extent(map.nodes, p => p.y));
@@ -20,8 +20,13 @@
         const y = id => yScale(map.point(id).y);
         let size;
         let snapRadius;
+        let targets = [];
         board.selectAll("*").remove();
         board.classed("expanded", !original);
+        const layer = board.append("g").attr("class", "world");
+        const viewport = NodeWars.viewport.create(board, layer);
+        const position = id => [x(id), y(id)];
+        const reports = new Map();
         d3.select("#ratios").selectAll("button").remove();
         const line = (from, to) => {
             const dx = x(to) - x(from);
@@ -29,23 +34,24 @@
             return { dx, dy, angle: Math.atan2(dy, dx) * 180 / Math.PI, length: Math.hypot(dx, dy) };
         };
         d3.select("#mapName").text(map.name);
-        const routes = board.append("g").selectAll("g").data(map.edges).join("g").attr("class", "route");
+        const routes = layer.append("g").selectAll("g").data(map.edges).join("g").attr("class", "route");
         routes.append("line").attr("class", "border");
         routes.append("line").attr("class", "road");
         routes.append("line").attr("class", "trail");
-        const supplies = board.append("g").attr("class", "supplies");
-        const labels = board.append("g").selectAll("g").data(map.edges).join("g").attr("class", "duration");
+        const supplies = layer.append("g").attr("class", "supplies");
+        const labels = layer.append("g").selectAll("g").data(map.edges).join("g").attr("class", "duration");
         labels.append("text").text(e => seconds(e.steps));
-        const arrow = board.append("g").attr("class", "aim");
+        const arrow = layer.append("g").attr("class", "aim");
         arrow.append("line");
         arrow.append("path").attr("d", "M0 0L-20 -12L-16 0L-20 12Z");
 
-        const marches = board.append("g").attr("class", "marches");
+        const marches = layer.append("g").attr("class", "marches");
         let batches = marches.selectAll(".army");
-        const points = board.append("g").selectAll("g").data(map.nodes, d => d.id).join("g")
+        const points = layer.append("g").selectAll("g").data(map.nodes, d => d.id).join("g")
             .attr("data-node", d => d.id).attr("role", "button").attr("tabindex", 0);
         const shapes = points.append("g").attr("class", "shape");
         shapes.append("circle").attr("r", 60).attr("class", "hit");
+        shapes.append("circle").attr("r", 51).attr("class", "impact");
         shapes.append("circle").attr("r", 55).attr("class", "ring");
         const counter = shapes.append("g").attr("class", "counter");
         for (const layer of ["base", "face"]) {
@@ -67,7 +73,6 @@
             const padding = map.nodes.length > 24 ? 48 : 70;
             const padX = original ? 90 : padding;
             const padY = original ? (mobile ? 104 : 90) : padding;
-            board.attr("viewBox", `0 0 900 ${height}`);
             xScale.range([padX, 900 - padX]);
             yScale.range([padY, height - padY]);
             // Keep hit areas separate even when the nearest points aren't connected.
@@ -80,6 +85,7 @@
                 size = Math.min(size, NodeWars.generator.clearance * unit / 60);
             }
             snapRadius = original ? (mobile ? 98 : 74) : Math.min(gap / 2, 77 * size);
+            viewport.resize(height, original ? 2.5 : Math.min(6, height / (130 * size)));
             board.classed("compact", size < .8);
             routes.attr("transform", e =>
                 `translate(${x(e.from)} ${y(e.from)}) rotate(${line(e.from, e.to).angle}) scale(${size})`);
@@ -161,14 +167,15 @@
             .attr("aria-keyshortcuts", (_, i) => i + 1).attr("title", (_, i) => "快捷键 " + (i + 1));
 
         // Use the same viewBox and centers for snapping and for the preview.
-        function snap(from, position) {
-            const [px, py] = position;
-            if (px < 0 || px > 900 || py < 0 || py > board.node().viewBox.baseVal.height) return;
+        function snap(from, point) {
+            const [px, py] = point;
+            if (!viewport.visible(point)) return;
             return map.neighbors(from).find(id => Math.hypot(px - x(id), py - y(id)) <= snapRadius);
         }
 
         function aim(ui) {
-            const { selected, target, drag } = ui;
+            const { selected, drag } = ui;
+            const target = targets.includes(ui.target) ? ui.target : null;
             if (!selected || (!target && !drag)) {
                 arrow.classed("visible", false);
                 return;
@@ -184,19 +191,69 @@
             arrow.select("path").attr("transform", `translate(${length} 0)`);
         }
 
+        // Keep one short-lived result per road or node. The hint prioritizes player losses.
+        function report(state, events, speed) {
+            let expired = false;
+            for (const [key, item] of reports) {
+                if (state.tick >= item.until) {
+                    reports.delete(key);
+                    expired = true;
+                }
+            }
+            for (const event of events) {
+                const { type, from, to, losses, id, previous } = event;
+                const until = state.tick + 1.6 * HZ * speed;
+                if (type === "intercept") {
+                    const key = from + "-" + to;
+                    const total = (reports.get(key)?.total ?? 0) + losses;
+                    reports.set(key, { until, total, priority: 4, text: `${from} ↔ ${to} 拦截 · 各损 ${total} 兵` });
+                } else if (type === "arrive") {
+                    const { owner } = state.nodes[id];
+                    const friendly = previous === "blue" || owner === "blue" || event.armies.some(a => a.side === "blue");
+                    const loss = losses ? ` · 共损 ${2 * losses} 兵` : "";
+                    let result;
+                    if (!owner) result = "战平转中立";
+                    else if (previous !== owner) result = previous ? `易主归${names[owner]}` : `${names[owner]}占领`;
+                    else if (losses) result = names[owner] + "守住";
+                    else result = `${names[owner]}增援 +${d3.sum(event.armies, a => a.troops)}`;
+                    const priority = (friendly ? 3 : 0) + (losses ? 2 : previous !== owner ? 1 : 0);
+                    reports.set(id, { until, loss, priority, text: `${id} ${result}${loss}` });
+                } else if (type === "cut") {
+                    const loss = reports.get(from).loss;
+                    reports.set(from, { until: until + HZ * speed, priority: 6,
+                        text: `起点失守 ${from} → ${to} 断线${loss}` });
+                }
+            }
+            return expired;
+        }
+
         function update(state, ui) {
-            const { selected, target, mode, paused, message } = ui;
+            if (!state.tick) reports.clear();
+            const latest = d3.greatest(reports.values(), (a, b) => a.priority - b.priority || a.until - b.until);
+            const resultText = latest ? latest.text + (reports.size > 1 ? ` 等 ${reports.size} 处` : "") : "";
+            const { selected, mode, paused, message } = ui;
             const continuous = mode === "supply";
             const locked = paused || !!state.result;
+            board.attr("inert", locked ? "" : null);
+            points.attr("tabindex", locked ? -1 : 0);
+            d3.select(".viewport-tools").property("inert", locked);
+            d3.select("#speed").property("disabled", locked);
             updateArmies(state.armies);
             updateSupplies(state);
             const source = state.nodes[selected];
             const count = source && !continuous ? sendCount(source.troops, mode) : 0;
-            const targets = source && (continuous || count) ? map.neighbors(selected) : [];
+            targets = source && (continuous || count) ? map.neighbors(selected) : [];
+            if (continuous) {
+                targets = targets.filter(to => !NodeWars.rules.supplyError(state, map, {
+                    action: "supply", from: selected, to, tick: state.tick, side: "blue"
+                }));
+            }
+            const target = targets.includes(ui.target) ? ui.target : null;
             const active = e => (selected === e.from && targets.includes(e.to)) ||
                 (selected === e.to && targets.includes(e.from));
             const aimed = e => target && active(e) && (target === e.from || target === e.to);
-            routes.classed("active", active).classed("aimed", aimed);
+            routes.classed("active", active).classed("aimed", aimed)
+                .classed("intercept", e => reports.has(e.from + "-" + e.to));
             labels.classed("active", target ? aimed : active);
             points.each(function ({ id }) {
                 const side = state.nodes[id].owner ?? "neutral";
@@ -209,9 +266,12 @@
                 }
             })
                 .classed("selected", d => d.id === selected)
+                .classed("recent", d => reports.has(d.id))
+                .classed("combat", d => !!reports.get(d.id)?.loss || reports.get(d.id)?.priority === 6)
                 .classed("target", d => targets.includes(d.id))
                 .classed("aimed", d => d.id === target)
                 .attr("aria-pressed", d => d.id === selected)
+                .attr("aria-description", d => reports.get(d.id)?.text ?? null)
                 .attr("aria-label", ({ id }) => {
                     const node = state.nodes[id];
                     const route = node.supply ? `，持续派兵至 ${node.supply.to}` : "";
@@ -222,8 +282,8 @@
             aim(ui);
 
             const blue = updateForces(state);
-            d3.select("#objectiveText").text(blue.nodes === map.nodes.length && !state.result
-                ? "全图已占，敌军在途" : "占领全图，消灭敌军");
+            const holding = blue.nodes === map.nodes.length && !state.result;
+            d3.select("#objectiveText").text(holding ? "全图已占，敌军在途" : "占领全图，消灭敌军");
             modes.attr("aria-pressed", d => d === mode).property("disabled", locked);
             d3.select("#stopSupply").property("hidden", !source?.supply).property("disabled", locked);
             ratios.select("small").text(d => source ? sendCount(source.troops, d) + "兵" : "");
@@ -234,7 +294,9 @@
                 const to = map.neighbors(from).find(id => !state.nodes[id].owner);
                 hint = original ? "点 A 再点 B 或 C，也可以直接拖动" : `点 ${from} 再点 ${to}，也可以直接拖动`;
             }
+            if (holding) hint = "全图已占，敌军在途";
             if (ui.notice) hint = ui.notice.text;
+            if (resultText && (!ui.notice || latest.priority >= 4)) hint = resultText;
             if (source && continuous) {
                 hint = source.supply ? `${selected} → ${source.supply.to} 持续派兵中，可改选目标` :
                     `从 ${selected} 持续派兵，请选相邻节点`;
@@ -245,8 +307,8 @@
                     (count ? `可手动派 ${count} 兵` : source.troops ? "选 100% 可派最后 1 兵" : "等待产兵");
             }
             if (target) {
-                const action = continuous ? "持续派兵" : count + " 兵";
-                hint = `${selected} → ${target}　${action} · ${seconds(map.steps(selected, target))} · ${ui.drag ? "松手" : "点击"}${continuous ? "设置" : "派兵"}`;
+                const amount = continuous ? "持续派兵" : `派 ${count} 留 ${source.troops - count}`;
+                hint = `${selected} → ${target}　${amount} · ${seconds(map.steps(selected, target))}${ui.drag ? " · 松手" : ""}`;
             }
             if (message) hint = message;
             if (paused) hint = "已暂停，继续后恢复行军";
@@ -263,7 +325,8 @@
             if (locked) {
                 d3.select("#headline").text(outcomes[state.result] ?? "对局已暂停");
                 d3.select("#summary").text(state.result ?
-                    `用时 ${clock(state.tick)} · 我方 ${blue.nodes} 个节点 · ${blue.troops} 兵` : "");
+                    `用时 ${clock(state.tick)} · 我方 ${blue.nodes} 个节点 · ${blue.troops} 兵` +
+                    (latest ? "\n" + latest.text : "") : "");
                 d3.select("#resume").text(state.result ? "再来一局" : "继续对战");
             }
         }
@@ -295,7 +358,8 @@
             });
         }
 
-        return { update, animate, aim, snap, layout };
+        return { update, animate, aim, snap, layout, report, viewport, position,
+            reveal: id => viewport.reveal(position(id), size * (original && narrow.matches ? 87 : 61)) };
     }
 
     NodeWars.renderer = { create };

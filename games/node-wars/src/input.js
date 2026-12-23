@@ -1,10 +1,13 @@
 (() => {
     "use strict";
 
-    function connect(map, ui, getState, submit, redraw, view) {
+    function connect(map, ui, getState, submit, redraw, view, rememberRatio) {
         const board = d3.select("#board");
         const svg = board.node();
-        let pointer = null;
+        const { viewport } = view;
+        const contacts = new Map();
+        let pointer;
+        let pinch;
         const locked = () => ui.paused || !!getState().result;
         const nodeId = element => element?.closest("[data-node]")?.dataset.node;
         const friendly = id => getState().nodes[id]?.owner === "blue";
@@ -12,14 +15,21 @@
             NodeWars.rules.sendCount(getState().nodes[ui.selected].troops, ui.mode));
         const canAim = id => id && available() && map.steps(ui.selected, id);
 
-        function clear() {
-            const old = pointer;
-            pointer = null;
-            if (old && svg.hasPointerCapture(old.id)) svg.releasePointerCapture(old.id);
+        function deselect() {
             ui.selected = null;
             ui.target = null;
             ui.drag = null;
             ui.message = "";
+        }
+
+        function clear() {
+            pointer = pinch = null;
+            board.classed("panning", false);
+            for (const id of contacts.keys()) {
+                if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
+            }
+            contacts.clear();
+            deselect();
         }
 
         function cancel() {
@@ -54,66 +64,136 @@
             }
         }
 
+        function fingers() {
+            const [a, b] = contacts.values();
+            return {
+                center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+                distance: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]))
+            };
+        }
+
+        // Once a second finger joins, the remaining contact cannot become an order.
+        function beginPinch() {
+            pointer = null;
+            board.classed("panning", false);
+            deselect();
+            const { center, distance } = fingers();
+            pinch = { anchor: viewport.local(center), ratio: viewport.scale() / distance };
+            redraw();
+        }
+
+        function moved(event) {
+            return Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) >= pointer.threshold;
+        }
+
         board.on("pointerdown", event => {
             if (locked() || event.button !== 0) return;
-            if (!event.isPrimary || pointer) return cancel();
+            const point = d3.pointer(event, svg);
+            contacts.set(event.pointerId, point);
+            svg.setPointerCapture(event.pointerId);
+            if (contacts.size >= 2) return beginPinch();
+            if (!event.isPrimary) return;
             const from = nodeId(event.target);
             const picking = !ui.selected && friendly(from);
             pointer = {
-                id: event.pointerId, from, picking, x: event.clientX, y: event.clientY,
+                from, picking, x: event.clientX, y: event.clientY, anchor: viewport.local(point),
                 threshold: event.pointerType === "touch" ? 12 : 5
             };
-            svg.setPointerCapture(event.pointerId);
             if (picking) choose(from);
             else if (canAim(from)) preview(from);
         }).on("pointermove", event => {
             if (locked()) return;
-            if (!pointer) {
-                if (!ui.selected || event.pointerType === "touch") return;
+            if (!contacts.has(event.pointerId)) {
+                if (contacts.size || !ui.selected || event.pointerType === "touch") return;
                 const over = nodeId(event.target);
                 return preview(canAim(over) ? over : null);
             }
-            if (pointer.id !== event.pointerId || !friendly(pointer.from)) return;
-            if (!ui.drag) {
-                if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < pointer.threshold) return;
-                ui.selected = pointer.from;
-                ui.target = null;
-                ui.message = "";
-                if (!available()) return redraw();
-                ui.drag = d3.pointer(event, svg);
-                ui.target = view.snap(ui.selected, ui.drag) ?? null;
-                redraw();
-                return;
+            const point = d3.pointer(event, svg);
+            contacts.set(event.pointerId, point);
+            if (pinch) {
+                const { center, distance } = fingers();
+                return viewport.place(pinch.anchor, center, distance * pinch.ratio);
             }
-            ui.drag = d3.pointer(event, svg);
-            preview(view.snap(ui.selected, ui.drag) ?? null);
+            if (!pointer || (!pointer.moving && !moved(event))) return;
+            pointer.moving = true;
+            if (!pointer.from) {
+                board.classed("panning", true);
+                preview(null);
+                return viewport.place(pointer.anchor, point);
+            }
+            if (!friendly(pointer.from)) return preview(null);
+            const first = !ui.drag;
+            ui.selected = pointer.from;
+            ui.message = "";
+            if (!available()) return redraw();
+            ui.drag = viewport.local(point);
+            const target = view.snap(ui.selected, ui.drag) ?? null;
+            if (first) {
+                ui.target = target;
+                redraw();
+            } else preview(target);
         }).on("pointerleave", () => {
-            if (!pointer && ui.target) preview(null);
+            if (!contacts.size && ui.target) preview(null);
         }).on("pointerup", event => {
-            if (pointer?.id !== event.pointerId || locked()) return;
-            const { from, picking, threshold, x, y } = pointer;
+            if (!contacts.delete(event.pointerId)) return;
+            if (contacts.size >= 2) return beginPinch();
+            pinch = null;
+            if (!pointer || locked()) return;
+            const { from, picking, moving } = pointer;
+            const tap = !moving && !moved(event);
             pointer = null;
-            const to = nodeId(document.elementFromPoint(event.clientX, event.clientY));
-            if (!ui.drag && (from === to || Math.hypot(event.clientX - x, event.clientY - y) < threshold)) {
+            board.classed("panning", false);
+            if (tap) {
                 if (!picking) choose(from);
                 return;
             }
+            if (!from) return;
             if (!friendly(from)) return cancel();
-            const target = view.snap(from, d3.pointer(event, svg)) ?? to;
-            if (!target || target === from) return cancel();
+            const target = view.snap(from, viewport.local(d3.pointer(event, svg)));
+            if (!target) return cancel();
             ui.selected = from;
             choose(target);
         }).on("pointercancel lostpointercapture", event => {
-            if (pointer?.id === event.pointerId) cancel();
+            if (contacts.has(event.pointerId)) cancel();
+        }).on("wheel", event => {
+            if (locked()) return;
+            event.preventDefault();
+            if (contacts.size) return;
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode ? 300 : 1;
+            const delta = event.deltaY * unit * (event.ctrlKey ? .01 : .002);
+            viewport.zoom(2 ** -Math.max(-1, Math.min(1, delta)), d3.pointer(event, svg));
+        }, { passive: false }).on("focusin", event => {
+            const id = nodeId(event.target);
+            if (!id || contacts.size || locked() || !event.target.matches(":focus-visible")) return;
+            view.reveal(id);
+            preview(canAim(id) ? id : null);
+        }).on("focusout", () => {
+            if (!contacts.size && ui.target) preview(null);
         }).on("keydown", event => {
-            if (locked() || event.repeat || !["Enter", " "].includes(event.key)) return;
+            if (locked() || contacts.size || event.repeat || !["Enter", " "].includes(event.key)) return;
             event.preventDefault();
             choose(nodeId(event.target));
+        });
+
+        d3.selectAll(".viewport-tools button").on("click", event => {
+            if (locked() || contacts.size) return;
+            const { id } = event.currentTarget;
+            if (id === "fitMap") viewport.reset();
+            else {
+                const factor = map.id === NodeWars.maps.firstMap.id ? 1.25 : 1.5;
+                viewport.zoomAt(id === "zoomIn" ? factor : 1 / factor, view.position(ui.selected ?? map.spawns.blue));
+            }
+        });
+        d3.select(window).on("pointerdown.nodeWars", event => {
+            if (contacts.size && !svg.contains(event.target)) cancel();
+        }, true).on("blur.nodeWars", () => {
+            if (contacts.size || ui.selected) cancel();
         });
 
         function setMode(mode) {
             if (locked()) return;
             ui.mode = mode;
+            if (mode !== "supply") rememberRatio(mode);
             ui.message = "";
             ui.notice = null;
             if (!available()) ui.target = ui.drag = null;
@@ -122,13 +202,17 @@
 
         const modes = d3.selectAll("#ratios button, #supply").on("click", (_, mode) => setMode(mode)).data();
         d3.select(window).on("keydown.nodeWars", event => {
-            if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+            if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.repeat ||
+                event.target.closest?.("input, select, textarea, dialog")) return;
             if (event.key === "Escape") cancel();
             if (/^[1-5]$/.test(event.key)) setMode(modes[Number(event.key) - 1]);
         });
         d3.select("#stopSupply").on("click", () => {
-            if (locked() || !ui.selected || pointer) return;
-            if (submit(ui.selected, null, "stop")) clear();
+            if (locked() || !ui.selected || contacts.size) return;
+            if (submit(ui.selected, null, "stop")) {
+                clear();
+                document.getElementById("supply").focus();
+            }
             redraw();
         });
         return { clear };

@@ -1,0 +1,478 @@
+import assert from "node:assert/strict";
+
+const dense = "#version=1&seed=42&nodeCount=50&sideCount=4&density=dense";
+const clean = `phase.textContent === "待出兵" && timer.textContent === "00:00" && speed.textContent === "1×" &&
+    !document.querySelector("dialog[open], .army, .supply-line, .recent, .intercept, .selected, .aim.visible, .zoomed")`;
+
+// Only the test page has a controllable frame source. Input, decisions, steps and rendering are live.
+function manualFrames() {
+    let time = 0;
+    let next;
+    let id = 0;
+    performance.now = () => time;
+    window.requestAnimationFrame = callback => {
+        if (next) throw Error("duplicate simulation loop");
+        next = callback;
+        return ++id;
+    };
+    window.cancelAnimationFrame = () => { next = null; };
+    window.frameBy = ms => {
+        time += ms;
+        const callback = next;
+        next = null;
+        callback?.(time);
+    };
+    const step = NodeWars.engine.step;
+    NodeWars.engine.step = (state, ...args) => {
+        window.game = state;
+        return step(state, ...args);
+    };
+}
+
+export async function runRelease(controls) {
+    const { client, read, wait, initial } = controls;
+    const url = await read("location.href.split('#')[0]");
+    const metrics = (width, height) => client.send("Emulation.setDeviceMetricsOverride", {
+        width, height, mobile: width < 1000, deviceScaleFactor: 1
+    });
+    async function visit(address = url) {
+        await read("window.leaving = true");
+        if (await read("location.href.split('#')[0]") === address.split("#")[0]) {
+            await read(`history.replaceState(null, "", ${JSON.stringify(address)})`);
+            await client.send("Page.reload");
+        } else {
+            await client.send("Page.navigate", { url: address });
+        }
+        await wait("!window.leaving && document.readyState === 'complete' && document.querySelector('.point')");
+        await read(`(${manualFrames})()`);
+    }
+    async function restart() {
+        await read("restart.click(); if (confirmRestart.open) confirmRestart.querySelector('.primary').click()");
+        await wait(clean);
+    }
+    const tools = { ...controls, metrics, visit, restart, url };
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
+    await visit();
+    await wait(initial);
+    await runGestures(tools);
+    await runKeyboard(tools);
+    await runPreferences(tools);
+    await runLayouts(tools);
+    await runDenseMap(tools);
+    await runBattles(tools);
+    await runOffline(tools);
+}
+
+async function runGestures({ client, read, wait, center, dispatchMouse, mouse, touch, key, metrics, restart, visit, url }) {
+    const point = id => center(`[data-node=${id}] .hit`);
+    const fingers = (type, ...touchPoints) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
+    const idle = "!document.querySelector('.aim.visible, .selected, .army, .supply-line') && phase.textContent === '待出兵'";
+    const drag = async (a, b) => {
+        await dispatchMouse("mousePressed", a);
+        await dispatchMouse("mouseMoved", b);
+    };
+    const a = await point("A");
+    const b = await point("B");
+    await read("board.addEventListener('pointerdown', e => window.contact = e.pointerId)");
+    for (const interrupt of ["board.releasePointerCapture(contact)", "window.dispatchEvent(new Event('blur'))",
+        "window.dispatchEvent(new Event('resize'))", "pause.click(); resume.click()"]) {
+        await drag(a, b);
+        assert.ok(await read("!!document.querySelector('.aim.visible.snapped')"));
+        await read(interrupt);
+        await dispatchMouse("mouseReleased", b);
+        assert.ok(await read(idle));
+    }
+
+    for (const [from, steps] of [["A", 60], ["D", 54]]) {
+        if (from === "D") await visit(url + dense);
+        for (const zoom of [false, true]) {
+            for (const method of ["click", "drag", "supply"]) {
+                if (zoom) {
+                    const pivot = await point(from);
+                    await client.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...pivot, deltaX: 0, deltaY: -125 });
+                    await wait("board.classList.contains('zoomed')");
+                    const after = await point(from);
+                    assert.ok(Math.hypot(after.x - pivot.x, after.y - pivot.y) < 1);
+                    const blank = await read("(() => { const r = board.getBoundingClientRect(); return { x: r.left+4, y: r.bottom-5 }; })()");
+                    const end = { x: blank.x + 25, y: blank.y + 12 };
+                    await drag(blank, end);
+                    await dispatchMouse("mouseReleased", end);
+                    assert.ok(await read(idle));
+                    assert.ok((await point(from)).x > after.x);
+                }
+                if (method === "supply") await key("5");
+                if (method === "click") {
+                    await mouse(from);
+                    await mouse("B");
+                } else {
+                    const target = await point("B");
+                    await drag(await point(from), target);
+                    assert.ok(await read("!!document.querySelector('.aim.snapped.visible') && !!document.querySelector('[data-node=B].aimed')"));
+                    await dispatchMouse("mouseReleased", target);
+                }
+                if (method === "supply") {
+                    await read("frameBy(1000)");
+                    assert.deepEqual(await read("[game.tick, game.armies.length, document.querySelectorAll('.supply-line').length]"), [30, 0, 1]);
+                    await read("frameBy(34)");
+                    assert.equal(await read("game.armies.find(a => a.side === 'blue').start"), 30);
+                } else {
+                    await read("frameBy(100)");
+                    assert.deepEqual(await read("game.armies.map(a => [a.from,a.to,a.troops,a.arrival])"), [[from, "B", 15, steps]]);
+                }
+                await restart();
+            }
+        }
+        await read("zoomIn.click(); zoomIn.click()");
+        const blank = await read("(() => { const r = board.getBoundingClientRect(); return { x: r.left+5, y: r.top+5 }; })()");
+        const far = { x: -2000, y: -2000 };
+        await drag(blank, far);
+        await dispatchMouse("mouseReleased", far);
+        assert.ok(await read(`(() => {
+            const {a, e, f} = document.querySelector('.world').transform.baseVal.consolidate().matrix;
+            return Math.abs(e - 900*(1-a)) < .01 && Math.abs(f - board.viewBox.baseVal.height*(1-a)) < .01;
+        })()`));
+        await read("zoomOut.click(); fitMap.click()");
+        await wait(clean);
+    }
+
+    await visit();
+    await metrics(390, 844);
+    await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await wait("board.viewBox.baseVal.height === 646");
+    const start = await point("A");
+    const end = await point("B");
+    const releases = [];
+    await read("board.addEventListener('pointerup', e => window.lifted.push(e.isPrimary))");
+    for (const supply of [false, true]) {
+        for (const reverse of [false, true]) {
+            await read("window.lifted = []");
+            if (supply) await key("5");
+            const id = reverse ? 2 : 1;
+            const one = { ...end, id };
+            const two = { x: end.x + 80, y: end.y, id: 3 - id };
+            await fingers("touchStart", { ...start, id });
+            await fingers("touchMove", one);
+            await wait("document.querySelector('.aim.snapped.visible')");
+            await fingers("touchStart", one, two);
+            assert.ok(await read(idle));
+            await fingers("touchMove", { ...one, x: one.x - 24 }, { ...two, x: two.x + 24 });
+            await wait("document.querySelector('.world').getCTM().a / board.getCTM().a > 1.55");
+            const zoomed = await point("B");
+            assert.ok(Math.hypot(zoomed.x - end.x + 24, zoomed.y - end.y) < 2);
+            await fingers("touchEnd");
+            releases.push(await read("lifted.join()"));
+            assert.ok(await read(idle));
+            await touch("#fitMap");
+            await touch("[data-node=A]", false, 8);
+            await touch("[data-node=B]");
+            await read("frameBy(100)");
+            assert.equal(await read(supply ? "document.querySelectorAll('.supply-line').length" : "game.armies.length"), 1);
+            await restart();
+        }
+    }
+    assert.equal(new Set(releases).size, 2, "test primary-first and secondary-first release");
+    await fingers("touchStart", start);
+    await fingers("touchMove", end);
+    await fingers("touchCancel");
+    assert.ok(await read(idle));
+    await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await metrics(1440, 1000);
+}
+
+async function runKeyboard({ read, wait, key, visit }) {
+    await visit();
+    async function tabTo(selector, back = false) {
+        for (let i = 0; i < 30; i++) {
+            if (await read(`document.activeElement.matches('${selector}:focus-visible')`)) return;
+            await key("Tab", back);
+        }
+        assert.fail("Could not focus " + selector);
+    }
+    async function activate(selector, back, command = "Enter") {
+        await tabTo(selector, back);
+        await key(command);
+    }
+    await activate("#zoomIn");
+    await key("Enter");
+    assert.ok(await read("board.classList.contains('zoomed')"));
+    await tabTo("[data-node=G]");
+    assert.ok(await read(`(() => {
+        const r = document.activeElement.getBoundingClientRect();
+        return r.right <= board.getBoundingClientRect().right && document.activeElement.getAttribute("aria-label").includes("G，橙方，30 兵");
+    })()`));
+    await activate("[data-node=A]", true);
+    await key("Escape");
+    await activate("[data-node=A]", false, " ");
+    await key("2");
+    await activate("[data-node=B]");
+    await read("frameBy(100)");
+    assert.equal(await read("game.armies[0].troops"), 15);
+    await key("5");
+    await activate("[data-node=A]", true);
+    await activate("[data-node=B]");
+    await read("frameBy(50)");
+    await activate("[data-node=A]", true);
+    assert.match(await read("document.activeElement.getAttribute('aria-label')"), /持续派兵至 B/);
+    await activate("#stopSupply");
+    await read("frameBy(50)");
+    assert.equal(await read("document.querySelectorAll('.supply-line').length"), 0);
+    await activate("#pause");
+    await key("1");
+    assert.ok(await read("document.activeElement === resume && supply.getAttribute('aria-pressed') === 'true'"));
+    await activate("#resume");
+    await activate("#restart");
+    await activate("#confirmRestart .primary");
+    await wait(clean);
+    await activate("#chooseMap", true);
+    await activate("#randomMode");
+    await tabTo("#mapSeed");
+    await key("1");
+    await key("2");
+    await key("3");
+    await key("4");
+    await key("5");
+    assert.equal(await read("mapSeed.value"), "12345");
+    await key("Escape");
+    await wait(clean + " && document.activeElement === chooseMap");
+    assert.ok(await read("document.querySelector('#ratios [aria-pressed=true]')?.textContent === '50%'"));
+}
+
+async function runPreferences({ read, wait, key, mouse, restart, visit, url }) {
+    const values = `[mapName.textContent, sideCount.value, aiPace.querySelector('span').textContent,
+        document.querySelector('#ratios [aria-pressed=true]')?.textContent, speed.textContent]`;
+    const hard = ["初次交锋", "2", "困难", "75%", "1×"];
+    await read("aiPace.click(); document.querySelector('[data-pace=hard]').click(); paceDialog.querySelector('.primary').click()");
+    await wait(clean + " && aiPace.textContent.includes('困难')");
+    await key("3");
+    await read("speed.click(); zoomIn.click(); frameBy(5000)");
+    assert.equal(await read("phase.textContent"), "待出兵");
+    await key("5");
+    await mouse("A", "B");
+    await read("frameBy(550)");
+    assert.equal(await read("game.tick"), 33);
+    await restart();
+    assert.deepEqual(await read(values), hard);
+    await mouse("A", "B");
+    await read("frameBy(100)");
+    assert.equal(await read("game.armies[0].troops"), 22);
+    await read("chooseMap.click(); document.querySelector('[data-map=ring]').click(); playMap.click()");
+    await wait(clean + " && mapName.textContent === '环形战争'");
+    await visit(url + dense);
+    assert.deepEqual(await read(values), ["随机地图", "4", ...hard.slice(2)]);
+    await key("1");
+    await key("3");
+    await restart();
+    await visit();
+    assert.deepEqual(await read(values), ["环形战争", "3", ...hard.slice(2)]);
+    await mouse("A", "B");
+    await read(`frameBy(400); location.hash = '${dense}'`);
+    await wait("mapDialog.open");
+    await read("frameBy(5000)");
+    await key("Escape");
+    await wait("!location.hash && phase.textContent === '对战中'");
+    assert.equal(await read("game.tick"), 12);
+    await read("chooseMap.click(); document.querySelector('[data-map=first-encounter]').click(); playMap.click()");
+    await wait(clean + " && !sideCount.hidden");
+    await read(`sideCount.value = '4'; sideCount.dispatchEvent(new Event('change'));
+        aiPace.click(); firstDelay.value = 8; aiInterval.value = 3; paceDialog.querySelector('.primary').click()`);
+    await wait(clean + " && aiPace.textContent.includes('自定义')");
+    await read(`location.hash = '${dense}'`);
+    await wait("document.querySelectorAll('.point').length === 50");
+    await read("location.hash = ''");
+    await wait("!sideCount.hidden && sideCount.value === '4' && document.querySelector('[data-node=B].purple')");
+    await read("chooseMap.click(); document.querySelector('[data-map=triad]').click()");
+    await key("Escape");
+    await wait(clean);
+    await read("aiPace.click(); document.querySelector('[data-pace=easy]').click()");
+    await key("Escape");
+    await wait(clean);
+    await visit();
+    assert.deepEqual(await read(values), ["初次交锋", "4", "自定义", "75%", "1×"]);
+    for (const [count, starts] of [[3, ["A", "D", "G"]], [4, ["A", "B", "F", "G"]]]) {
+        await read(`sideCount.value = '${count}'; sideCount.dispatchEvent(new Event('change')); chooseMap.click()`);
+        const card = "#mapList [aria-pressed=true]";
+        assert.equal(await read(`document.querySelector('${card} small').textContent`), `7 点 · ${count} 方`);
+        assert.deepEqual(await read(`d3.selectAll('${card} circle:not(.neutral)').data().map(n => n.id)`), starts);
+        await read("playMap.click()");
+        await wait(clean + " && document.activeElement === chooseMap");
+        assert.equal(await read("sideCount.value"), String(count));
+        await visit();
+        assert.deepEqual(await read("[...document.querySelectorAll('.point:not(.neutral)')].map(p => p.dataset.node)"), starts);
+    }
+    await mouse("A", "C");
+    await read("frameBy(8000)");
+    assert.equal(await read("game.nextId"), 2);
+    await read("frameBy(100)");
+    assert.ok(await read("game.armies.some(a => a.start === 240)"));
+    await read("frameBy(3000)");
+    assert.ok(await read("game.armies.some(a => a.start === 330)"));
+
+    await visit(url + dense);
+    await read("chooseMap.click(); playMap.click()");
+    await wait(clean);
+    await visit();
+    assert.deepEqual(await read(values), ["随机地图", "4", "自定义", "75%", "1×"]);
+    assert.equal(await read("document.querySelectorAll('.route').length"), 95);
+    await read("chooseMap.click(); playMap.click()");
+    await wait(clean + " && !!location.hash");
+    assert.equal(await read("location.hash"), dense);
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
+}
+
+async function runLayouts({ read, metrics, visit, url }) {
+    for (const hash of ["", dense]) {
+        await visit(url + hash);
+        if (!hash) await read("sideCount.value='4'; sideCount.dispatchEvent(new Event('change'))");
+        for (const [width, height] of [[1440, 1000], [320, 640], [375, 667], [390, 844], [640, 320], [844, 390]]) {
+            await metrics(width, height);
+            const visible = await read(`(() => {
+                window.scrollTo({top: document.body.scrollHeight, behavior: "instant"});
+                const items = document.querySelectorAll(".sides h2, #ratios button, #pause, #zoomIn, #zoomOut, #fitMap, #speed, .point .hit");
+                return document.documentElement.scrollWidth <= innerWidth && document.querySelectorAll(".sides h2").length === 4 &&
+                    [...items].every(el => {
+                        const r = el.getBoundingClientRect();
+                        const at = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
+                        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && el.contains(at);
+                    });
+            })()`);
+            assert.ok(visible, `controls and nodes at ${width} × ${height} ${hash}`);
+        }
+    }
+    await metrics(1440, 1000);
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
+}
+
+async function runDenseMap({ read, wait, mouse, metrics, restart, visit, url, dispatchMouse }) {
+    await visit(url + dense);
+    for (let i = 0; i < 3; i++) {
+        await read("speed.click(); zoomIn.click(); zoomIn.click()");
+        await mouse("D", "B");
+        await read("frameBy(200); supply.click()");
+        await mouse("D", "B");
+        await read("frameBy(650)");
+        assert.equal(await read("document.querySelectorAll('.supply-line').length"), 1);
+        const blank = await read("(() => {const r = board.getBoundingClientRect(); return {x:r.x+5,y:r.y+5}})()");
+        const end = { x: blank.x - 30, y: blank.y - 20 };
+        await dispatchMouse("mousePressed", blank);
+        await dispatchMouse("mouseMoved", end);
+        await dispatchMouse("mouseReleased", end);
+        assert.ok(await read("document.querySelector('.world').getCTM().e < 0"));
+        await metrics(390, 844);
+        await wait("board.viewBox.baseVal.height === 790");
+        await read("zoomOut.click(); frameBy(1200)");
+        await metrics(844, 390);
+        await wait("board.viewBox.baseVal.height === 530");
+        await read("fitMap.click(); frameBy(3500)");
+        assert.ok(await read(`(() => {
+            const armies = [...board.querySelectorAll('.army')];
+            return game.tick === 333 && armies.length === game.armies.length &&
+                armies.every((el, i) => el.__data__.id === game.armies[i].id && !el.getAttribute('transform').includes("NaN"));
+        })()`));
+        await metrics(1440, 1000);
+        await restart();
+        await read("chooseMap.click(); presetMode.click(); document.querySelector('[data-map=ring]').click(); playMap.click()");
+        await wait(clean + " && mapName.textContent === '环形战争'");
+        await read(`location.hash = '${dense}'`);
+        await wait(clean + " && document.querySelectorAll('.point').length === 50");
+    }
+}
+
+async function runBattles({ client, read, visit, mouse, restart }) {
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
+    for (const motion of ["no-preference", "reduce"]) {
+        await client.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: motion }] });
+        await visit();
+        // Set up legal marching batches immediately before a collision, then use real engine steps.
+        await mouse("A", "B");
+        await read(`frameBy(100);
+            game.armies[0].troops = 13;
+            game.armies.push({ id: 2, side: 'orange', troops: 8, from: 'B', to: 'A', start: 0, arrival: 60 });
+            game.nextId = 3; frameBy(1450)`);
+        assert.match(await read("hint.textContent"), /A ↔ B 拦截 · 各损 8/);
+        assert.equal(await read("document.querySelector('.army.blue').textContent"), "5");
+        await read("game.nodes.B.owner='orange'; game.nodes.B.troops=5; frameBy(450)");
+        assert.match(await read("hint.textContent"), /B 战平转中立 · 共损 10/);
+        if (motion === "reduce") assert.equal(await read("board.getAnimations({subtree:true}).length"), 0);
+        await restart();
+        await read("supply.click()");
+        await mouse("A", "B");
+        await read(`frameBy(100); game.nodes.B.owner = "blue"; game.nodes.A.troops = 1;
+            game.armies.push({ id: 1, side: 'orange', troops: 3, from: 'B', to: 'A', start: -30, arrival: 30 });
+            frameBy(900)`);
+        assert.match(await read("hint.textContent"), /起点失守 A → B 断线 · 共损 4/);
+        assert.ok(await read("!document.querySelector('.supply-line') && !!document.querySelector('[data-node=A].orange')"));
+        await restart();
+        await mouse("A", "B");
+        await read(`frameBy(100); for (const n of Object.values(game.nodes)) n.owner = "blue";
+            game.armies.push({ id: 2, side: 'orange', troops: 2, from: 'B', to: 'A', start: 0, arrival: 60 });
+            frameBy(800); document.querySelectorAll('#ratios button')[1].click()`);
+        assert.equal(await read("objectiveText.textContent"), "全图已占，敌军在途");
+        await read("frameBy(5000)");
+        assert.deepEqual(await read("[game.tick, headline.textContent, document.querySelectorAll('.army').length]"), [30, "胜利", 1]);
+        await restart();
+    }
+    await client.send("Emulation.setEmulatedMedia", { features: [] });
+}
+
+async function runOffline({ client, read, wait, mouse, key, visit, restart, initial }) {
+    const file = new URL("../../games/node-wars/index.html", import.meta.url).href;
+    await client.send("Network.enable");
+    const network = offline => client.send("Network.emulateNetworkConditions", {
+        offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1
+    });
+    try {
+        await network(true);
+        await visit(file);
+        assert.ok(await read("!navigator.onLine && performance.getEntriesByType('resource').every(r => r.name.startsWith('file:'))"));
+        await mouse("A", "B");
+        await read("frameBy(100); pause.click(); frameBy(2000)");
+        assert.equal(await read("game.tick"), 3);
+        await read("resume.click(); frameBy(1900)");
+        assert.deepEqual(await read("[game.nodes.B.troops, timer.textContent]"), [15, "00:02"]);
+        await restart();
+        await read("chooseMap.click(); document.querySelector('[data-map=ring]').click(); playMap.click()");
+        await wait(clean + " && mapName.textContent === '环形战争'");
+        await visit(file + dense);
+        await mouse("D", "B");
+        await read("frameBy(100)");
+        assert.equal(await read("game.armies[0].arrival"), 54);
+        await restart();
+    } finally {
+        await network(false);
+        await client.send("Network.disable");
+    }
+    await visit();
+    for (const value of ["bad json", '{"version":9,"ratio":25}', '{"version":1,"ratio":55,"map":{"id":"invalid"}}']) {
+        await read(`localStorage.setItem(NodeWars.preferences.key, ${JSON.stringify(value)})`);
+        await visit();
+        await wait(initial);
+        await mouse("A", "B");
+        await read("frameBy(60000)");
+        assert.equal(await read("headline.textContent"), "失败");
+        await restart();
+    }
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
+    for (const source of [
+        "Object.defineProperty(window,'localStorage',{get(){ throw Error('denied'); }})",
+        "Storage.prototype.setItem = () => { throw Error('quota'); }"
+    ]) {
+        const { identifier } = await client.send("Page.addScriptToEvaluateOnNewDocument", { source });
+        try {
+            await visit();
+            await wait(initial);
+            await key("3");
+            await restart();
+            await mouse("A", "B");
+            await read("speed.click(); frameBy(100)");
+            assert.equal(await read("game.armies[0].troops"), 22);
+            await read("frameBy(180000)");
+            assert.equal(await read("headline.textContent"), "失败");
+            await restart();
+            await visit((await read("location.href")) + dense);
+            assert.equal(await read("document.querySelectorAll('.point').length"), 50);
+        } finally {
+            await client.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+        }
+    }
+    await visit();
+}

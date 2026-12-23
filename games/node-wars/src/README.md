@@ -11,12 +11,16 @@
 | [rules.js](rules.js) | 派兵校验、产兵、战斗、统计与胜负判定 |
 | [engine.js](engine.js) | 创建和推进对局，统一修改状态并返回事件 |
 | [ai.js](ai.js) | 从步初局势生成各电脑的指令 |
-| [input.js](input.js) · [renderer.js](renderer.js) | Pointer Events、键盘、拖动吸附、D3 更新 SVG 与战况表 |
-| [script.js](../script.js) | 创建对局、暂存玩家指令、驱动时钟、处理弹窗、暂停与重开 |
+| [input.js](input.js) · [viewport.js](viewport.js) | Pointer Events、键盘、D3 视图变换及命中坐标换算 |
+| [renderer.js](renderer.js) | 更新 SVG 与战况表，按路线或节点合并战斗事件 |
+| [clock.js](clock.js) · [preferences.js](preferences.js) | 固定步长、倍速与帧调度，开局偏好校验和读写 |
+| [script.js](../script.js) | 创建对局、暂存玩家指令、处理弹窗、暂停与重开 |
 
 ## 时间与结算
 
-每秒 30 步。页面用 `requestAnimationFrame` 累加经过时间，整步交给引擎，余量用于插值。第一次有效指令在第 0 步执行。隐藏页面即暂停，继续时重置帧时间，重开时取消旧回调。动画只显示计算结果。
+每游戏秒 30 步。`requestAnimationFrame` 按 1× 或 2× 累加时间，切速前先计入旧倍速经过的时间。每个整步独立决策和结算，待执行指令只消费一次，余量用于插值。第一次有效指令在第 0 步执行。隐藏页面即暂停，继续时重置帧时间，重开时取消旧回调。
+
+本地键 `node-wars.preferences.v1` 只存版本、电脑等待与间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验，存储不可用时保留页内设置。[时钟与偏好单测](../../../tests/unit/node-wars-session.test.js)和[浏览器发布回归](../../../tests/browser/node-wars-release.mjs)随 `npm.cmd run check:all` 运行。
 
 `engine.create(map, seed, spectator)` 按 `map.spawns` 初始化。对战种子默认取地图种子，预设图用 0。每一步先用 `ai.decide(state, map, schedule)` 读取与玩家相同的步初局势，再把各方指令一起交给 `engine.step(state, map, orders)`。
 

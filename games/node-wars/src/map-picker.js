@@ -32,11 +32,19 @@
 
     const cards = d3.select(list).selectAll("button").data(maps.presets).join("button")
         .attr("type", "button").attr("data-map", m => m.id).on("click", (_, m) => pick(m));
-    cards.append("svg").attr("aria-hidden", true).each(function (m) { preview(d3.select(this), m); });
+    cards.append("svg").attr("aria-hidden", true);
     cards.append("span").text(m => m.name);
-    cards.append("small").text(m => `${m.nodes.length} 点 · ${Object.keys(m.spawns).length} 方`);
+    cards.append("small");
+    function showCard(card, map) {
+        card.datum(map);
+        preview(card.select("svg"), map);
+        card.select("small").text(`${map.nodes.length} 点 · ${Object.keys(map.spawns).length} 方`);
+    }
+    cards.each(function (map) { showCard(d3.select(this), map); });
+    const firstCard = cards.filter(m => m.id === maps.firstMap.id);
 
     function pick(map) {
+        if (map.id === maps.firstMap.id && firstCard.datum() !== map) showCard(firstCard, map);
         selected = map;
         cards.attr("aria-pressed", m => m.id === map.id);
         mode(false);
@@ -94,25 +102,25 @@
     }
 
     function prepare(map) {
+        if (map.id !== maps.firstMap.id && firstCard.datum() !== maps.firstMap) showCard(firstCard, maps.firstMap);
         if (map.config) {
             fill(map.config);
             mode(true);
         } else {
-            pick(maps.presets.find(m => m.id === map.id));
+            pick(map);
         }
     }
 
     // A bookmark carries only the five replay parameters, never an ongoing battle.
-    function save(map) {
-        const hash = map.config ? "#" + new URLSearchParams(map.config) : "";
+    function setHash(hash) {
         if (location.hash !== hash) history.replaceState(null, "", location.href.split("#")[0] + hash);
     }
 
-    function restore() {
+    function restore(fallbackMap) {
         const params = new URLSearchParams(location.hash.slice(1));
         if (!params.has("seed")) {
-            pick(maps.firstMap);
-            return maps.firstMap;
+            prepare(fallbackMap);
+            return random.hidden ? selected : generated;
         }
         fill(Object.fromEntries(params));
         mode(true, Number(params.get("version")));
@@ -126,5 +134,5 @@
     random.oninput = () => renderRandom();
     roll();
     pick(maps.firstMap);
-    NodeWars.mapPicker = { prepare, save, restore, choice: () => random.hidden ? selected : generated };
+    NodeWars.mapPicker = { prepare, setHash, restore, choice: () => random.hidden ? selected : generated };
 })();

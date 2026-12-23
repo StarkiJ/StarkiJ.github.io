@@ -75,6 +75,14 @@
             ], { blue: "A", orange: "AJ", purple: "F", rose: "AE" })
     ];
 
+    function getPreset(id, sideCount) {
+        const data = presets.find(m => m.id === id);
+        if (data === firstMap && [3, 4].includes(sideCount)) {
+            return { ...data, spawns: starts[sideCount] };
+        }
+        return data;
+    }
+
     function network(graphlib, nodes, pairs) {
         const graph = new graphlib.Graph({ directed: false });
         for (const node of nodes) {
@@ -124,7 +132,7 @@
         };
     }
 
-    const maps = { firstMap, starts, presets, sides, nodeId, network, distances, build };
+    const maps = { firstMap, starts, presets, getPreset, sides, nodeId, network, distances, build };
     if (commonJs) module.exports = maps;
     else NodeWars.maps = maps;
 })();

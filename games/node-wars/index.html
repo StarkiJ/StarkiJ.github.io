@@ -18,6 +18,9 @@
     <script src="./src/map-picker.js" defer></script>
     <script src="./src/engine.js" defer></script>
     <script src="./src/ai.js" defer></script>
+    <script src="./src/preferences.js" defer></script>
+    <script src="./src/clock.js" defer></script>
+    <script src="./src/viewport.js" defer></script>
     <script src="./src/renderer.js" defer></script>
     <script src="./src/input.js" defer></script>
     <script src="./script.js" defer></script>
@@ -74,6 +77,19 @@
                         </svg>
                         <span id="objectiveText">占领全图，消灭敌军</span>
                     </span>
+                    <div class="viewport-tools" role="group" aria-label="战场视图">
+                        <button id="zoomIn" type="button" aria-label="放大战场" title="放大">
+                            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>
+                        </button>
+                        <button id="zoomOut" type="button" aria-label="缩小战场" title="缩小">
+                            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg>
+                        </button>
+                        <button id="fitMap" type="button" title="复位到全图">
+                            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"></path></svg>
+                            全图
+                        </button>
+                    </div>
+                    <button id="speed" type="button" aria-label="对局倍速" aria-pressed="false" title="切换对局倍速">1×</button>
                     <span id="phase"></span>
                     <time id="timer">00:00</time>
                 </div>
@@ -217,13 +233,12 @@
     </dialog>
     <dialog id="instructions" aria-labelledby="helpTitle">
         <h2 id="helpTitle">玩法说明</h2>
-        <p>你控制蓝方。首次派兵或设置持续派兵路线后开始计时。占领全部节点且没有敌军在途时获胜。己方在途部队不影响胜利。每台电脑独立行动，彼此也会交战。</p>
-        <h3>选择地图</h3>
-        <p>点顶部地图名，选择预设地图或输入种子生成随机地图。蓝点是你的出生点。随机地图开局后可收藏页面地址，按相同参数重玩。「初次交锋」还可在顶部切换对战方数。</p>
-        <h3>电脑难度与速度</h3>
-        <p>点战况栏的难度按钮选择预设。简单就近扩张，普通预测增援，困难会协同进攻。默认「普通」，电脑在计时开始 1 秒后行动，此后每台每 2 秒最多派一批。滑块调到预设以外的时间时使用普通策略。设置时自动暂停，重开保留选择。</p>
+        <p>你控制蓝方。占领全部节点且没有敌军在途时获胜。首次派兵或设线才开始计时。</p>
+        <h3>查看战场</h3>
+        <p>滚轮、双指或 ＋ / − 缩放，拖动空白处平移，点「全图」复位。拖兵时加入第二指会取消派兵，两指都松开后可重新操作。</p>
+        <p>点时钟旁的 1× / 2× 切换整局倍速。切到后台自动暂停，回来后点「继续对战」。</p>
         <h3>沿线派兵</h3>
-        <p>点选蓝方节点，再点相邻节点，或按住起点拖到目标，看到箭头后松手。点空白或按 Esc 取消。</p>
+        <p>点蓝色起点再点相邻目标，或从起点拖到目标，看到实线圈后松手。Tab 或 Shift+Tab 移动焦点，Enter 或空格选点。点空白或按 Esc 取消。</p>
         <p>选起点前后都能切换派兵方式。数字键 1～4 对应四档比例，5 对应持续派兵。只有 100% 能派出最后一兵。派兵、取消或暂停后保留当前方式。</p>
         <h3>持续派兵</h3>
         <p>点「持续派兵」后可连续设置多条路线。从蓝方起点向任意相邻节点派兵，蓝色虚线表示增援或扩张，红色表示进攻。满 1 秒后首次出兵，此后每秒留 1 兵，派出其余兵力。</p>
@@ -232,6 +247,9 @@
         <p>驻军每秒增加 1 兵，满 100 停产。友军抵达后增援，允许超过上限。总兵力包含在途部队。</p>
         <p>同一路线上相向的敌军途中一比一抵消，幸存者按原计划抵达。节点上各方先合并兵力，再反复从最多的两方各减 1 兵，全部耗尽则转为中立。</p>
         <p>派空驻军仍保留据点。失去所有据点后，在途部队还有机会夺回阵地。</p>
+        <h3>选图与难度</h3>
+        <p>点顶部地图名选图。「初次交锋」可切换方数。确认随机图后可收藏地址重玩。点战况栏的「电脑」调整难度，简单就近扩张，普通预测增援，困难还会集火。</p>
+        <p>本机记住确认的地图、电脑设置和最近的手动比例。书签优先，打开链接不改偏好。新局从全图、1× 开始，持续派兵需重新设置。</p>
         <form method="dialog"><button class="primary">知道了</button></form>
     </dialog>
     <dialog id="confirmRestart" aria-labelledby="restartTitle">

@@ -1,9 +1,10 @@
 (() => {
     "use strict";
 
-    const { maps, mapPicker, rules, engine, ai, renderer, input } = NodeWars;
+    const { maps, mapPicker, rules, engine, ai, renderer, input, preferences } = NodeWars;
+    const settings = preferences.read();
     const ui = { selected: null, target: null, drag: null, notice: null,
-        mode: 50, paused: false, message: "" };
+        mode: settings.ratio, paused: false, message: "" };
     const pending = [];
     const sideCount = document.getElementById("sideCount");
     const aiPace = document.getElementById("aiPace");
@@ -14,25 +15,33 @@
     const mapDialog = document.getElementById("mapDialog");
     const instructions = document.getElementById("instructions");
     const confirmRestart = document.getElementById("confirmRestart");
-    const stepMs = 1000 / rules.HZ;
+    const speed = document.getElementById("speed");
+    const resume = document.getElementById("resume");
+    const pauseButton = document.getElementById("pause");
+    const clock = NodeWars.clock.create(step, render);
+    let mapData;
     let map;
     let view;
     let controls;
     let state;
-    let pace = ai.paces.normal;
+    let activeHash = "";
+    let linkedMap;
     let schedule;
-    let frame;
-    let lastTime;
-    let elapsed;
+    let changed;
     let resumeAfterDialog = false;
+
+    function remember(values) {
+        Object.assign(settings, values);
+        preferences.save(settings);
+    }
 
     function draw() {
         view.update(state, ui);
-        view.animate(state, elapsed / stepMs);
+        view.animate(state, clock.fraction);
     }
 
     function notify(text, seconds = 1.5) {
-        ui.notice = { text, until: state.tick + rules.HZ * seconds };
+        ui.notice = { text, until: state.tick + rules.HZ * seconds * clock.speed };
     }
 
     function submit(from, to, action) {
@@ -40,7 +49,7 @@
             action, side: "blue", from, to,
             tick: state.tick, sequence: pending.length
         };
-        if (ui.paused) return false;
+        if (ui.paused || state.result) return false;
         if (action === "send") {
             order.ratio = ui.mode;
             const army = rules.dispatch(state, map, order);
@@ -54,58 +63,51 @@
             }
         }
         pending.push(order);
-        if (!frame) start();
+        clock.start();
         return true;
     }
 
-    function start() {
-        lastTime = performance.now();
-        frame = requestAnimationFrame(loop);
+    function step() {
+        const orders = [...pending, ...ai.decide(state, map, schedule)];
+        const events = engine.step(state, map, orders);
+        pending.length = 0;
+        for (const event of events) {
+            if (event.type === "supply") notify(`${event.from} → ${event.to}　持续派兵，每秒留 1 兵`, 2);
+            if (event.type === "stop") notify(`${event.from} 已停止持续派兵`);
+            if (event.type === "reject") notify(event.error);
+        }
+        if (view.report(state, events, clock.speed)) changed = true;
+        if (ui.notice && state.tick >= ui.notice.until) {
+            ui.notice = null;
+            changed = true;
+        }
+        if (events.length || state.tick % rules.HZ === 0) changed = true;
+        if (state.result || (ui.selected && state.nodes[ui.selected].owner !== "blue")) controls.clear();
+        return state.result;
     }
 
-    function stop() {
-        cancelAnimationFrame(frame);
-        frame = null;
-    }
-
-    function loop(time) {
-        elapsed += Math.max(0, time - lastTime);
-        lastTime = time;
-        let changed = false;
-        while (elapsed >= stepMs && !state.result) {
-            const orders = [...pending, ...ai.decide(state, map, schedule)];
-            const events = engine.step(state, map, orders);
-            const cuts = [];
-            for (const event of events) {
-                if (event.type === "cut") cuts.push(`${event.from} → ${event.to}`);
-                if (event.type === "supply") notify(`${event.from} → ${event.to}　持续派兵，每秒留 1 兵`, 2);
-                if (event.type === "stop") notify(`${event.from} 已停止持续派兵`);
-                if (event.type === "reject") notify(event.error);
-            }
-            if (cuts.length) notify(`起点失守，派兵中断　${cuts.join("、")}`, 3);
-            if (ui.notice && state.tick >= ui.notice.until) {
-                ui.notice = null;
-                changed = true;
-            }
-            pending.length = 0;
-            elapsed -= stepMs;
-            if (events.length || state.tick % rules.HZ === 0) changed = true;
-        }
-        if (state.result) {
-            controls.clear();
-            elapsed = 0;
-            stop();
-        } else {
-            if (ui.selected && state.nodes[ui.selected].owner !== "blue") controls.clear();
-            frame = requestAnimationFrame(loop);
-        }
+    function render(fraction) {
         if (changed) view.update(state, ui);
-        view.animate(state, elapsed / stepMs);
+        changed = false;
+        view.animate(state, fraction);
+        if (state.result) resume.focus();
     }
+
+    function showSpeed() {
+        speed.textContent = clock.speed + "×";
+        speed.setAttribute("aria-pressed", clock.speed === 2);
+        speed.setAttribute("aria-label", `对局倍速，当前 ${clock.speed} 倍`);
+    }
+    speed.onclick = () => {
+        if (state.result || ui.paused) return;
+        clock.toggle();
+        showSpeed();
+    };
 
     function loadMap(data) {
-        stop();
+        clock.stop();
         controls?.clear();
+        mapData = data;
         map = maps.build(graphlib, data);
         sideCount.hidden = map.id !== maps.firstMap.id;
         sideCount.value = Object.keys(map.spawns).length;
@@ -114,21 +116,27 @@
         info.textContent = `${map.nodes.length} 点 · ${sideCount.value} 方` + (map.config ? ` · 种子 ${map.config.seed}` : "");
         document.getElementById("chooseMap").setAttribute("aria-label", "选择地图，当前为" + map.name);
         view = renderer.create(map);
-        controls = input.connect(map, ui, () => state, submit, draw, view);
+        controls = input.connect(map, ui, () => state, submit, draw, view, ratio => remember({ ratio }));
         restart();
     }
 
     function restart() {
-        stop();
+        clock.reset();
+        showSpeed();
         controls.clear();
+        view.viewport.reset();
         pending.length = 0;
-        if (map.id === maps.firstMap.id) map.spawns = maps.starts[sideCount.value];
+        if (map.id === maps.firstMap.id && Object.keys(map.spawns).length !== Number(sideCount.value)) {
+            mapData = maps.getPreset(map.id, Number(sideCount.value));
+            map.spawns = mapData.spawns;
+            remember({ map: mapData });
+        }
         state = engine.create(map);
-        schedule = pace;
+        schedule = settings.pace;
         ui.notice = null;
-        elapsed = 0;
+        changed = false;
         ui.paused = document.hidden;
-        ui.mode = 50;
+        ui.mode = settings.ratio;
         draw();
     }
 
@@ -136,8 +144,8 @@
         if (state.result || ui.paused === value) return;
         controls.clear();
         ui.paused = value;
-        if (value) stop();
-        else if (state.tick || pending.length) start();
+        if (value) clock.stop();
+        else if (state.tick || pending.length) clock.start();
         draw();
     }
 
@@ -149,10 +157,7 @@
     }
 
     function readPace() {
-        const first = firstDelay.valueAsNumber * rules.HZ;
-        const interval = aiInterval.valueAsNumber * rules.HZ;
-        return Object.values(ai.paces).find(p => p.first === first && p.interval === interval)
-            ?? { first, interval, level: "normal" };
+        return preferences.pace(firstDelay.valueAsNumber, aiInterval.valueAsNumber);
     }
 
     function matchesPreset(button, value) {
@@ -177,6 +182,7 @@
     }
 
     function showPace() {
+        const { pace } = settings;
         const name = [...presets].find(button => matchesPreset(button, pace))?.textContent ?? "自定义";
         aiPace.querySelector("span").textContent = name;
         aiPace.title = `调整电脑难度与速度（${name}）· 开局等待 ${pace.first / rules.HZ} 秒，行动间隔 ${pace.interval / rules.HZ} 秒`;
@@ -186,7 +192,7 @@
     for (const button of presets) button.onclick = () => fillPace(ai.paces[button.dataset.pace]);
     paceDialog.oninput = previewPace;
     aiPace.onclick = () => {
-        fillPace(pace);
+        fillPace(settings.pace);
         document.getElementById("paceHint").textContent = state.result
             ? "设置将在下一局生效。"
             : state.tick > schedule.first
@@ -196,8 +202,15 @@
     };
     showPace();
 
-    document.getElementById("pause").onclick = () => pause(!ui.paused);
-    document.getElementById("resume").onclick = () => state.result ? restart() : pause(false);
+    pauseButton.onclick = () => {
+        pause(!ui.paused);
+        if (ui.paused) resume.focus();
+    };
+    resume.onclick = () => {
+        if (state.result) restart();
+        else pause(false);
+        pauseButton.focus();
+    };
     function requestRestart() {
         if (state.result || (!state.tick && !pending.length)) return restart();
         const mode = sideCount.hidden ? state.sides.length + " 方" : sideCount.selectedOptions[0].textContent;
@@ -210,7 +223,7 @@
         openDialog(mapDialog);
     }
     function chooseMap() {
-        mapPicker.prepare(map);
+        mapPicker.prepare(mapData);
         showMapDialog();
     }
     document.getElementById("chooseMap").onclick = chooseMap;
@@ -219,26 +232,35 @@
     sideCount.onchange = requestRestart;
     document.getElementById("help").onclick = () => openDialog(instructions);
     function relayout() {
-        if (ui.drag) controls.clear();
+        controls.clear();
         view.layout();
+        const focused = document.activeElement.dataset.node;
+        if (focused) view.reveal(focused);
         draw();
     }
-    window.matchMedia("(max-width: 640px)").addEventListener("change", relayout);
-    window.matchMedia("(max-height: 760px)").addEventListener("change", relayout);
+    window.addEventListener("resize", relayout);
     for (const dialog of [instructions, confirmRestart, paceDialog, mapDialog]) {
         dialog.onclose = () => {
             if (dialog.returnValue === "apply") {
-                pace = readPace();
-                schedule = ai.reschedule(schedule, pace, state.tick);
+                remember({ pace: readPace() });
+                schedule = ai.reschedule(schedule, settings.pace, state.tick);
                 showPace();
             }
             if (dialog.returnValue === "restart") return restart();
-            if (dialog.returnValue === "play") {
-                loadMap(mapPicker.choice());
-                mapPicker.save(map);
-                return;
+            if (dialog === mapDialog) {
+                const selected = mapPicker.choice();
+                const fromLink = selected === linkedMap;
+                linkedMap = null;
+                if (dialog.returnValue === "play") {
+                    if (!fromLink) remember({ map: selected });
+                    loadMap(selected);
+                    activeHash = map.config ? "#" + new URLSearchParams(map.config) : "";
+                    mapPicker.setHash(activeHash);
+                    document.getElementById("chooseMap").focus();
+                    return;
+                }
+                mapPicker.setHash(activeHash);
             }
-            if (dialog === mapDialog) mapPicker.save(map);
             if (dialog === confirmRestart) sideCount.value = state.sides.length;
             if (resumeAfterDialog && !document.hidden) pause(false);
         };
@@ -247,16 +269,21 @@
         if (document.hidden) {
             resumeAfterDialog = false;
             pause(true);
-        }
+        } else if (ui.paused && !document.querySelector("dialog[open]")) resume.focus();
     });
-    const initial = mapPicker.restore();
-    loadMap(initial ?? maps.firstMap);
+    const initial = mapPicker.restore(settings.map);
+    loadMap(initial ?? settings.map);
+    if (initial) activeHash = location.hash;
     if (!initial) showMapDialog();
     // Opening a bookmark on the same page can change only the fragment.
     window.addEventListener("hashchange", () => {
-        if (document.querySelector("dialog[open]")) return mapPicker.save(map);
-        const data = mapPicker.restore();
-        if (!data || (!state.result && (state.tick || pending.length))) return showMapDialog();
+        if (document.querySelector("dialog[open]")) return mapPicker.setHash(activeHash);
+        const data = mapPicker.restore(settings.map);
+        if (!data || (!state.result && (state.tick || pending.length))) {
+            linkedMap = data;
+            return showMapDialog();
+        }
+        activeHash = location.hash;
         loadMap(data);
     });
 })();
