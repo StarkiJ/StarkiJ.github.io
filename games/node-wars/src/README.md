@@ -6,7 +6,8 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| [maps.js](maps/maps.js) · [generator.js](maps/generator.js) | 预设和种子生成、无向图校验、路径与行军步数 |
+| [presets.js](maps/presets.js) · [generator.js](maps/generator.js) | 固定地图与出生点、按种子生成随机地图 |
+| [maps.js](maps/maps.js) | 无向图校验、邻接关系、路径与行军步数 |
 | [map-picker.js](ui/map-picker.js) | 选图、预览与地址参数。确认后替换战场 |
 | [rules.js](core/rules.js) | 派兵校验、产兵、战斗、统计与胜负判定 |
 | [engine.js](core/engine.js) | 创建和推进对局，统一修改状态并返回事件 |
@@ -35,7 +36,7 @@
 
 ## 地图与路径
 
-`maps.build(graphlib, data)` 接收带有 `id`、`version`、`name`、`nodes`、`edges` 和 `spawns` 的地图。边用一对节点 ID 表示，双向权重为 `max(1, ceil(逻辑距离 × 30 / 2.5))`。构建时检查连通性和出生点，预计算最短路。只有直接相邻节点可派兵。
+预览和重开复用原始地图，边用一对节点 ID 表示。`maps.build(graphlib, data)` 校验连通性和出生点，缓存邻接表，双向行军步数为 `max(1, ceil(逻辑距离 × 30 / 2.5))`。派兵只查直连路线。首次调用 `distance` 或 `path` 时才计算并缓存全图最短路。
 
 随机图 v1 的复现依赖以下步骤，参见[地图测试](../../../tests/unit/node-wars-maps.test.js)和[Graphlib 注意事项](../lib/README.md)。
 

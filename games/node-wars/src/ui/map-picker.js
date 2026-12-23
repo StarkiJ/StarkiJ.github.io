@@ -50,16 +50,16 @@
         mode(false);
     }
 
-    function mode(isRandom, version = generator.version) {
+    function mode(isRandom, version = generator.version, existing) {
         random.hidden = !isRandom;
         list.hidden = isRandom;
         byId("presetMode").setAttribute("aria-pressed", !isRandom);
         byId("randomMode").setAttribute("aria-pressed", isRandom);
         play.disabled = false;
-        if (isRandom) renderRandom(version);
+        if (isRandom) renderRandom(version, existing);
     }
 
-    function renderRandom(version = generator.version) {
+    function renderRandom(version = generator.version, existing) {
         const config = { version, seed: seed.valueAsNumber, nodeCount: count.valueAsNumber,
             sideCount: Number(sides.value), density: density.value };
         generated = null;
@@ -68,7 +68,8 @@
         else if (!count.validity.valid) message = "节点数须为 10～50 的整数。";
         else {
             try {
-                generated = generator.generate(d3, graphlib, config);
+                const same = existing?.config && Object.keys(config).every(key => config[key] === existing.config[key]);
+                generated = same ? existing : generator.generate(d3, graphlib, config);
             } catch (failure) {
                 message = failure.message;
             }
@@ -102,10 +103,10 @@
     }
 
     function prepare(map) {
-        if (map.id !== maps.firstMap.id && firstCard.datum() !== maps.firstMap) showCard(firstCard, maps.firstMap);
+        if (map.id !== maps.firstMap.id && firstCard.datum() !== maps.firstMap) pick(maps.firstMap);
         if (map.config) {
             fill(map.config);
-            mode(true);
+            mode(true, map.config.version, map);
         } else {
             pick(map);
         }
@@ -120,10 +121,10 @@
         const params = new URLSearchParams(location.hash.slice(1));
         if (!params.has("seed")) {
             prepare(fallbackMap);
-            return random.hidden ? selected : generated;
+            return fallbackMap;
         }
         fill(Object.fromEntries(params));
-        mode(true, Number(params.get("version")));
+        mode(true, Number(params.get("version")), fallbackMap);
         return generated;
     }
 

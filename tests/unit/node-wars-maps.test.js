@@ -54,6 +54,21 @@ function checkMap(data, count, sides) {
     return map;
 }
 
+test("Node Wars | a board computes shortest paths only once, on first query", () => {
+    let queries = 0;
+    const alg = { ...graphlib.alg, dijkstraAll(...args) {
+        queries++;
+        return graphlib.alg.dijkstraAll(...args);
+    } };
+    const map = maps.build({ ...graphlib, alg });
+    assert.equal(map.steps("A", "B"), 60);
+    assert.deepEqual([...map.neighbors("A")], ["B", "C"]);
+    assert.equal(queries, 0);
+    assert.equal(map.distance("G", "A"), 216);
+    assert.equal(map.path("A", "G").at(-1), "G");
+    assert.equal(queries, 1);
+});
+
 test("Node Wars | all six presets open, dispatch and restart from distinct bases", () => {
     const expected = [
         ["初次交锋", 7, 2], ["双线战场", 12, 2], ["咽喉要道", 17, 2],

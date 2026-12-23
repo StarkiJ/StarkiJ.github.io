@@ -19,15 +19,12 @@
     function restoreMap(data, libs) {
         const preset = maps.getPreset(data?.id, data?.sideCount);
         if (preset || !data) return preset ?? maps.firstMap;
-        const { version, seed, nodeCount, sideCount, density } = data;
         try {
-            if (typeof density === "string") {
-                return generator.generate(libs.d3, libs.graphlib, { version, seed, nodeCount, sideCount, density });
-            }
+            return generator.generate(libs.d3, libs.graphlib, data);
         } catch {
             // The generator also validates version, parameters and map feasibility.
+            return maps.firstMap;
         }
-        return maps.firstMap;
     }
 
     function read(host = globalThis) {

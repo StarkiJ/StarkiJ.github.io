@@ -127,7 +127,7 @@
         if (config.version !== version) throw new Error("不支持此地图生成器版本");
         if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
             !Number.isInteger(nodeCount) || nodeCount < 10 || nodeCount > 50 ||
-            ![2, 3, 4].includes(sideCount) || !Object.hasOwn(densities, density)) {
+            ![2, 3, 4].includes(sideCount) || typeof density !== "string" || !Object.hasOwn(densities, density)) {
             throw new Error("请检查地图种子、节点数、势力数和密度");
         }
         const random = d3.randomLcg(seed);
@@ -142,7 +142,8 @@
             if (!edges) continue;
             const graph = maps.network(graphlib, nodes, edges);
             const spawns = chooseSpawns(graphlib, graph, sideCount);
-            if (spawns) return { id: "random", name: "随机地图", version, nodes, edges, spawns, config: { ...config } };
+            if (spawns) return { id: "random", name: "随机地图", version, nodes, edges, spawns,
+                config: { version, seed, nodeCount, sideCount, density } };
         }
         throw new Error(`种子 ${seed} 尝试 ${attempts} 次后仍无法生成地图。请调整参数或改用预设地图。`);
     }
