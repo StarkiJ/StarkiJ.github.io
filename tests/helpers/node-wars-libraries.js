@@ -1,3 +1,5 @@
+const { loadLibraries } = require("../../scripts/lib/node-wars-libraries.js");
+
 // Run the same probes in Node's VM and the game page.
 function probe(d3, graphlib) {
     const triangle = d3.Delaunay.from([[0, 0], [2, 0], [0, 1]]);
@@ -22,15 +24,5 @@ const expected = {
     versions: ["7.9.0", "4.0.5"], neighbors: ["12", "02", "01"],
     repeatable: true, edges: "AB,BC", distances: [5, 5]
 };
-
-function loadLibraries() {
-    const vm = require("node:vm");
-    const { readFileSync } = require("node:fs");
-    const libs = vm.createContext({});
-    for (const name of ["d3", "graphlib"]) {
-        vm.runInContext(readFileSync(require.resolve("../../games/node-wars/lib/" + name + ".min.js"), "utf8"), libs);
-    }
-    return libs;
-}
 
 module.exports = { probe, expected, loadLibraries };

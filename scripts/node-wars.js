@@ -1,11 +1,10 @@
-// Headless matches. All commands, including the blue computer's, go through engine.step.
 const { readFileSync } = require("node:fs");
-const { d3, graphlib } = require("../tests/helpers/node-wars-libraries.js").loadLibraries();
+const { d3, graphlib } = require("./lib/node-wars-libraries.js").loadLibraries();
 const maps = require("../games/node-wars/src/maps/maps.js");
 const { generate } = require("../games/node-wars/src/maps/generator.js");
-const engine = require("../games/node-wars/src/core/engine.js");
+const { simulate } = require("./lib/node-wars-match.js");
 const ai = require("../games/node-wars/src/core/ai.js");
-const { HZ, LIMIT } = require("../games/node-wars/src/core/rules.js");
+const { HZ } = require("../games/node-wars/src/core/rules.js");
 
 const line = {
     id: "line", spawns: { blue: "E", orange: "A" },
@@ -25,13 +24,15 @@ function regression(map, level) {
     };
 }
 
-function board(name, rotate) {
-    const data = typeof name === "object" ? generate(d3, graphlib, name)
-        : [...maps.presets, line].find(m => m.id === name);
-    if (!data) throw new Error("Unknown map: " + name);
-    const ids = Object.values(data.spawns);
-    const spawns = Object.fromEntries(Object.keys(data.spawns).map((side, i) => [side, ids[(i + rotate) % ids.length]]));
-    return maps.build(graphlib, { ...data, spawns });
+function board({ map, sideCount }) {
+    const data = typeof map === "object" ? generate(d3, graphlib, map)
+        : map === "line" ? line : maps.getPreset(map, sideCount);
+    if (!data) throw new Error("Unknown map: " + map);
+    return maps.build(graphlib, data);
+}
+
+function run(config, trace = false) {
+    return simulate(board(config), config, trace);
 }
 
 function relative(state, schedules) {
@@ -42,88 +43,28 @@ function relative(state, schedules) {
     ]);
 }
 
-function run(config, trace = false) {
-    const { bots = {}, orders = [], initial = {}, rotate = 0, limit = 36000, spectator = false } = config;
-    if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(rotate) || rotate < 0) {
-        throw new Error("Expected a positive step limit and a nonnegative rotation");
-    }
-    const map = board(config.map, rotate);
-    const state = engine.create(map, config.seed, spectator);
-    for (const [id, [owner, troops, progress = 0]] of Object.entries(initial)) {
-        if (!state.nodes[id] || (owner !== null && !state.sides.includes(owner)) ||
-            !Number.isInteger(troops) || troops < 0 || !Number.isInteger(progress) || progress < 0 || progress >= HZ) {
-            throw new Error("Invalid initial garrison: " + id);
-        }
-        Object.assign(state.nodes[id], { owner, troops, progress });
-    }
-    const schedules = Object.entries(bots).map(([side, level]) => {
-        const pace = typeof level === "string" ? ai.paces[level] : level;
-        if (!state.sides.includes(side) || !Number.isInteger(pace?.first) || !Number.isInteger(pace.interval)
-            || (pace.level && !Object.hasOwn(ai.paces, pace.level))
-            || pace.first < 0 || pace.interval < 1) throw new Error("Invalid bot: " + side);
-        return [side, pace];
+// The original triad stalemate repeated every 120 steps. Only this scenario needs probes.
+const lateTick = 18000;
+function runRegression(map, level) {
+    const config = regression(map, level);
+    if (map === "line") return run(config, true);
+    let earlier, repeated, middle;
+    const trace = simulate(board(config), config, true, (state, schedules) => {
+        if (state.tick === 3330) earlier = relative(state, schedules);
+        if (state.tick === 3450) repeated = relative(state, schedules) === earlier;
+        if (state.tick === lateTick) middle = structuredClone(state.nodes);
     });
-    const scripted = Map.groupBy(orders, order => order.tick);
-    const log = { orders: [], departures: [], arrivals: [], captures: [], snapshots: {} };
-    const first = {};
-    const traffic = {};
-    function post(side, id) {
-        return traffic[side + "/" + id] ??= { peak: 0, received: 0, sent: 0, lastSend: null };
-    }
-    function recordPeak(node) {
-        if (node.troops <= LIMIT) return;
-        const stats = post(node.owner, node.id);
-        stats.peak = Math.max(stats.peak, node.troops);
-    }
-    for (const node of Object.values(state.nodes)) recordPeak(node);
-    let last = 0;
-    let longest = 0;
-    let earlier;
-    let repeated;
-    while (!state.result && state.tick < limit) {
-        const tick = state.tick;
-        if (trace && tick === 3330) earlier = relative(state, schedules);
-        if (trace && tick === 3450) repeated = relative(state, schedules) === earlier;
-        if (trace && tick === 18000) log.snapshots[tick] = structuredClone(state.nodes);
-        const commands = [...(scripted.get(tick) ?? [])];
-        for (const [side, pace] of schedules) commands.push(...ai.decide(state, map, pace, [side]));
-        if (trace) log.orders.push(...commands);
-        for (const event of engine.step(state, map, commands)) {
-            if (event.type === "capture") {
-                longest = Math.max(longest, state.tick - last);
-                last = state.tick;
-                if (event.owner) first[event.owner] ??= last;
-                if (trace) log.captures.push({ tick: last, id: event.id, owner: event.owner });
-            } else if (event.type === "depart") {
-                const a = event.army;
-                const stats = post(a.side, a.from);
-                stats.sent++;
-                stats.lastSend = tick;
-                if (trace) log.departures.push(a);
-            } else if (event.type === "arrive") {
-                // Only an arrival can push a garrison above the production limit.
-                recordPeak(state.nodes[event.id]);
-                for (const a of event.armies) {
-                    if (event.previous === a.side) post(a.side, a.to).received++;
-                    if (trace) log.arrivals.push({ ...a, previous: event.previous });
-                }
-            }
-        }
-    }
-    const high = Object.fromEntries(Object.entries(traffic).filter(([, stats]) => stats.peak > LIMIT));
-    const summary = { ...config, limit, seed: state.seed, spawns: map.spawns, result: state.result ?? "timeout",
-        ticks: state.tick, first, last, longest: Math.max(longest, state.tick - last), high };
-    return trace ? { summary, state, ...log, repeated } : summary;
+    return { ...trace, repeated, middle };
 }
 
 function baseline(map, level) {
-    const { summary, state, departures, arrivals, captures, snapshots, repeated } = run(regression(map, level), true);
+    const { summary, state, departures, arrivals, captures, middle, repeated } = runRegression(map, level);
     if (map === "line") return { level, departures, arrivals, D: state.nodes.D };
-    const late = departures.filter(a => a.start >= 18000);
+    const late = departures.filter(a => a.start >= lateTick);
     const routes = Object.fromEntries([...Map.groupBy(late, a => a.from + "-" + a.to)].map(([k, v]) => [k, v.length]));
     const fronts = ["O", "W"].map(id => ({
-        id, middle: snapshots[18000]?.[id], end: state.nodes[id],
-        receivedLate: arrivals.filter(a => a.arrival > 18000 && a.to === id && a.side === a.previous).length,
+        id, middle: middle?.[id], end: state.nodes[id],
+        receivedLate: arrivals.filter(a => a.arrival > lateTick && a.to === id && a.side === a.previous).length,
         sentLate: late.filter(a => a.from === id).length,
         received: arrivals.filter(a => a.to === id && a.side === a.previous).length,
         sent: departures.filter(a => a.from === id).length,
@@ -163,6 +104,15 @@ function* suite(review = false) {
     }
 }
 
+// Each group reuses one fixed layout, including all rotations and battle seeds.
+function* matches(review) {
+    const layouts = new Map();
+    for (const config of suite(review)) {
+        if (!layouts.has(config.map)) layouts.set(config.map, board(config));
+        yield simulate(layouts.get(config.map), config);
+    }
+}
+
 function report(results) {
     const meanSeconds = steps => steps.length
         ? +(steps.reduce((a, b) => a + b, 0) / steps.length / HZ).toFixed(2) : null;
@@ -197,12 +147,12 @@ if (require.main === module) {
             for (const level of ["normal", "hard"]) console.log(JSON.stringify(baseline(map, level)));
         }
     } else if (mode === "suite" || mode === "review") {
-        const configs = suite(mode === "review");
-        if (path === "--summary") report(Array.from(configs, config => run(config)));
-        else for (const config of configs) console.log(JSON.stringify(run(config)));
+        const results = matches(mode === "review");
+        if (path === "--summary") report([...results]);
+        else for (const result of results) console.log(JSON.stringify(result));
     } else if (mode === "replay") {
         console.log(JSON.stringify(run(JSON.parse(readFileSync(path, "utf8").trim()), true)));
     } else throw new Error("Usage: node scripts/node-wars.js [baseline|suite [--summary]|review [--summary]|replay file.json]");
 }
 
-module.exports = { run, regression, suite };
+module.exports = { run, regression, runRegression, suite };

@@ -57,7 +57,7 @@
 
 ## 无页面回放与对战
 
-在仓库根目录用 Node.js 22 以上版本运行[对战脚本](../../../scripts/node-wars.js)。
+在仓库根目录用 Node.js 22 以上版本运行[对战脚本](../../../scripts/node-wars.js)。[单局模拟](../../../scripts/lib/node-wars-match.js)共用游戏引擎，固定关卡的局势比较和中场快照仅在 `baseline` 中采集。
 
 ```sh
 node scripts/node-wars.js baseline
@@ -78,6 +78,7 @@ node scripts/node-wars.js replay match.json
 }
 ```
 
-- `map` 可用预设 ID、`"line"` 或含 `version`、`seed`、`nodeCount`、`sideCount`、`density` 的对象。外层 `seed` 控制对战，`rotate` 循环左移出生点，`initial` 按节点 ID 覆盖 `[owner, troops, progress]`。
+- `map` 可用预设 ID、`"line"` 或含 `version`、`seed`、`nodeCount`、`sideCount`、`density` 的随机图参数。首图用 `"map": "first-encounter"`，在同层指定 `sideCount` 为 2、3 或 4，默认两方。
+- 外层 `seed` 控制对战，`rotate` 循环左移出生点，`initial` 按节点 ID 覆盖 `[owner, troops, progress]`。
 - `bots` 按阵营指定预设或调度参数。电脑互战设置 `spectator: true`，蓝方淘汰后继续。达到 `limit` 只在摘要中标为 `timeout`。
 - `replay` 输出各方指令、出发、抵达、易主、摘要与终局状态。要固定全部指令，将输出的 `orders` 放回原配置并移除 `bots`，避免电脑重复发令。持续派兵由引擎按周期执行。

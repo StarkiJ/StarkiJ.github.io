@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { graphlib } = require("../helpers/node-wars-libraries.js").loadLibraries();
-const { run, regression } = require("../../scripts/node-wars.js");
+const { run, runRegression } = require("../../scripts/node-wars.js");
 const maps = require("../../games/node-wars/src/maps/maps.js");
 const engine = require("../../games/node-wars/src/core/engine.js");
 const rules = require("../../games/node-wars/src/core/rules.js");
@@ -26,13 +26,12 @@ function orders(state, map, level) {
 
 for (const level of ["normal", "hard"]) {
     test("Node Wars | triad breaks the repeated contest and replays exactly on " + level, () => {
-        const input = regression("triad", level);
-        const trace = run(input, true);
+        const trace = runRegression("triad", level);
         const { state, captures, departures, repeated, summary } = trace;
-        assert.deepEqual(run(input, true), trace);
+        assert.deepEqual(runRegression("triad", level), trace);
         assert.equal(state.result, "defeat");
-        assert.ok(summary.ticks <= input.limit);
-        assert.notEqual(repeated, true);
+        assert.equal(summary.ticks, level === "normal" ? 7235 : 4115);
+        assert.equal(repeated, false);
         assert.ok(captures.some(e => e.owner && e.id === "Y"));
         assert.ok(captures.some(e => e.owner && e.owner !== "blue" && !"EY".includes(e.id) && e.tick > 398));
         if (level === "hard") {
@@ -44,7 +43,7 @@ for (const level of ["normal", "hard"]) {
     });
 
     test("Node Wars | rear column actually reaches D through B and C on " + level, () => {
-        const { departures, arrivals } = run(regression("line", level), true);
+        const { departures, arrivals } = runRegression("line", level);
         let ready = 0;
         for (const [from, to] of ["AB", "BC", "CD"]) {
             const first = departures.find(a => a.from === from);
@@ -61,6 +60,16 @@ for (const level of ["normal", "hard"]) {
         assert.ok(departures.every(a => a.to.charCodeAt(0) === a.from.charCodeAt(0) + 1));
     });
 }
+
+test("Node Wars | replay uses the same first encounter variants as the picker", () => {
+    for (const sideCount of [2, 3, 4]) {
+        const config = { map: "first-encounter", sideCount, limit: 1 };
+        const { state, summary } = run(config, true);
+        assert.deepEqual(summary.spawns, maps.starts[sideCount]);
+        assert.equal(state.sides.length, sideCount);
+        for (const [side, id] of Object.entries(maps.starts[sideCount])) assert.equal(state.nodes[id].owner, side);
+    }
+});
 
 test("Node Wars | distance, access to further roads and threatened neighbors change priorities", () => {
     const map = board({ A: [0, 0], B: [4, 0], C: [0, 6], D: [9, 6], E: [14, 6] },
