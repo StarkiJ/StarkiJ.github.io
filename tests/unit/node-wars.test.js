@@ -586,6 +586,44 @@ test("Node Wars | a map without blue supports elimination, spectating and global
     assert.equal(state.peaks.purple.nodes, 1);
 });
 
+test("Node Wars | record the first qualifying lead for each side only once", () => {
+    const state = engine.create(map);
+    occupy(state, "A", "blue", 114);
+    occupy(state, "G", "orange", 100);
+    advance(state, 1);
+    occupy(state, "A", "blue", 115);
+    advance(state, 1);
+    occupy(state, "G", "orange", 150);
+    advance(state, 2);
+    occupy(state, "A", "blue", 200);
+    advance(state, 1);
+    assert.deepEqual(state.highlights, [
+        { type: "troops", side: "blue", tick: 2, value: 115, rival: 100 },
+        { type: "troops", side: "orange", tick: 3, value: 150, rival: 115 }
+    ]);
+});
+
+test("Node Wars | compare with the strongest opponent and group simultaneous eliminations", () => {
+    const four = build(graphlib, { ...firstMap, spawns: starts[4] });
+    const state = engine.create(four);
+    occupy(state, "A", "blue", 105);
+    occupy(state, "B", "purple", 100);
+    advance(state, 1, [], four);
+    assert.deepEqual(state.highlights, []);
+    for (const id of ["B", "C", "D", "F"]) occupy(state, id, "blue", 1);
+    advance(state, 1, [], four);
+    assert.deepEqual(state.highlights[0], {
+        type: "elimination", tick: 2, eliminated: ["purple", "rose"], remaining: ["blue", "orange"]
+    });
+    assert.deepEqual(state.highlights.map(e => e.type), ["elimination", "troops", "income", "nodes"]);
+    assert.equal(state.highlights.at(-1).tick, 2);
+    for (const id of ["E", "G"]) occupy(state, id, "blue", 1);
+    advance(state, 1, [], four);
+    assert.deepEqual(state.highlights.at(-1), {
+        type: "elimination", tick: 3, eliminated: ["orange"], remaining: ["blue"]
+    });
+});
+
 test("Node Wars | player peaks include marching troops and survive elimination", () => {
     const state = engine.create(map);
     advance(state, 30, [send("A", "B", 100)]);

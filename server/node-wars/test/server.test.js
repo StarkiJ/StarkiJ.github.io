@@ -156,7 +156,7 @@ test("only the host can set valid timings before the start, guests see the chang
     guest.request("join", { id, name: "B" });
     guest.request("ready");
     const initial = guest.last("room");
-    assert.deepEqual(initial.pace, paces.normal);
+    assert.deepEqual(initial.pace, { level: "normal", first: 0, interval: 30 });
     assert.equal(initial.commandInterval, 0.2);
     const pace = { level: "easy", first: 150, interval: 0 };
     guest.request("settings", { commandInterval: 0, pace });
@@ -176,7 +176,7 @@ test("only the host can set valid timings before the start, guests see the chang
     assert.equal(guest.last("room").players[1].ready, false);
     guest.request("ready");
     host.request("start");
-    host.request("settings", { commandInterval: 2, pace: paces.normal });
+    host.request("settings", { commandInterval: 2, pace: initial.pace });
     assert.match(host.last("error").message, /已经开始/);
     assert.equal(host.last("frame").state.commandTicks, 0);
 });
@@ -201,7 +201,7 @@ test("a local match and a room produce identical frames for the same seat and co
     const { rooms, host } = createRoom();
     host.request("side", { side: "orange" });
     host.request("start");
-    const local = new Match(maps.build(libs.graphlib), { players: ["orange"], pace: paces.normal, commandInterval: 0.2 });
+    const local = new Match(maps.build(libs.graphlib), { players: ["orange"] });
     host.request("order", { action: "send", from: "G", to: "F", ratio: 100 });
     const commands = new Map([
         [0, { action: "send", from: "G", to: "E", ratio: 50 }],
@@ -228,16 +228,18 @@ test("either seat can play against a computer and keep its side on rematch", () 
         if (player !== "blue") host.request("side", { side: player });
         host.request("start");
         for (let t = 4000; t < 240000 && !host.last("frame").state.result; t += 1000) rooms.advance(t);
-        const { result, peaks, defeats } = host.last("frame").state;
+        const { result, peaks, defeats, highlights } = host.last("frame").state;
         assert.equal(result, computer);
         assert.equal(peaks[computer].nodes, 7);
         assert.equal(peaks[player].nodes, 1);
         assert.ok(defeats[player]);
+        assert.ok(highlights.some(event => event.side === computer && event.type === "income"));
         host.request("rematch");
         assert.equal(host.last("room").players[0].side, player);
         assert.equal(host.last("room").playing, false);
         host.request("start");
         assert.equal(host.last("frame").state.tick, 0);
+        assert.equal(host.last("frame").state.highlights, undefined);
     }
 });
 

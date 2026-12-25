@@ -4,7 +4,7 @@ const { randomBytes, randomInt } = require("node:crypto");
 const Match = require("../../games/node-wars/src/core/match.js");
 const maps = require("../../games/node-wars/src/maps/maps.js");
 const generator = require("../../games/node-wars/src/maps/generator.js");
-const { timings, HZ } = require("../../games/node-wars/src/core/rules.js");
+const { timings, defaultSettings, HZ } = require("../../games/node-wars/src/core/rules.js");
 const { paces } = require("../../games/node-wars/src/core/ai.js");
 
 const grace = 30000;
@@ -17,14 +17,28 @@ function createRooms(libs) {
     const rooms = new Map();
     const peers = new Set();
 
-    function fieldFor(data) {
-        return { data, sides: Object.keys(data.spawns), map: maps.build(libs.graphlib, data) };
+    function fieldFor(recipe) {
+        try {
+            const data = generator.fromRecipe(libs, recipe);
+            return { data, sides: Object.keys(data.spawns), map: maps.build(libs.graphlib, data) };
+        } catch {
+            return null;
+        }
+    }
+
+    function controls({ pace, commandInterval }) {
+        const { level, first, interval } = pace ?? {};
+        if (typeof level !== "string" || !Object.hasOwn(paces, level) ||
+            !timings.commandInterval.valid(commandInterval) ||
+            !timings.firstDelay.validTicks(first) || !timings.aiInterval.validTicks(interval)) return null;
+        return { pace: { level, first, interval }, commandInterval };
     }
 
     function snapshot(room, now, events = []) {
-        const { tick, sides, nodes, armies, lastCommand, commandTicks, result, peaks, defeats } = room.match.state;
+        const { tick, sides, nodes, armies, lastCommand, commandTicks, result, peaks, defeats, highlights } = room.match.state;
         return { type: "frame", remaining: Math.max(0, room.start - now), events,
-            state: { tick, sides, nodes, armies, lastCommand, commandTicks, result, peaks, defeats } };
+            state: { tick, sides, nodes, armies, lastCommand, commandTicks, result, peaks, defeats,
+                ...(result && { highlights }) } };
     }
 
     function list(peer) {
@@ -134,17 +148,22 @@ function createRooms(libs) {
         }
         const name = nickname(msg.name);
         if (!name) return error(peer, "请填写昵称");
+        const setup = msg.type === "create" && msg.setup;
         if (msg.type === "create") {
             if (rooms.size >= 24) return error(peer, "房间已达上限");
             let id;
             do { id = String(randomInt(100000, 1000000)); } while (rooms.has(id));
-            const field = fieldFor(maps.firstMap);
-            room = { id, field, members: [], swapId: 0, pace: paces.normal, commandInterval: timings.commandInterval.seconds() };
+            const settings = setup ? controls(setup) : defaultSettings;
+            if (!settings) return error(peer, "无效设置");
+            const field = fieldFor(setup ? setup.map : { id: maps.firstMap.id });
+            if (!field) return error(peer, "无法生成地图，请检查参数");
+            if (setup && !field.sides.includes(setup.side)) return error(peer, "无效阵营");
+            room = { id, field, members: [], swapId: 0, ...settings };
             rooms.set(id, room);
         }
         if (!room) return error(peer, "找不到房间，请检查房间号");
         if (room.match) return error(peer, "本局已开始，请等待下一局");
-        const side = room.field.sides.find(s => !room.members.some(m => m.side === s));
+        const side = setup ? setup.side : room.field.sides.find(s => !room.members.some(m => m.side === s));
         if (!side) return error(peer, "房间已满");
         const member = { room, side, name, ready: !room.host, token: randomBytes(24).toString("hex") };
         room.members.push(member);
@@ -180,20 +199,14 @@ function createRooms(libs) {
         }
         if (room.match) return error(peer, "对局已经开始");
         if (msg.type === "settings") {
-            const { level, first, interval } = msg.pace ?? {};
-            if (typeof level !== "string" || !Object.hasOwn(paces, level) ||
-                !timings.commandInterval.valid(msg.commandInterval) ||
-                !timings.firstDelay.validTicks(first) || !timings.aiInterval.validTicks(interval)) {
-                return error(peer, "无效设置");
-            }
-            room.commandInterval = msg.commandInterval;
-            room.pace = { level, first, interval };
+            const settings = controls(msg);
+            if (!settings) return error(peer, "无效设置");
+            Object.assign(room, settings);
             return resetReady(room);
         }
         if (msg.type === "map") {
-            let field;
-            try { field = fieldFor(generator.fromRecipe(libs, msg.map)); }
-            catch { return error(peer, "无法生成地图，请检查参数"); }
+            const field = fieldFor(msg.map);
+            if (!field) return error(peer, "无法生成地图，请检查参数");
             const { sides } = field;
             if (sides.length < room.members.length) return error(peer, "地图席位少于当前玩家数");
             room.field = field;

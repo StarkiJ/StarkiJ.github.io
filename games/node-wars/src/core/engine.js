@@ -22,19 +22,45 @@
             Object.assign(nodes[id], { owner, troops, progress });
         }
         const state = { tick: 0, seed, sides, nodes, armies: [], nextId: 1,
-            lastCommand: {}, defeats: {}, peaks: {}, lastCapture: 0, contests: {}, result: null };
-        recordStats(state);
+            lastCommand: {}, defeats: {}, peaks: {}, lastCapture: 0, contests: {}, result: null,
+            highlights: [] };
+        recordStats(state, map);
         setCommandInterval(state, commandInterval);
         return state;
     }
 
-    function recordStats(state) {
+    function recordStats(state, map) {
         const stats = rules.statistics(state);
+        const eliminated = [];
         for (const side of state.sides) {
             const peak = state.peaks[side] ??= { nodes: 0, troops: 0 };
             peak.nodes = Math.max(peak.nodes, stats[side].nodes);
             peak.troops = Math.max(peak.troops, stats[side].troops);
-            if (state.tick && !rules.alive(stats[side])) state.defeats[side] ??= state.tick;
+            if (state.tick && !state.defeats[side] && !rules.alive(stats[side])) {
+                state.defeats[side] = state.tick;
+                eliminated.push(side);
+            }
+        }
+        if (!state.tick) return stats;
+        const remaining = state.sides.filter(side => rules.alive(stats[side]));
+        if (eliminated.length) state.highlights.push({ type: "elimination", tick: state.tick, eliminated, remaining });
+        if (remaining.length < 2) return stats;
+
+        for (const key of ["troops", "income", "nodes"]) {
+            let leader, best = -1, second = -1;
+            for (const side of remaining) {
+                const count = stats[side][key];
+                if (count > best) {
+                    second = best;
+                    best = count;
+                    leader = side;
+                } else second = Math.max(second, count);
+            }
+            const enough = key === "troops" ? best - second >= 10 && best * 100 >= second * 115 :
+                key === "income" ? best - second >= 2 : best * 2 > map.nodes.length;
+            if (enough && !state.highlights.some(event => event.type === key && event.side === leader)) {
+                state.highlights.push({ tick: state.tick, type: key, side: leader, value: best, rival: second });
+            }
         }
         return stats;
     }
@@ -182,7 +208,7 @@
         }
 
         state.tick++;
-        state.result = rules.outcome(state, recordStats(state));
+        state.result = rules.outcome(state, recordStats(state, map));
         if (state.result) events.push({ type: "end", result: state.result });
         return events;
     }
