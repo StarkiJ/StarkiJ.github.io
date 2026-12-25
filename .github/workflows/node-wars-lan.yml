@@ -2,7 +2,7 @@ name: Node Wars LAN
 
 on:
   push:
-    tags: [node-wars-lan]
+    tags: [node-wars-lan, 'node-wars-lan-v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       publish:
@@ -22,6 +22,8 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.package.outputs.version }}
     defaults:
       run:
         working-directory: server/node-wars
@@ -32,6 +34,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Check release version
+        id: package
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -notin @('node-wars-lan', "node-wars-lan-v$version")) {
+            throw "Release tag does not match package version $version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
       - run: npm.cmd ci --ignore-scripts
       - run: npm.cmd test
       - run: npm.cmd run build
@@ -50,7 +60,7 @@ jobs:
 
   publish:
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/tags/node-wars-lan') ||
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main')
     needs: windows
     runs-on: ubuntu-latest
@@ -64,10 +74,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.windows.outputs.version }}
         run: |
           sha256sum --check NodeWarsServer.exe.sha256
+          title="节点战争 · 局域网服务器 $VERSION"
           cat > notes.md <<EOF
-          **节点战争 · 局域网联机版** 支持 2～4 人对战，空位可由电脑补齐。
+          **节点战争 · 局域网联机版 $VERSION** 支持 2～4 人对战，空位可由电脑补齐。
+
+          玩家可以选择阵营、申请换位。房主可以设置全局指令间隔、电脑开局等待和决策间隔。
+          升级时请房主关闭旧程序并运行新版，其他玩家刷新页面即可。
 
           1. 房主下载并运行 **NodeWarsServer.exe**（Windows x64，无需安装 Node.js，程序未签名）。
           2. 在自动打开的大厅创建房间，保持服务器窗口开启。
@@ -77,8 +92,8 @@ jobs:
           EOF
           if gh release view node-wars-lan > /dev/null 2>&1; then
             gh release upload node-wars-lan NodeWarsServer.exe NodeWarsServer.exe.sha256 --clobber
-            gh release edit node-wars-lan --notes-file notes.md
+            gh release edit node-wars-lan --title "$title" --notes-file notes.md
           else
             gh release create node-wars-lan NodeWarsServer.exe NodeWarsServer.exe.sha256 \
-              --target "$GITHUB_SHA" --title "节点战争 · 局域网服务器 1.0.0" --notes-file notes.md
+              --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi
