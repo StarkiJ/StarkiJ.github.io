@@ -2,30 +2,16 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, RATIOS, timeRange, commandTiming } = commonJs ? require("./core/rules.js") : NodeWars.rules;
+    const { HZ, RATIOS, timings, selectSide } = commonJs ? require("./core/rules.js") : NodeWars.rules;
     const maps = commonJs ? require("./maps/maps.js") : NodeWars.maps;
     const generator = commonJs ? require("./maps/generator.js") : NodeWars.generator;
     const { defaultPace, paces } = commonJs ? require("./core/ai.js") : NodeWars.ai;
     const key = "node-wars.preferences.v1";
-    const maxAiSeconds = 5;
-    const timings = {
-        commandInterval: commandTiming,
-        firstDelay: timeRange(0, maxAiSeconds, defaultPace.first / HZ),
-        aiInterval: timeRange(0, maxAiSeconds, defaultPace.interval / HZ)
-    };
-
-    function pace(firstDelay, intervalSeconds, level) {
-        const first = timings.firstDelay.ticks(firstDelay);
-        const interval = timings.aiInterval.ticks(intervalSeconds);
-        if (typeof level !== "string" || !Object.hasOwn(paces, level)) level = defaultPace.level;
-        return { first, interval, level };
-    }
 
     function restoreMap(data, libs) {
-        const preset = maps.getPreset(data?.id, data?.sideCount);
-        if (preset || !data) return preset ?? maps.firstMap;
+        if (!data) return maps.firstMap;
         try {
-            return generator.generate(libs.d3, libs.graphlib, data);
+            return generator.fromRecipe(libs, data);
         } catch {
             // The generator also validates version, parameters and map feasibility.
             return maps.firstMap;
@@ -40,18 +26,21 @@
             // Storage can be unavailable even when reading its property (e.g. file URLs).
         }
         if (data?.version !== 1) data = {};
+        const map = restoreMap(data.map, host);
+        const level = typeof data.level === "string" && Object.hasOwn(paces, data.level) ? data.level : defaultPace.level;
         return {
+            side: selectSide(map, data.side),
             ratio: RATIOS.includes(data.ratio) ? data.ratio : 50,
-            commandInterval: commandTiming.seconds(data.commandInterval),
-            pace: pace(data.firstDelay, data.interval, data.level),
-            map: restoreMap(data.map, host)
+            commandInterval: timings.commandInterval.seconds(data.commandInterval),
+            pace: { level, first: timings.firstDelay.ticks(data.firstDelay), interval: timings.aiInterval.ticks(data.interval) },
+            map
         };
     }
 
-    function save({ ratio, pace, map, commandInterval }, host = globalThis) {
+    function save({ ratio, pace, map, side, commandInterval }, host = globalThis) {
         const settings = {
-            version: 1, ratio, commandInterval, level: pace.level, firstDelay: pace.first / HZ, interval: pace.interval / HZ,
-            map: map.config ?? { id: map.id, sideCount: Object.keys(map.spawns).length }
+            version: 1, side: selectSide(map, side), ratio, commandInterval, level: pace.level, firstDelay: pace.first / HZ, interval: pace.interval / HZ,
+            map: generator.recipe(map)
         };
         try {
             host.localStorage.setItem(key, JSON.stringify(settings));
@@ -60,7 +49,7 @@
         }
     }
 
-    const preferences = { key, read, save, pace, timings };
+    const preferences = { key, read, save };
     if (commonJs) module.exports = preferences;
     else NodeWars.preferences = preferences;
 })();

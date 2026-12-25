@@ -4,7 +4,8 @@
     const { HZ, sendCount, commandWait } = NodeWars.rules;
     const { seconds } = NodeWars.feedback;
 
-    function create(map, localSide = "blue") {
+    function create(map, ui) {
+        const localSide = ui.side;
         const board = d3.select("#board");
         const commandProgress = document.getElementById("commandProgress");
         let narrow;
@@ -16,12 +17,11 @@
         let size;
         let snapRadius;
         let targets = [];
-        board.selectAll("*").remove();
         board.classed("expanded", !original);
         const layer = board.append("g").attr("class", "world");
         const viewport = NodeWars.viewport.create(board, layer);
         const position = id => [x(id), y(id)];
-        const feedback = NodeWars.feedback.create(map, localSide);
+        const feedback = NodeWars.feedback.create(map, ui);
         const { names } = feedback;
         const line = (from, to) => {
             const dx = x(to) - x(from);
@@ -35,7 +35,7 @@
         const supplies = layer.append("g").attr("class", "supplies");
         const labels = layer.append("g").selectAll("g").data(map.edges).join("g").attr("class", "duration");
         labels.append("text").text(e => seconds(e.steps));
-        const arrow = layer.append("g").attr("class", "aim");
+        const arrow = layer.append("g").attr("class", "aim " + localSide);
         arrow.append("line");
         arrow.append("path").attr("d", "M0 0L-20 -12L-16 0L-20 12Z");
 
@@ -103,6 +103,7 @@
                 return group;
             });
             paths.attr("class", node => "supply-line " + node.owner)
+                .classed("mine", node => node.owner === localSide)
                 .attr("data-from", node => node.id).attr("data-to", node => node.supply.to)
                 .classed("attacking", node => {
                     const defender = state.nodes[node.supply.to].owner;
@@ -126,7 +127,7 @@
             return map.neighbors(from).find(id => Math.hypot(px - x(id), py - y(id)) <= snapRadius);
         }
 
-        function aim(ui) {
+        function aim() {
             const { selected, drag } = ui;
             const target = targets.includes(ui.target) ? ui.target : null;
             if (!selected || (!target && !drag)) {
@@ -144,12 +145,12 @@
             arrow.select("path").attr("transform", `translate(${length} 0)`);
         }
 
-        function update(state, ui) {
+        function update(state) {
             const { selected, mode, paused } = ui;
             const continuous = mode === "supply";
-            const locked = paused || !!state.result;
+            const locked = paused || !!ui.result;
             board.attr("inert", locked ? "" : null);
-            points.attr("tabindex", locked ? -1 : 0).attr("role", state.spectator ? "img" : "button");
+            points.attr("tabindex", locked ? -1 : 0).attr("role", ui.spectator ? "img" : "button");
             d3.select(".viewport-tools").property("inert", locked);
             updateArmies(state.armies);
             updateSupplies(state);
@@ -162,7 +163,7 @@
                 }));
             }
             const target = targets.includes(ui.target) ? ui.target : null;
-            const reports = feedback.update(state, ui, { source, count, continuous, target, locked });
+            const reports = feedback.update(state, { source, count, continuous, target, locked });
             const active = e => (selected === e.from && targets.includes(e.to)) ||
                 (selected === e.to && targets.includes(e.from));
             const aimed = e => target && active(e) && (target === e.from || target === e.to);
@@ -179,12 +180,13 @@
                     ], { duration: 260, easing: "ease-out" });
                 }
             })
+                .classed("mine", d => state.nodes[d.id].owner === localSide)
                 .classed("selected", d => d.id === selected)
                 .classed("recent", d => reports.has(d.id))
                 .classed("combat", d => !!reports.get(d.id)?.combat)
                 .classed("target", d => targets.includes(d.id))
                 .classed("aimed", d => d.id === target)
-                .attr("aria-pressed", d => state.spectator ? null : d.id === selected)
+                .attr("aria-pressed", d => ui.spectator ? null : d.id === selected)
                 .attr("aria-description", d => reports.get(d.id)?.text ?? null)
                 .attr("aria-label", ({ id }) => {
                     const node = state.nodes[id];
@@ -193,7 +195,7 @@
                 });
             points.select(".troops").text(d => state.nodes[d.id].troops)
                 .style("font-size", d => state.nodes[d.id].troops >= 100 ? "29px" : null);
-            aim(ui);
+            aim();
         }
 
         function updateArmies(armies) {

@@ -24,10 +24,10 @@ function localNetworks() {
 }
 
 const mime = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".jpg": "image/jpeg",
-    ".html": "text/html", ".LICENSE": "text/plain" };
+    ".html": "text/html", ".LICENSE": "text/plain", ".txt": "text/plain" };
 
 async function startServer({ host = "127.0.0.1", port = 3000, publicOrigin } = {}) {
-    const { files, libs, solo } = loadAssets();
+    const { files, libs } = loadAssets();
     const rooms = createRooms(libs);
     const external = publicOrigin && new URL(publicOrigin);
     if (external && !["https:", "http:"].includes(external.protocol)) throw Error("无效 PUBLIC_ORIGIN");
@@ -45,10 +45,13 @@ async function startServer({ host = "127.0.0.1", port = 3000, publicOrigin } = {
             "frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' " + wsOrigin);
         if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405).end();
         const route = req.url.split("?")[0];
-        if (route === "/" || route === "/index.html") {
-            return res.writeHead(302, { Location: game + req.url.slice(route.length) }).end();
+        if (route === "/" || route === "/index.html" || route === game || route === game + "index.html") {
+            const params = new URLSearchParams(req.url.slice(route.length));
+            if (!params.has("solo")) params.set("lan", "1");
+            const target = game + "?" + params;
+            if (req.url !== target) return res.writeHead(302, { Location: target }).end();
         }
-        const body = req.url === game + "?solo=1" ? solo : files.get(route);
+        const body = files.get(route);
         if (!body) return res.writeHead(404).end();
         const type = route === game ? "text/html" : mime[path.extname(route)] ?? "application/octet-stream";
         res.writeHead(200, { "Content-Type": type + "; charset=utf-8", "Content-Length": body.length });

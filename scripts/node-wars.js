@@ -1,7 +1,7 @@
 const { readFileSync } = require("node:fs");
-const { d3, graphlib } = require("./lib/node-wars-libraries.js").loadLibraries();
+const libs = require("../games/node-wars/src/libraries.js").loadLibraries();
 const maps = require("../games/node-wars/src/maps/maps.js");
-const { generate } = require("../games/node-wars/src/maps/generator.js");
+const { fromRecipe } = require("../games/node-wars/src/maps/generator.js");
 const { simulate } = require("./lib/node-wars-match.js");
 const ai = require("../games/node-wars/src/core/ai.js");
 const { HZ } = require("../games/node-wars/src/core/rules.js");
@@ -25,10 +25,8 @@ function regression(map, level) {
 }
 
 function board({ map, sideCount }) {
-    const data = typeof map === "object" ? generate(d3, graphlib, map)
-        : map === "line" ? line : maps.getPreset(map, sideCount);
-    if (!data) throw new Error("Unknown map: " + map);
-    return maps.build(graphlib, data);
+    const recipe = typeof map === "string" ? { id: map, sideCount } : map;
+    return maps.build(libs.graphlib, map === "line" ? line : fromRecipe(libs, recipe));
 }
 
 function run(config, trace = false) {
@@ -91,7 +89,7 @@ function* suite(review = false) {
             const seeds = review ? [1, 2, 3, 4, 5, 6] : typeof map === "string" ? [0, 17, 42] : [42];
             for (const seed of seeds) {
                 for (let rotate = 0; rotate < count; rotate++) {
-                    yield { group, map, bots, seed, rotate, limit: 36000, spectator: true };
+                    yield { group, map, bots, seed, rotate, limit: 36000, playerSide: null };
                 }
             }
         }

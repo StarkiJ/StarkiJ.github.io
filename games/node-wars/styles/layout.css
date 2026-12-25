@@ -64,7 +64,28 @@ body {
     width: 15px;
 }
 
-button[hidden] {
+#chooseMap:disabled, #aiPace:disabled {
+    color: var(--teal-dark);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    opacity: 1;
+    cursor: default;
+}
+
+#chooseMap:disabled + #mapInfo {
+    display: block;
+    margin-left: auto;
+    color: var(--teal-dark);
+}
+
+#currentSide {
+    color: var(--rim);
+    padding-left: 7px;
+    border-left: 1px solid #bed8d0;
+}
+
+button[hidden], #chooseMap:disabled .icon, #aiPace:disabled .icon {
     display: none;
 }
 
@@ -329,11 +350,6 @@ button.primary:hover:enabled {
     grid-column: var(--col);
 }
 
-.score .blue, .sides .blue { grid-row: 2; }
-.score .orange, .sides .orange { grid-row: 3; }
-.score .purple, .sides .purple { grid-row: 4; }
-.score .rose, .sides .rose { grid-row: 5; }
-
 .score span {
     grid-row: 1;
     font-size: 13px;
@@ -365,7 +381,7 @@ button.primary:hover:enabled {
     height: 16px;
 }
 
-#aiPace:hover {
+#aiPace:enabled:hover {
     background: #ffead9;
     border-color: #edb180;
 }
@@ -500,6 +516,19 @@ button.primary:hover:enabled {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
+}
+
+.actions:has(#pause[hidden]) {
+    display: flex;
+}
+
+.actions button {
+    flex: 1;
+    white-space: nowrap;
+}
+
+#supply {
+    flex: 1.4;
 }
 
 #stopSupply {
@@ -742,6 +771,61 @@ body:has(dialog[open]) .overlay {
 #fallback {
     margin-top: 10px;
     width: 100%;
+}
+
+#mapDialog circle.spawn {
+    stroke: white;
+    stroke-width: 2.5;
+    filter: drop-shadow(0 0 2px var(--rim));
+}
+
+#sidePicker {
+    margin-top: 12px;
+    font-size: 14px;
+}
+
+.side-heading, #playerSides {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+#presetSides {
+    border: 1px solid #bed8d0;
+    border-radius: 8px;
+    background: white;
+    color: var(--ink);
+    padding: 5px 8px;
+}
+
+#playerSides {
+    margin-top: 7px;
+}
+
+#playerSides button {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 2px;
+    gap: 5px;
+    font-size: 14px;
+    white-space: nowrap;
+    color: var(--rim);
+}
+
+#playerSides button::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--core);
+}
+
+#playerSides [aria-pressed=true] {
+    border-color: var(--rim);
+    box-shadow: inset 0 0 0 1px var(--rim);
+    background: color-mix(in srgb, var(--core) 12%, white);
 }
 
 #mapDialog form {

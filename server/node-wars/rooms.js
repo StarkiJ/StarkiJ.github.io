@@ -1,11 +1,14 @@
 "use strict";
 
 const { randomBytes, randomInt } = require("node:crypto");
-const { battlefield, Match } = require("./match.js");
-const { commandTiming } = require("../../games/node-wars/src/core/rules.js");
+const Match = require("../../games/node-wars/src/core/match.js");
+const maps = require("../../games/node-wars/src/maps/maps.js");
+const generator = require("../../games/node-wars/src/maps/generator.js");
+const { timings, HZ } = require("../../games/node-wars/src/core/rules.js");
 const { paces } = require("../../games/node-wars/src/core/ai.js");
 
 const grace = 30000;
+const swapTimeout = 20000;
 const error = (peer, message) => peer.send({ type: "error", message });
 const nickname = name => typeof name === "string" ? name.replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 16) : "";
 
@@ -14,10 +17,20 @@ function createRooms(libs) {
     const rooms = new Map();
     const peers = new Set();
 
+    function fieldFor(data) {
+        return { data, sides: Object.keys(data.spawns), map: maps.build(libs.graphlib, data) };
+    }
+
+    function snapshot(room, now, events = []) {
+        const { tick, sides, nodes, armies, lastCommand, commandTicks, result, peaks, defeats } = room.match.state;
+        return { type: "frame", remaining: Math.max(0, room.start - now), events,
+            state: { tick, sides, nodes, armies, lastCommand, commandTicks, result, peaks, defeats } };
+    }
+
     function list(peer) {
         peer.send({ type: "list", rooms: [...rooms.values()].map(room => ({
             id: room.id, map: room.field.data.name, host: room.host.name, count: room.members.length,
-            capacity: room.sides.length, playing: !!room.match
+            capacity: room.field.sides.length, playing: !!room.match
         })) });
     }
 
@@ -36,11 +49,55 @@ function createRooms(libs) {
                 side: m.side, name: m.name, ready: m.ready, host: m === room.host, online: !!m.peer
             }));
             broadcast(room, {
-                type: "room", id: room.id, players, map: room.field.data, interval: room.interval,
-                level: room.level, playing: !!room.match
+                type: "room", id: room.id, players, map: room.field.data,
+                commandInterval: room.commandInterval, pace: room.pace, playing: !!room.match, swap: room.swap
             });
         }
         for (const peer of peers) if (!peer.member) list(peer);
+    }
+
+    function sendSeat({ room, peer, side, token }) {
+        peer?.send({ type: "seat", id: room.id, side, token });
+    }
+
+    function resetReady(room) {
+        room.swap = null;
+        for (const member of room.members) member.ready = member === room.host;
+        update(room);
+    }
+
+    function changeSide(member, msg, now) {
+        const { room, peer, side } = member;
+        if (room.match) return error(peer, "开战后不能换阵营");
+        const swap = room.swap;
+        if (msg.type === "side") {
+            if (swap) return error(peer, "请先等待当前换位请求结束");
+            if (!room.field.sides.includes(msg.side) || side === msg.side) return error(peer, "无效阵营");
+            const target = room.members.find(m => m.side === msg.side);
+            if (target) {
+                if (!target.peer) return error(peer, "对方正在重连");
+                room.swap = { id: ++room.swapId, from: side, to: target.side };
+                room.swapUntil = now + swapTimeout;
+            } else {
+                member.side = msg.side;
+                sendSeat(member);
+                return resetReady(room);
+            }
+        } else {
+            if (!swap || msg.id !== swap.id || now >= room.swapUntil ||
+                (side !== swap.to && side !== swap.from)) return error(peer, "换位请求无效或已过期");
+            if (msg.accept === true) {
+                const other = room.members.find(m => m.side === swap.from);
+                if (side !== swap.to || !other?.peer) return error(peer, "仅对方可以同意换位");
+                // Only the sides move. Host privileges and reconnect tokens belong to the members.
+                other.side = side;
+                member.side = swap.from;
+                sendSeat(other);
+                sendSeat(member);
+                return resetReady(room);
+            } else room.swap = null;
+        }
+        update(room);
     }
 
     function attach(peer, member, now) {
@@ -50,10 +107,10 @@ function createRooms(libs) {
         }
         member.peer = peer;
         peer.member = member;
-        const { room, side, token } = member;
-        peer.send({ type: "seat", id: room.id, side, token });
+        const { room } = member;
+        sendSeat(member);
         update(room);
-        if (room.match) peer.send(room.match.snapshot(now));
+        if (room.match) peer.send(snapshot(room, now));
     }
 
     function remove(member) {
@@ -63,7 +120,8 @@ function createRooms(libs) {
             peer.send({ type: "left" });
         }
         room.members.splice(room.members.indexOf(member), 1);
-        room.match?.orders.delete(member.side);
+        room.swap = null;
+        room.match?.release(member.side);
         update(room);
     }
 
@@ -80,13 +138,13 @@ function createRooms(libs) {
             if (rooms.size >= 24) return error(peer, "房间已达上限");
             let id;
             do { id = String(randomInt(100000, 1000000)); } while (rooms.has(id));
-            const field = battlefield(libs, { id: "first-encounter" });
-            room = { id, field, sides: Object.keys(field.data.spawns), members: [], level: "normal", interval: 0.2 };
+            const field = fieldFor(maps.firstMap);
+            room = { id, field, members: [], swapId: 0, pace: paces.normal, commandInterval: timings.commandInterval.seconds() };
             rooms.set(id, room);
         }
         if (!room) return error(peer, "找不到房间，请检查房间号");
         if (room.match) return error(peer, "本局已开始，请等待下一局");
-        const side = room.sides.find(s => !room.members.some(m => m.side === s));
+        const side = room.field.sides.find(s => !room.members.some(m => m.side === s));
         if (!side) return error(peer, "房间已满");
         const member = { room, side, name, ready: !room.host, token: randomBytes(24).toString("hex") };
         room.members.push(member);
@@ -103,10 +161,12 @@ function createRooms(libs) {
         }
         const { room, side } = member;
         if (msg.type === "leave") return remove(member);
+        if (msg.type === "side" || msg.type === "swap") return changeSide(member, msg, now);
         if (msg.type === "order" && room.match) {
-            const reason = room.match.queue(side, msg);
+            const opening = !room.match.state.tick;
+            const { error: reason, order } = room.match.submit(side, msg, { replace: opening, limit: 8 });
             if (reason) return error(peer, reason);
-            if (!room.match.state.tick) peer.send({ type: "opening", from: msg.from, to: msg.to });
+            if (opening && order) peer.send({ type: "opening", from: order.from, to: order.to });
             return;
         }
         if (msg.type === "ready" && !room.match && room.host !== member) {
@@ -116,43 +176,71 @@ function createRooms(libs) {
         if (member !== room.host) return error(peer, "仅房主可以操作");
         if (msg.type === "rematch" && room.match?.state.result) {
             room.match = null;
-            for (const m of room.members) m.ready = m === member;
-            return update(room);
+            return resetReady(room);
         }
         if (room.match) return error(peer, "对局已经开始");
         if (msg.type === "settings") {
-            if (typeof msg.level !== "string" || !Object.hasOwn(paces, msg.level) ||
-                commandTiming.seconds(msg.interval) !== msg.interval) return error(peer, "无效设置");
+            const { level, first, interval } = msg.pace ?? {};
+            if (typeof level !== "string" || !Object.hasOwn(paces, level) ||
+                !timings.commandInterval.valid(msg.commandInterval) ||
+                !timings.firstDelay.validTicks(first) || !timings.aiInterval.validTicks(interval)) {
+                return error(peer, "无效设置");
+            }
+            room.commandInterval = msg.commandInterval;
+            room.pace = { level, first, interval };
+            return resetReady(room);
+        }
+        if (msg.type === "map") {
             let field;
-            try { field = battlefield(libs, msg.map); }
+            try { field = fieldFor(generator.fromRecipe(libs, msg.map)); }
             catch { return error(peer, "无法生成地图，请检查参数"); }
-            const sides = Object.keys(field.data.spawns);
+            const { sides } = field;
             if (sides.length < room.members.length) return error(peer, "地图席位少于当前玩家数");
-            Object.assign(room, { field, sides, level: msg.level, interval: msg.interval });
-            room.members.forEach((m, i) => {
-                if (m.side !== sides[i]) {
-                    m.side = sides[i];
-                    m.peer?.send({ type: "seat", id: room.id, token: m.token, side: m.side });
-                }
-                m.ready = m === member;
-            });
-            return update(room);
+            room.field = field;
+            // Reserve every still-valid choice before reassigning removed sides.
+            const free = sides.filter(s => !room.members.some(m => m.side === s));
+            for (const m of room.members) {
+                if (sides.includes(m.side)) continue;
+                m.side = free.shift();
+                sendSeat(m);
+            }
+            return resetReady(room);
         }
         if (msg.type === "start") {
+            if (room.swap) return error(peer, "请等待换位请求结束");
             if (room.members.some(m => !m.ready || !m.peer)) return error(peer, "请等待其他玩家准备");
-            room.match = new Match(room, now);
+            room.match = new Match(room.field.map, {
+                players: room.members.map(m => m.side), pace: room.pace, commandInterval: room.commandInterval
+            });
+            room.start = now + 3000;
+            room.events = [];
             update(room);
-            broadcast(room, room.match.snapshot(now));
+            broadcast(room, snapshot(room, now));
         }
     }
 
     function advance(now) {
         for (const room of rooms.values()) {
+            if (room.swap && now >= room.swapUntil) {
+                room.swap = null;
+                update(room);
+            }
             for (const m of [...room.members]) if (!m.peer && now - m.offline >= grace) remove(m);
             const { match } = room;
             if (!room.members.length || !match || match.state.result) continue;
-            const bots = room.sides.filter(side => !room.members.some(m => m.side === side));
-            if (match.advance(now, bots)) broadcast(room, match.snapshot(now, match.events.splice(0)));
+            const { state } = match;
+            const target = Math.floor((now - room.start) * HZ / 1000);
+            // Bound catch-up after the host wakes up from sleep.
+            const until = Math.min(target, state.tick + HZ);
+            if (target > until) room.start = now - until * 1000 / HZ;
+            let refresh = false;
+            while (!state.result && state.tick < until) {
+                for (const event of match.step()) {
+                    if (["arrive", "intercept", "cut", "reject", "supply", "stop"].includes(event.type)) room.events.push(event);
+                }
+                if (state.tick % 3 === 0 || state.result) refresh = true;
+            }
+            if (refresh) broadcast(room, snapshot(room, now, room.events.splice(0)));
         }
     }
 
@@ -164,6 +252,7 @@ function createRooms(libs) {
                 const m = peer.member;
                 m.peer = peer.member = null;
                 m.offline = now;
+                m.room.swap = null;
                 update(m.room);
             }
         },

@@ -2,52 +2,58 @@
 
 [项目首页](../README.md) · [游戏规则](../docs/design.md) · [验收标准](../docs/acceptance.md)
 
-浏览器按依赖顺序用 `defer` 加载本地脚本，自有模块挂在 `NodeWars` 下。纯逻辑模块同时导出 CommonJS 接口，Node.js 测试和浏览器共用一套模拟。规则、引擎和电脑决策均不访问 DOM 或存储。
+浏览器将本地模块挂在 `NodeWars` 下。对局核心同时导出 CommonJS 接口，供房主程序和测试使用。核心不访问 DOM、网络或存储。
 
 | 模块 | 职责 |
 | --- | --- |
 | [presets.js](maps/presets.js) · [generator.js](maps/generator.js) | 固定地图与出生点、按种子生成随机地图 |
 | [maps.js](maps/maps.js) | 无向图校验、邻接关系、路径与行军步数 |
-| [map-picker.js](ui/map-picker.js) | 选图、预览与地址参数。确认后替换战场 |
+| [map-picker.js](ui/map-picker.js) · [pace-picker.js](ui/pace-picker.js) | 单机和联机共用地图预览、策略和时间设置 |
 | [rules.js](core/rules.js) | 派兵校验、产兵、战斗、统计与胜负判定 |
 | [engine.js](core/engine.js) | 创建和推进对局，统一修改状态并返回事件 |
 | [ai.js](core/ai.js) | 从步初局势生成各电脑的指令 |
+| [match.js](core/match.js) | 分配真人和电脑阵营、接收指令、调度电脑、推进对局 |
 | [input.js](ui/input.js) · [viewport.js](ui/viewport.js) | Pointer Events、键盘、D3 视图变换及命中坐标换算 |
 | [renderer.js](ui/renderer.js) | 战场布局、派兵预览、SVG 绘制与行军插值 |
 | [feedback.js](ui/feedback.js) | 合并战报，更新操作提示、战况与结算 |
 | [clock.js](clock.js) · [preferences.js](preferences.js) | 固定步长、倍速与帧调度，开局偏好校验和读写 |
-| [script.js](../script.js) | 创建对局、暂存玩家指令、处理弹窗、暂停与重开 |
+| [game.js](ui/game.js) | 连接战场输入与渲染，跟踪本机视角和结算 |
+| [local.js](session/local.js) · [remote.js](session/remote.js) | 本地时钟与设置、远端连接与快照插值 |
 
 [页面布局](../styles/layout.css)、[战场图形](../styles/battlefield.css)和[响应式样式](../styles/responsive.css)按此顺序加载。战场高度与窄屏模式由 CSS 决定，绘制和命中共用同一套 SVG 坐标。
 
-## 联机入口
+## 对局入口
 
-单机仍由 `script.js` 运行，只有主动打开「联机」并提交地址才会跳转到房主的网页。[房主程序](../../../server/node-wars/README.md)提供同一套战场与独立的大厅。联机客户端从服务器取得地图、自己的阵营和战局快照。输入和渲染按本地阵营显示「我方」，只有服务器推进时间、校验指令和结算。
+[入口脚本](../script.js)默认在浏览器内启动对局，直接打开文件也可游玩。[房主程序](../../../server/node-wars/README.md)提供相同的页面，联机入口额外加载大厅，浏览器提交指令并接收快照。两种入口共用同一套战场操作和显示。
+
+`new Match(map, { players, pace, commandInterval })` 在本地浏览器或房间内运行。`players` 列出有人控制的阵营，其余阵营由电脑控制。房间通过连接确定阵营，玩家离开或重连超时后调用 `release(side)`，清空该席位的待执行指令并交给电脑。
 
 ## 时间与结算
 
-每游戏秒 30 步。`requestAnimationFrame` 按 1× 或 2× 累加时间，切速前先计入旧倍速经过的时间。每个整步独立决策和结算，待执行指令只消费一次，余量用于插值。第一次有效指令在第 0 步执行。隐藏页面即暂停，继续时重置帧时间，重开时取消旧回调。
+每游戏秒 30 步。单机的 `requestAnimationFrame` 按 1× 或 2× 累加时间，切速前先计入旧倍速经过的时间。每个整步独立决策和结算，待执行指令只消费一次，余量用于插值。第一次有效指令在第 0 步执行。隐藏页面即暂停，继续时重置帧时间，重开时取消旧回调。
 
-`engine.create(map, seed, spectator, commandInterval)` 按 `map.spawns` 初始化。对战种子默认取地图种子，预设图用 0。每一步先用 `ai.decide(state, map, schedule)` 读取与玩家相同的步初局势，再把各方指令一起交给 `engine.step(state, map, orders)`。
+引擎只按 `map.spawns` 和地图种子初始化战局，预设图默认种子为 0。每步按地图顺序汇集各真人席位的指令，`ai.decide(state, map, schedule, sides)` 从同一步初局势为电脑生成指令。所有指令交给 `engine.step(state, map, orders)` 校验和结算。
 
-对局设置和回放参数 `commandInterval` 使用秒，默认 0.2，即 6 步。要复现允许同一阵营同时对多个节点下令的旧回放，设为 0。`engine.setCommandInterval` 更新间隔步数，保留各阵营的 `lastCommand`。引擎按顺序对有效手动派兵和路线变更检查冷却，过早发令返回 `reject`，自动出兵与停派不参加检查。
+对局设置和回放参数 `commandInterval` 使用秒，默认 0.2，即 6 步，设为 0 时不限制间隔。`engine.setCommandInterval` 更新间隔步数，保留各阵营的 `lastCommand`。引擎按顺序对有效手动派兵和路线变更检查冷却，过早发令返回 `reject`，自动出兵与停派不参加检查。
 
 以步初 `tick = k` 为例，结算顺序如下。
 
 1. 按 `sequence` 校验当步指令。每个起点取第一条有效手动派兵令，再执行到期的持续派兵。路线存为 `supply: { to, next }`。出发时扣兵并分配批次 ID。
 2. 处理相向敌军。两批出发步为 a、b，边长为 d 步，相遇时刻为 `(a + b + d) / 2`。只结算 `(k, k + 1]` 内的边上相遇，按时刻和批次 ID 排序。端点交战留到抵达时处理。
 3. 先产兵，再把第 k+1 步抵达的幸存批次按目标合并。计算全部节点结果后统一写回，清除失效路线。新到兵力最早在下一步发出。
-4. 步号加一，根据本步战况更新我方占点和兵力峰值，统一判定终局。终局后再次调用返回空事件列表。
+4. 步号加一，更新每方峰值 `peaks` 和首次出局步 `defeats`。`rules.outcome` 记录全局胜方或平局，`rules.playerResult` 根据阵营得出该玩家的结果。终局后再次调用返回空事件列表。
 
-玩家失败且至少两方电脑仍存活时，`engine.spectate(state)` 记录出局步号并切换到旁观判定。页面从该步重新启动时钟，保留原有行军、电脑决策调度与倍速。重开使用新的玩家对局。
+单机在玩家出局时停表。若还剩至少两方，可从该步继续观战，保留行军、电脑调度与倍速。联机玩家出局后自动观战。观战只改变客户端视角。
+
+单机、联机客户端和服务器共用 `rules.prepareOrder` 校验玩家指令。服务器从席位取得操作者阵营，忽略消息中的阵营、步号和顺序。
 
 页面派兵方式 `ui.mode` 为 25、50、75、100 或 `"supply"`。指令使用 `send`（含比例）、`supply`（指定目标）或 `stop`（只需起点）。引擎发出 `depart`、`intercept`、`arrive`、`capture`、`cut`、`end` 等事件。渲染按节点和批次 ID 更新图形，布局、吸附与箭头共享 SVG 坐标，显示偏移不影响行军时间。
 
 ## 开局设置与地图
 
-本地键 `node-wars.preferences.v1` 保存版本、全局指令间隔、电脑策略 `level`、开局等待与决策间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验，策略缺失或无效时使用普通策略。书签优先，确认选图或调整首图方数后才更新地图偏好。
+本地键 `node-wars.preferences.v1` 保存版本、单机阵营 `side`、全局指令间隔、电脑策略 `level`、开局等待与决策间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验，策略缺失或无效时使用普通策略。书签优先，确认选图或调整首图方数后才更新地图偏好。
 
-`preferences.timings` 为三个时间控件提供范围、步长、校验和换算方法。滑块、微调按钮与本地设置共用 0.1 秒步长，转换到模拟时每档恰好 3 步。开局等待和决策间隔范围均为 0～5 秒。无效值只重置对应字段，开局等待默认 0 秒，决策间隔默认 1 秒。页面与未指定调度参数的 `ai.decide` 共用 `ai.defaultPace`。
+`rules.timings` 统一管理单机和联机的时间范围、校验与换算。全局指令间隔可选 0～2 秒，电脑开局等待和决策间隔均可选 0～5 秒。每档 0.1 秒，对应 3 步。单机默认等待 0 秒、间隔 1 秒，联机默认等待 1 秒、间隔 2 秒。切换策略保留时间设置。
 
 预览和重开复用原始地图，边用一对节点 ID 表示。`maps.build(graphlib, data)` 校验连通性和出生点，缓存邻接表，双向行军步数为 `max(1, ceil(逻辑距离 × 30 / 2.5))`。派兵只查直连路线。首次调用 `distance` 或 `path` 时才计算并缓存全图最短路。
 
@@ -92,5 +98,5 @@ node scripts/node-wars.js replay match.json
 
 - `map` 可用预设 ID、`"line"` 或含 `version`、`seed`、`nodeCount`、`sideCount`、`density` 的随机图参数。首图用 `"map": "first-encounter"`，在同层指定 `sideCount` 为 2、3 或 4，默认两方。
 - 外层 `seed` 控制对战，`rotate` 循环左移出生点，`initial` 按节点 ID 覆盖 `[owner, troops, progress]`。
-- `bots` 按阵营指定预设或调度参数。脚本简写 `easy`、`normal`、`hard` 的首次决策步和间隔步数分别为 90 / 120、30 / 60、30 / 30。页面切换策略时保留时间设置。要按页面默认时间运行困难策略，可传入 `{ "level": "hard", "first": 0, "interval": 30 }`。电脑互战设置 `spectator: true`，蓝方淘汰后继续。达到 `limit` 只在摘要中标为 `timeout`。
+- `bots` 按阵营指定预设或调度参数。脚本简写 `easy`、`normal`、`hard` 的首次决策步和间隔步数分别为 90 / 120、30 / 60、30 / 30。页面切换策略时保留时间设置。要按页面默认时间运行困难策略，可传入 `{ "level": "hard", "first": 0, "interval": 30 }`。可指定 `playerSide` 切换玩家视角。电脑互战设置 `playerSide: null`，运行到全局结算。达到 `limit` 只在摘要中标为 `timeout`。
 - `replay` 输出各方指令、出发、抵达、易主、摘要与终局状态。要固定全部指令，将输出的 `orders` 放回原配置并移除 `bots`，避免电脑重复发令。持续派兵由引擎按周期执行。

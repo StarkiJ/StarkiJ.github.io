@@ -33,7 +33,7 @@
     function build(graphlib, data = catalog.firstMap) {
         const graph = network(graphlib, data.nodes, data.edges);
         const spawns = Object.values(data.spawns);
-        if (!data.spawns.blue || spawns.length < 2 || spawns.length > 4 ||
+        if (Object.keys(data.spawns).some(side => !catalog.sides.includes(side)) || spawns.length < 2 || spawns.length > 4 ||
             new Set(spawns).size !== spawns.length || spawns.some(id => !graph.hasNode(id))) {
             throw new Error("出生点无效");
         }

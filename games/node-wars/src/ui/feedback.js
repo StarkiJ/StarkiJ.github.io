@@ -19,30 +19,29 @@
     const modes = d3.selectAll("#ratios button, #supply")
         .attr("aria-keyshortcuts", (_, i) => i + 1).attr("title", (_, i) => "快捷键 " + (i + 1));
 
-    function create(map, localSide = "blue") {
+    function create(map, ui) {
+        const localSide = ui.side;
         const names = { ...colors, [localSide]: "我方" };
         const reports = new Map();
         d3.select("#mapName").text(map.name);
         const forces = d3.select("#forces");
-        let factionCount = 0;
 
-        function configureForces(sides) {
-            factionCount = sides.length;
-            forces.select(".sides").selectAll("h2").data(sides).join("h2")
-                .attr("class", side => side).text(side => names[side]);
-            forces.selectAll(".score").each(function () {
-                const key = this.dataset.key;
-                d3.select(this).selectAll("[data-stat]").data(sides).join(key === "troops" ? "strong" : "b")
-                    .attr("data-stat", key).attr("class", side => side);
-            });
-            forces.select(".balance").selectAll("div").data(sides).join("div")
-                .attr("class", side => side);
-            const positions = sides.map(side => `${names[side]}从 ${map.spawns[side]} 出发`);
-            d3.select("#board").attr("aria-label", [map.name, ...positions].join("，"));
-        }
+        // Put the local row first without changing the simulation or spawn order.
+        const sides = [localSide, ...Object.keys(map.spawns).filter(s => s !== localSide)];
+        const row = (_, i) => i + 2;
+        forces.select(".sides").selectAll("h2").data(sides).join("h2")
+            .style("grid-row", row).attr("class", side => side).text(side => names[side]);
+        forces.selectAll(".score").each(function () {
+            const key = this.dataset.key;
+            d3.select(this).selectAll("[data-stat]").data(sides).join(key === "troops" ? "strong" : "b")
+                .style("grid-row", row).attr("data-stat", key).attr("class", side => side);
+        });
+        forces.select(".balance").selectAll("div").data(sides).join("div")
+            .attr("class", side => side);
+        const positions = sides.map(side => `${names[side]}从 ${map.spawns[side]} 出发`);
+        d3.select("#board").attr("aria-label", [map.name, ...positions].join("，"));
 
         function updateForces(state) {
-            if (factionCount !== state.sides.length) configureForces(state.sides);
             const totals = statistics(state);
             const sum = d3.sum(state.sides, side => totals[side].troops);
             forces.selectAll("[data-stat]").each(function (side) {
@@ -58,13 +57,13 @@
         }
 
         function resultDetail(state, totals) {
-            if (state.spectator) {
-                const ending = state.result === "draw" ? "剩余各方同时覆灭" : `${names[state.result]}最终占领全图`;
-                return `我方于 ${clock(state.defeatTick)} 出局，${ending}`;
-            }
-            if (state.result === "draw") return "各方同时覆灭";
-            if (state.result === "victory") return `我方占领全图，剩余 ${totals[localSide].troops} 兵`;
             const remaining = state.sides.filter(side => alive(totals[side]));
+            if (ui.spectator || state.defeats[localSide] < state.tick) {
+                const ending = ui.result === "draw" ? "剩余各方同时覆灭" : `${names[remaining[0]]}最终占领全图`;
+                return `我方于 ${clock(state.defeats[localSide])} 出局，${ending}`;
+            }
+            if (ui.result === "draw") return "各方同时覆灭";
+            if (ui.result === "victory") return `我方占领全图，剩余 ${totals[localSide].troops} 兵`;
             if (remaining.length > 1) return `我方已出局，${remaining.map(side => names[side]).join("、")}仍在交战`;
             const [last] = remaining;
             return totals[last].nodes === map.nodes.length ? `${names[last]}占领了全部 ${map.nodes.length} 个节点` :
@@ -72,15 +71,16 @@
         }
 
         function updateOverlay(state, totals, locked) {
-            const { result, spectator, peak = state.bluePeak } = state;
-            const watch = canSpectate(state, totals);
+            const { result, spectator } = ui;
+            const peak = state.peaks[localSide];
+            const watch = result === "defeat" && canSpectate(state, localSide);
             d3.select("#overlay").property("hidden", !locked);
-            d3.select("#otherMap").property("hidden", !result);
+            d3.select("#otherMap").property("hidden", !ui.canManage || !result);
             d3.select("#spectate").property("hidden", !watch);
             d3.select("#summary").property("hidden", !result);
             if (!locked) return;
             d3.select("#resume").classed("primary", !watch)
-                .text(result ? "再来一局" : spectator ? "继续观战" : "继续对战");
+                .text(result ? ui.endAction ?? "再来一局" : spectator ? "继续观战" : "继续对战");
             if (!result) {
                 d3.select("#headline").text(spectator ? "观战已暂停" : "对局已暂停");
                 return;
@@ -93,8 +93,12 @@
         }
 
         // Keep one short-lived result per road or node. The hint prioritizes player losses.
-        function report(state, events, speed) {
+        function report(state, events, speed = 1) {
             let expired = false;
+            if (ui.notice && state.tick >= ui.notice.until) {
+                ui.notice = null;
+                expired = true;
+            }
             for (const [key, item] of reports) {
                 if (state.tick >= item.until) {
                     reports.delete(key);
@@ -119,21 +123,27 @@
                     else result = `${names[owner]}增援 +${d3.sum(event.armies, a => a.troops)}`;
                     const priority = (friendly ? 3 : 0) + (losses ? 2 : previous !== owner ? 1 : 0);
                     reports.set(id, { until, loss, combat: !!losses, priority, text: `${id} ${result}${loss}` });
+                } else if (type === "reject" && event.order.side === localSide) {
+                    ui.notice = { text: event.error, until: state.tick + 1.5 * HZ * speed };
+                } else if (type === "supply" && event.side === localSide) {
+                    ui.notice = { text: `${from} → ${to}　持续派兵，双击 ${from} 停止`, until: state.tick + 2 * HZ * speed };
+                } else if (type === "stop" && event.side === localSide) {
+                    ui.notice = { text: `${from} 已停止持续派兵`, until: state.tick + 1.5 * HZ * speed };
                 } else if (type === "cut" && event.side === localSide) {
                     const loss = reports.get(from).loss;
                     reports.set(from, { until: until + HZ * speed, priority: 6, combat: true,
                         text: `起点失守 ${from} → ${to} 断线${loss}` });
                 }
             }
-            return expired;
+            return expired || events.length > 0;
         }
 
-        function hint(state, ui, selection, holding, latest) {
+        function hint(state, selection, holding, latest) {
             const { selected, message, paused, notice } = ui;
             const { source, continuous, count, target } = selection;
-            if (state.result) return state.result === "defeat" ? "我方已出局" : "对局结束";
+            if (ui.result) return ui.result === "defeat" ? "我方已出局" : "对局结束";
             if (paused) return "已暂停，继续后恢复行军";
-            if (state.spectator) return latest?.text ?? "正在观战，可拖动或缩放战场";
+            if (ui.spectator) return latest?.text ?? "正在观战，可拖动或缩放战场";
             if (message) return message;
             if (ui.retryAt > state.tick) {
                 const wait = Math.ceil((ui.retryAt - state.tick) * 10 / HZ) / 10;
@@ -161,36 +171,35 @@
             if (notice) return notice.text;
             if (holding) return "全图已占，敌军在途";
             if (continuous) return "持续派兵 · 请选择起点";
-            if (ui.side) return `你是${colors[localSide]}，点选或拖动己方节点派兵`;
-            if (state.tick) return "点选或拖动蓝方节点，向相邻节点派兵";
-            if (map.id === NodeWars.maps.firstMap.id) return "点 A 再点 B 或 C，也可以直接拖动";
-            const from = map.spawns.blue;
-            const to = map.neighbors(from).find(id => !state.nodes[id].owner);
-            return `点 ${from} 再点 ${to}，也可以直接拖动`;
+            if (state.tick) return `点选或拖动${colors[localSide]}节点，向相邻节点派兵`;
+            const from = map.spawns[localSide];
+            const neighbors = map.neighbors(from);
+            const free = neighbors.filter(id => !state.nodes[id].owner);
+            const targets = (free.length ? free : neighbors).slice(0, map.id === NodeWars.maps.firstMap.id ? 2 : 1);
+            return `点 ${from} 再点 ${targets.join(" 或 ")}，也可以直接拖动`;
         }
 
-        function update(state, ui, selection) {
+        function update(state, selection) {
             const { selected, mode, paused } = ui;
             const { source, count, continuous, locked } = selection;
-            if (!state.tick) reports.clear();
             const latest = d3.greatest(reports.values(), (a, b) => a.priority - b.priority || a.until - b.until);
             d3.select("#speed").property("disabled", locked);
             const totals = updateForces(state);
-            const holding = totals[localSide].nodes === map.nodes.length && !state.result;
-            d3.select("#objectiveText").text(state.spectator ? "我方已出局" :
+            const holding = totals[localSide].nodes === map.nodes.length && !ui.result;
+            d3.select("#objectiveText").text(ui.spectator ? "我方已出局" :
                 holding ? "全图已占，敌军在途" : "占领全图，消灭敌军");
-            modes.attr("aria-pressed", d => !state.spectator && d === mode).property("disabled", locked || state.spectator);
+            modes.attr("aria-pressed", d => !ui.spectator && d === mode).property("disabled", locked || ui.spectator);
             d3.select("#stopSupply").property("hidden", !source?.supply).property("disabled", locked);
             ratios.select("small").text(d => source ? sendCount(source.troops, d) + "兵" : "");
-            d3.select("#preview").text(state.result ? "本局已结算" : state.spectator ? "观战中，无法派兵" :
+            d3.select("#preview").text(ui.result ? "本局已结算" : ui.spectator ? "观战中，无法派兵" :
                 continuous ? "每秒派兵，留守 1 兵" : source ? `${selected} · 派出 ${count} 兵` : "");
-            const text = hint(state, ui, selection, holding, latest);
+            const text = hint(state, selection, holding, latest);
             const status = d3.select("#hint");
             if (status.text() !== text) status.text(text);
             d3.select("#timer").text(clock(state.tick));
             d3.select("#phase").classed("paused", locked)
-                .text(state.result ? "已结束" : paused ? "已暂停" : state.spectator ? "观战中" : state.tick ? "对战中" : "待出兵");
-            d3.select("#pause").property("disabled", !!state.result).select("span").text(paused ? "继续" : "暂停");
+                .text(ui.result ? "已结束" : paused ? "已暂停" : ui.spectator ? "观战中" : state.tick ? "对战中" : "待出兵");
+            d3.select("#pause").property("disabled", !!ui.result).select("span").text(paused ? "继续" : "暂停");
             d3.select("#playIcon").attr("d", paused ? "M7 4l12 8-12 8Z" : "M9 5v14m6-14v14");
             updateOverlay(state, totals, locked);
             return reports;

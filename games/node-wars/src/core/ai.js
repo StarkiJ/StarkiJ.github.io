@@ -2,8 +2,9 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, LIMIT, commandWait, sendCount, production, resolve, supplyError } = commonJs ? require("./rules.js") : NodeWars.rules;
-    const defaultPace = { first: 0, interval: HZ, level: "normal" };
+    const { HZ, LIMIT, timings, commandWait, sendCount, production, resolve, supplyError } =
+        commonJs ? require("./rules.js") : NodeWars.rules;
+    const defaultPace = { first: timings.firstDelay.ticks(), interval: timings.aiInterval.ticks(), level: "normal" };
     // Headless benchmarks use fixed timings independent of the game's defaults.
     const paces = {
         easy: { first: 3 * HZ, interval: 4 * HZ, level: "easy" },
@@ -29,14 +30,13 @@
             .map(n => ({ action: "stop", tick: state.tick, sequence: -1, side, from: n.id }));
     }
 
-    function decide(state, map, schedule = defaultPace, sides) {
+    function decide(state, map, schedule, sides) {
         const { first, start = first } = schedule;
         // Zero removes the extra delay. A simulation step is the smallest decision window.
         const interval = Math.max(1, schedule.interval);
         if (state.result || state.tick < start || (state.tick - start) % interval !== 0) return [];
-        const computers = sides ?? state.sides.filter(side => side !== "blue");
         const orders = [];
-        for (const side of computers) {
+        for (const side of sides) {
             // Stop exposed routes before this tick's automatic departures, even during cooldown.
             if (schedule.level === "hard") {
                 orders.push(...stopSupplies(state, side, from => safeRear(state, map, side, from)));

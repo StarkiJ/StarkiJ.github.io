@@ -3,7 +3,7 @@
 
     const DOUBLE_TAP_MS = 400;
 
-    function connect(map, ui, getState, submit, redraw, view, rememberRatio) {
+    function connect(map, ui, commit, redraw, view, rememberRatio) {
         const board = d3.select("#board");
         const svg = board.node();
         const { viewport } = view;
@@ -11,13 +11,22 @@
         let pointer;
         let pinch;
         let lastTap;
-        const locked = () => ui.paused || !!getState().result;
+        const locked = () => ui.paused || !!ui.result;
         const nodeId = element => element?.closest("[data-node]")?.dataset.node;
-        const side = ui.side ?? "blue";
-        const friendly = id => getState().nodes[id]?.owner === side;
+        const { side } = ui;
+        const friendly = id => ui.state.nodes[id]?.owner === side;
         const available = () => ui.selected && (ui.mode === "supply" ||
-            NodeWars.rules.sendCount(getState().nodes[ui.selected].troops, ui.mode));
+            NodeWars.rules.sendCount(ui.state.nodes[ui.selected].troops, ui.mode));
         const canAim = id => id && available() && map.steps(ui.selected, id);
+
+        function submit(from, to, action) {
+            if (locked() || ui.spectator) return false;
+            const { order, wait, error, unchanged } = commit({ from, to, action, ratio: action === "send" ? ui.mode : undefined });
+            if (order || unchanged) return true;
+            if (wait) ui.retryAt = ui.state.tick + wait;
+            else ui.message = error;
+            return false;
+        }
 
         function deselect() {
             lastTap = null;
@@ -52,7 +61,7 @@
                 clear();
             } else if (!ui.selected) {
                 if (friendly(id)) ui.selected = id;
-                else ui.message = ui.side ? "请先选择我方节点" : "请先选择我方的蓝色节点";
+                else ui.message = "请先选择我方节点";
             } else if (!map.steps(ui.selected, id)) {
                 ui.message = "只能派往直接相连的节点";
             } else if (submit(ui.selected, id, ui.mode === "supply" ? "supply" : "send")) {
@@ -71,7 +80,7 @@
 
         function tapNode(event, from, picking) {
             // A tap that sends troops or sets a destination must not start a double tap.
-            const canStop = (picking || ui.selected === from) && friendly(from) && !!getState().nodes[from].supply;
+            const canStop = (picking || ui.selected === from) && friendly(from) && !!ui.state.nodes[from].supply;
             if (canStop && lastTap?.from === from && lastTap.type === event.pointerType &&
                 event.timeStamp - lastTap.time <= DOUBLE_TAP_MS) {
                 return stopSupply(from);
@@ -86,7 +95,7 @@
                 if (target) ui.message = "";
                 redraw();
             } else if (ui.drag) {
-                view.aim(ui);
+                view.aim();
             }
         }
 
@@ -120,7 +129,7 @@
             if (contacts.size >= 2) return beginPinch();
             if (!event.isPrimary) return;
             // Spectators can start panning even on top of a node.
-            const from = getState().spectator ? null : nodeId(event.target);
+            const from = ui.spectator ? null : nodeId(event.target);
             const picking = !ui.selected && friendly(from);
             pointer = {
                 from, picking, x: event.clientX, y: event.clientY, anchor: viewport.local(point),
@@ -196,7 +205,7 @@
         }).on("focusout", () => {
             if (!contacts.size && ui.target) preview(null);
         }).on("keydown", event => {
-            if (locked() || getState().spectator || contacts.size || event.repeat || !["Enter", " "].includes(event.key)) return;
+            if (locked() || ui.spectator || contacts.size || event.repeat || !["Enter", " "].includes(event.key)) return;
             event.preventDefault();
             choose(nodeId(event.target));
         });
@@ -208,7 +217,7 @@
             else {
                 const factor = map.id === NodeWars.maps.firstMap.id ? 1.25 : 1.5;
                 const scale = id === "zoomIn" ? factor : 1 / factor;
-                if (getState().spectator) viewport.zoom(scale);
+                if (ui.spectator) viewport.zoom(scale);
                 else viewport.zoomAt(scale, view.position(ui.selected ?? map.spawns[side]));
             }
         });
@@ -221,9 +230,9 @@
         });
 
         function setMode(mode) {
-            if (locked() || getState().spectator) return;
+            if (locked() || ui.spectator) return;
             ui.mode = mode;
-            if (mode !== "supply") rememberRatio(mode);
+            if (mode !== "supply") rememberRatio?.(mode);
             ui.message = "";
             ui.notice = null;
             if (!available()) ui.target = ui.drag = null;

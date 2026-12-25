@@ -4,7 +4,8 @@
     const commonJs = typeof module === "object" && module.exports;
     const rules = commonJs ? require("./rules.js") : NodeWars.rules;
 
-    function create(map, seed = map.config?.seed ?? 0, spectator = false, commandInterval) {
+    function create(map, { seed = map.config?.seed ?? 0, commandInterval, initial } = {}) {
+        const sides = Object.keys(map.spawns);
         const nodes = {};
         for (const { id } of map.nodes) {
             nodes[id] = { id, owner: null, troops: 0, progress: 0 };
@@ -12,24 +13,34 @@
         for (const [owner, id] of Object.entries(map.spawns)) {
             Object.assign(nodes[id], { owner, troops: 30 });
         }
-        const state = { tick: 0, seed, spectator, sides: Object.keys(map.spawns), nodes, armies: [], nextId: 1,
-            lastCommand: {},
-            bluePeak: { nodes: 1, troops: nodes[map.spawns.blue].troops },
-            lastCapture: 0, contests: {}, result: null };
+        // Headless scenarios may start with custom garrisons. Sample their actual opening once.
+        for (const [id, [owner, troops, progress = 0]] of Object.entries(initial ?? {})) {
+            if (!Object.hasOwn(nodes, id) || (owner !== null && !sides.includes(owner)) ||
+                !Number.isInteger(troops) || troops < 0 || !Number.isInteger(progress) || progress < 0 || progress >= rules.HZ) {
+                throw new Error("Invalid initial garrison: " + id);
+            }
+            Object.assign(nodes[id], { owner, troops, progress });
+        }
+        const state = { tick: 0, seed, sides, nodes, armies: [], nextId: 1,
+            lastCommand: {}, defeats: {}, peaks: {}, lastCapture: 0, contests: {}, result: null };
+        recordStats(state);
         setCommandInterval(state, commandInterval);
         return state;
     }
 
-    function setCommandInterval(state, seconds) {
-        state.commandTicks = rules.commandTiming.ticks(seconds);
+    function recordStats(state) {
+        const stats = rules.statistics(state);
+        for (const side of state.sides) {
+            const peak = state.peaks[side] ??= { nodes: 0, troops: 0 };
+            peak.nodes = Math.max(peak.nodes, stats[side].nodes);
+            peak.troops = Math.max(peak.troops, stats[side].troops);
+            if (state.tick && !rules.alive(stats[side])) state.defeats[side] ??= state.tick;
+        }
+        return stats;
     }
 
-    function spectate(state) {
-        if (!rules.canSpectate(state)) return false;
-        state.defeatTick = state.tick;
-        state.spectator = true;
-        state.result = null;
-        return true;
+    function setCommandInterval(state, seconds) {
+        state.commandTicks = rules.timings.commandInterval.ticks(seconds);
     }
 
     function depart(state, army, events) {
@@ -121,15 +132,15 @@
         const record = state.contests[id] ??= { changed: 0, changes: 0, sides: {} };
         if (owner !== previousOwner) {
             state.lastCapture = tick;
-            record.changes = state.lastCapture - record.changed <= 15 * rules.HZ ? record.changes + 1 : 1;
-            record.changed = state.lastCapture;
+            record.changes = tick - record.changed <= 15 * rules.HZ ? record.changes + 1 : 1;
+            record.changed = tick;
             record.sides = {};
         }
         for (const side of new Set(group.map(army => army.side))) {
             const previous = record.sides[side];
             const recent = previous && tick - previous.tick <= 12 * rules.HZ;
             const misses = owner === side ? 0 : 1 + (recent ? previous.misses : 0);
-            record.sides[side] = { tick, owner, misses };
+            record.sides[side] = { tick, misses };
         }
     }
 
@@ -171,16 +182,12 @@
         }
 
         state.tick++;
-        // Sample after all battles, including ticks skipped by the display at higher speeds.
-        const stats = rules.statistics(state);
-        state.bluePeak.nodes = Math.max(state.bluePeak.nodes, stats.blue.nodes);
-        state.bluePeak.troops = Math.max(state.bluePeak.troops, stats.blue.troops);
-        state.result = rules.outcome(state, stats);
+        state.result = rules.outcome(state, recordStats(state));
         if (state.result) events.push({ type: "end", result: state.result });
         return events;
     }
 
-    const engine = { create, step, spectate, setCommandInterval };
+    const engine = { create, step, setCommandInterval };
     if (commonJs) module.exports = engine;
     else NodeWars.engine = engine;
 })();

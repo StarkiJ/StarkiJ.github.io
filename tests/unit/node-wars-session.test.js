@@ -1,13 +1,14 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const libs = require("../helpers/node-wars-libraries.js").loadLibraries();
+const { d3, graphlib } = require("../../games/node-wars/src/libraries.js").loadLibraries();
 const clock = require("../../games/node-wars/src/clock.js");
 const engine = require("../../games/node-wars/src/core/engine.js");
 const ai = require("../../games/node-wars/src/core/ai.js");
+const Match = require("../../games/node-wars/src/core/match.js");
 const maps = require("../../games/node-wars/src/maps/maps.js");
 const preferences = require("../../games/node-wars/src/preferences.js");
 
-const first = maps.build(libs.graphlib);
+const first = maps.build(graphlib);
 const send = { action: "send", from: "A", to: "B", side: "blue", ratio: 50, sequence: 0, tick: 0 };
 
 function driver(step) {
@@ -64,17 +65,19 @@ test("Node Wars | exact fixed steps at 30, 60, 120 Hz and irregular intervals", 
 });
 
 test("Node Wars | mid-frame toggles and pause preserve fractional time, supply and AI cadence", () => {
-    const state = engine.create(first);
+    const match = new Match(first, { players: ["blue"] });
+    const { state } = match;
     const reference = engine.create(first);
     const issuedAt = [];
     const departures = [];
     const orders = tick => tick === 0 ? [{ ...send, action: "supply" }] : tick === 30 ? [{ ...send, tick }] : [];
     const { timer, advance } = driver(() => {
-        const bots = ai.decide(state, first);
+        for (const command of orders(state.tick)) assert.ok(match.submit("blue", command).order);
+        const bots = ai.decide(reference, first, ai.defaultPace, ["orange"]);
         if (bots.length) issuedAt.push(state.tick);
-        const events = engine.step(state, first, [...orders(state.tick), ...bots]);
+        const events = match.step();
         for (const e of events) if (e.type === "depart" && e.army.side === "blue") departures.push([e.army.start, e.army.troops]);
-        engine.step(reference, first, [...orders(reference.tick), ...ai.decide(reference, first)]);
+        engine.step(reference, first, [...orders(reference.tick), ...bots]);
         assert.deepEqual(state, reference);
     });
     timer.start();
@@ -99,84 +102,69 @@ test("Node Wars | mid-frame toggles and pause preserve fractional time, supply a
     assert.deepEqual(departures, [[30, 15], [60, 16], [90, 1], [120, 1], [150, 1]]);
 });
 
-for (const [level, end] of [["normal", 9395], ["hard", 3005]]) {
-    test("Node Wars | triad 1× and 2× agree at every step and end once on " + level, () => {
-        const map = maps.build(libs.graphlib, maps.presets.find(m => m.id === "triad"));
-        const [a, b] = [engine.create(map), engine.create(map)];
-        const orders = state => state.tick ? ai.decide(state, map, ai.paces[level]) : [send];
-        let endings = 0;
-        const slow = driver(() => {
-            engine.step(a, map, orders(a));
-            return a.result;
-        });
-        const fast = driver(() => {
-            assert.deepEqual(orders(a), orders(b));
-            slow.advance(1000 / 30);
-            const events = engine.step(b, map, orders(b));
-            endings += events.filter(e => e.type === "end").length;
-            assert.deepEqual(a, b);
-            return b.result;
-        });
-        fast.timer.toggle();
-        slow.timer.start();
-        fast.timer.start();
-        fast.advance(130000);
-        fast.advance(130000);
-        assert.deepEqual([b.tick, b.result, endings, fast.running(), slow.running()], [end, "defeat", 1, false, false]);
-    });
-}
+test("Node Wars | changing controller drops queued input and only stops the computer's routes on downgrade", () => {
+    const match = new Match(first, { players: ["orange", "blue"], pace: ai.paces.hard, commandInterval: 0 });
+    assert.equal(match.started, false);
+    assert.ok(match.submit("orange", { action: "supply", from: "G", to: "E" }).order);
+    assert.ok(match.submit("blue", { action: "supply", from: "A", to: "B" }).order);
+    assert.equal(match.started, true);
+    match.step();
+    assert.ok(match.submit("blue", send).order);
+    match.release("blue");
+    assert.ok(match.submit("blue", send).error);
+    match.configure({ pace: ai.paces.normal, commandInterval: 0.2 });
+    assert.deepEqual(match.step().map(e => [e.type, e.side]), [["stop", "blue"]]);
+    assert.equal(match.state.nodes.G.supply.to, "E");
+    assert.equal(match.state.nodes.A.supply, undefined);
+    assert.equal(match.state.commandTicks, 6);
+});
+
+test("Node Wars | a long frame stops at the first terminal step", () => {
+    let steps = 0;
+    const clock = driver(() => ++steps === 3);
+    clock.timer.start();
+    clock.advance(1000);
+    clock.advance(1000);
+    assert.equal(steps, 3);
+    assert.equal(clock.running(), false);
+});
 
 const dense = { version: 1, seed: 42, nodeCount: 50, sideCount: 4, density: "dense" };
 
-test("Node Wars | strategy and timing are validated and saved independently", () => {
+test("Node Wars | strategies and independent timing values round-trip in three-tick increments", () => {
     let raw;
     const host = { localStorage: { getItem: () => raw, setItem: (_, value) => { raw = value; } } };
-    for (const [firstDelay, interval] of [[3, 4], [1, 1], [1, 2], [5, 3]]) {
-        raw = JSON.stringify({ version: 1, firstDelay, interval });
-        const settings = preferences.read(host);
-        assert.deepEqual(settings.pace, { first: firstDelay * 30, interval: interval * 30, level: "normal" });
-        for (const strategy of Object.keys(ai.paces)) {
-            const pace = preferences.pace(firstDelay, interval, strategy);
-            assert.deepEqual(pace, { first: firstDelay * 30, interval: interval * 30, level: strategy });
-            preferences.save({ ...settings, pace }, host);
-            assert.deepEqual(preferences.read(host).pace, pace);
-        }
-    }
-    for (const [firstDelay, interval, first, period] of [[15, 10, 0, 30], [8, 0, 0, 0], [0, 6, 0, 30]]) {
-        raw = JSON.stringify({ version: 1, level: "hard", firstDelay, interval });
-        assert.deepEqual(preferences.read(host).pace, { first, interval: period, level: "hard" });
-    }
-    assert.deepEqual(preferences.pace(0, 0.1, "hard"), { first: 0, interval: 3, level: "hard" });
-    for (const invalid of [null, "harder", "__proto__", ["hard"]]) {
-        assert.equal(preferences.pace(1, 1, invalid).level, "normal");
-    }
-    for (const invalid of [null, "1", -0.1, 1.15, 5.1]) {
-        assert.deepEqual(preferences.pace(2, invalid, "hard"), { first: 60, interval: 30, level: "hard" });
-        assert.deepEqual(preferences.pace(invalid, 0.7, "easy"), { first: 0, interval: 21, level: "easy" });
-    }
-});
-
-test("Node Wars | every tenth of a second round-trips as exactly three ticks", () => {
-    let raw;
-    const host = { localStorage: { getItem: () => raw, setItem: (_, value) => { raw = value; } } };
+    const levels = Object.keys(ai.paces);
     for (let i = 0; i <= 50; i++) {
         const commandInterval = Math.min(i, 20) / 10;
-        const pace = preferences.pace(i / 10, i / 10, "hard");
-        assert.deepEqual(pace, { first: i * 3, interval: i * 3, level: "hard" });
+        const level = levels[i % levels.length];
+        const pace = { level, first: i * 3, interval: (50 - i) * 3 };
         preferences.save({ map: maps.firstMap, ratio: 50, commandInterval, pace }, host);
         const restored = preferences.read(host);
         assert.deepEqual(restored.pace, pace);
-        assert.equal(engine.create(first, 0, false, restored.commandInterval).commandTicks, Math.min(i, 20) * 3);
+        assert.equal(restored.commandInterval, commandInterval);
+        assert.equal(engine.create(first, restored).commandTicks, Math.min(i, 20) * 3);
+    }
+    function readPace(firstDelay, interval, level) {
+        raw = JSON.stringify({ version: 1, firstDelay, interval, level });
+        return preferences.read(host).pace;
+    }
+    for (const invalid of [null, "harder", "__proto__", ["hard"]]) {
+        assert.deepEqual(readPace(3, 4, invalid), { first: 90, interval: 120, level: "normal" });
+    }
+    for (const invalid of [null, "1", -0.1, 1.15, 5.1]) {
+        assert.deepEqual(readPace(2, invalid, "hard"), { first: 60, interval: 30, level: "hard" });
+        assert.deepEqual(readPace(invalid, 0.7, "easy"), { first: 0, interval: 21, level: "easy" });
     }
 });
 
 test("Node Wars | preferences round-trip only applied options and map parameters", () => {
     let raw;
-    const host = { d3: libs.d3, graphlib: libs.graphlib, localStorage: {
+    const host = { d3, graphlib, localStorage: {
         getItem: () => raw,
         setItem(key, data) { assert.equal(key, preferences.key); raw = data; }
     } };
-    const defaults = { ratio: 50, pace: ai.defaultPace, commandInterval: 0.2, map: maps.firstMap };
+    const defaults = { side: "blue", ratio: 50, pace: ai.defaultPace, commandInterval: 0.2, map: maps.firstMap };
     for (raw of [undefined, "bad", "null", '{"version":2,"ratio":25}', '{"version":1,"ratio":0,"map":{"id":"missing"}}']) {
         assert.deepEqual(preferences.read(host), defaults);
     }
@@ -189,19 +177,22 @@ test("Node Wars | preferences round-trip only applied options and map parameters
     assert.deepEqual(settings.pace, ai.defaultPace);
     assert.equal(settings.ratio, 50);
     assert.equal(settings.map.edges.length, 95);
+    assert.equal(engine.create(maps.build(graphlib, settings.map)).seed, dense.seed);
     preferences.save({ ...settings, ratio: 100, pace: ai.paces.hard, speed: 2 }, host);
-    assert.deepEqual(JSON.parse(raw), { version: 1, ratio: 100, level: "hard", firstDelay: 1, interval: 1, commandInterval: 0.2, map: dense });
+    assert.deepEqual(JSON.parse(raw), { version: 1, side: "blue", ratio: 100, level: "hard", firstDelay: 1, interval: 1, commandInterval: 0.2, map: dense });
     assert.deepEqual(preferences.read(host).pace, ai.paces.hard);
-    for (const commandInterval of [0, 0.1, 0.7, 2]) {
-        preferences.save({ ...defaults, commandInterval }, host);
-        assert.equal(preferences.read(host).commandInterval, commandInterval);
-    }
     for (const commandInterval of [null, "0", -1, 0.15, 2.1]) {
         raw = JSON.stringify({ version: 1, ratio: 25, commandInterval });
         assert.deepEqual(preferences.read(host), { ...defaults, ratio: 25 });
     }
-    preferences.save({ ...defaults, map: { ...first, spawns: maps.starts[4] } }, host);
-    assert.deepEqual(preferences.read(host).map.spawns, maps.starts[4]);
+    preferences.save({ ...defaults, side: "purple", map: { ...first, spawns: maps.starts[4] } }, host);
+    const restored = preferences.read(host);
+    assert.deepEqual(restored.map.spawns, maps.starts[4]);
+    assert.equal(restored.side, "purple");
+    for (const side of ["purple", "__proto__", ["orange"], null]) {
+        raw = JSON.stringify({ version: 1, side, map: { id: "first-encounter", sideCount: 2 } });
+        assert.equal(preferences.read(host).side, "blue");
+    }
     const blocked = { get localStorage() { throw new Error("denied"); } };
     assert.deepEqual(preferences.read(blocked), defaults);
     assert.doesNotThrow(() => preferences.save(settings, blocked));

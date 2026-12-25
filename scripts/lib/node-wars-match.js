@@ -1,7 +1,7 @@
-// Headless matches. All commands, including the blue computer's, go through engine.step.
+// Headless matches. All commands go through engine.step.
 const engine = require("../../games/node-wars/src/core/engine.js");
 const ai = require("../../games/node-wars/src/core/ai.js");
-const { HZ, LIMIT } = require("../../games/node-wars/src/core/rules.js");
+const { LIMIT, playerResult } = require("../../games/node-wars/src/core/rules.js");
 
 function rotateSpawns(data, rotate) {
     const ids = Object.values(data.spawns);
@@ -10,19 +10,14 @@ function rotateSpawns(data, rotate) {
 }
 
 function simulate(baseMap, config, trace = false, observe) {
-    const { bots = {}, orders = [], initial = {}, rotate = 0, limit = 36000, spectator = false } = config;
+    const { bots = {}, orders = [], rotate = 0, limit = 36000 } = config;
     if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(rotate) || rotate < 0) {
         throw new Error("Expected a positive step limit and a nonnegative rotation");
     }
     const map = rotate ? rotateSpawns(baseMap, rotate) : baseMap;
-    const state = engine.create(map, config.seed, spectator, config.commandInterval);
-    for (const [id, [owner, troops, progress = 0]] of Object.entries(initial)) {
-        if (!state.nodes[id] || (owner !== null && !state.sides.includes(owner)) ||
-            !Number.isInteger(troops) || troops < 0 || !Number.isInteger(progress) || progress < 0 || progress >= HZ) {
-            throw new Error("Invalid initial garrison: " + id);
-        }
-        Object.assign(state.nodes[id], { owner, troops, progress });
-    }
+    const state = engine.create(map, config);
+    const { playerSide = state.sides[0] } = config;
+    if (playerSide !== null && !state.sides.includes(playerSide)) throw Error("Invalid viewpoint");
     const schedules = Object.entries(bots).map(([side, level]) => {
         const pace = typeof level === "string" ? ai.paces[level] : level;
         if (!state.sides.includes(side) || !Number.isInteger(pace?.first) || !Number.isInteger(pace.interval)
@@ -45,7 +40,7 @@ function simulate(baseMap, config, trace = false, observe) {
     for (const node of Object.values(state.nodes)) recordPeak(node);
     let last = 0;
     let longest = 0;
-    while (!state.result && state.tick < limit) {
+    while (!playerResult(state, playerSide) && state.tick < limit) {
         const tick = state.tick;
         observe?.(state, schedules);
         const commands = [...(scripted.get(tick) ?? [])];
@@ -74,7 +69,7 @@ function simulate(baseMap, config, trace = false, observe) {
         }
     }
     const high = Object.fromEntries(Object.entries(traffic).filter(([, stats]) => stats.peak > LIMIT));
-    const summary = { ...config, limit, seed: state.seed, spawns: map.spawns, result: state.result ?? "timeout",
+    const summary = { ...config, limit, seed: state.seed, spawns: map.spawns, result: playerResult(state, playerSide) ?? "timeout",
         ticks: state.tick, first, last, longest: Math.max(longest, state.tick - last), high };
     return trace ? { summary, state, ...log } : summary;
 }

@@ -12,8 +12,30 @@
     const play = byId("playMap");
     const error = byId("mapError");
     const fallback = byId("fallback");
+    const sidePicker = byId("sidePicker");
+    const presetSides = byId("presetSides");
+    const choice = () => random.hidden ? selected : generated;
+    let preferred;
     let selected = maps.firstMap;
     let generated;
+
+    function chooseSide() {
+        const map = choice();
+        sidePicker.hidden = !map || !preferred;
+        if (sidePicker.hidden) return;
+        presetSides.hidden = map.id !== maps.firstMap.id;
+        presetSides.value = Object.keys(map.spawns).length;
+        const side = NodeWars.rules.selectSide(map, preferred);
+        d3.select("#playerSides").selectAll("button").data(Object.keys(map.spawns)).join("button")
+            .attr("type", "button").attr("class", s => s)
+            .attr("aria-pressed", s => s === side)
+            .attr("aria-label", s => `${NodeWars.feedback.colors[s]}，出生点 ${map.spawns[s]}`)
+            .text(s => `${NodeWars.feedback.colors[s]} ${map.spawns[s]}`)
+            .on("click", (_, s) => { preferred = s; chooseSide(); });
+        d3.selectAll("#mapList circle, #randomPreview circle").classed("spawn", false);
+        d3.select(random.hidden ? "#mapList [aria-pressed=true]" : "#randomPreview")
+            .selectAll("circle").classed("spawn", p => p.id === map.spawns[side]);
+    }
 
     function preview(svg, data) {
         const { nodes, edges, spawns } = data;
@@ -57,6 +79,7 @@
         byId("randomMode").setAttribute("aria-pressed", isRandom);
         play.disabled = false;
         if (isRandom) renderRandom(version, existing);
+        else chooseSide();
     }
 
     function renderRandom(version = generator.version, existing) {
@@ -87,8 +110,9 @@
         if (generated) {
             preview(d3.select("#randomPreview"), generated);
             byId("randomSummary").textContent =
-                `${config.nodeCount} 个节点 · ${generated.edges.length} 条路线 · 蓝方 ${generated.spawns.blue}`;
+                `${config.nodeCount} 个节点 · ${generated.edges.length} 条路线 · ${config.sideCount} 方`;
         }
+        chooseSide();
     }
 
     function roll() {
@@ -102,7 +126,8 @@
         density.value = config.density;
     }
 
-    function prepare(map) {
+    function prepare(map, side) {
+        preferred = side;
         if (map.id !== maps.firstMap.id && firstCard.datum() !== maps.firstMap) pick(maps.firstMap);
         if (map.config) {
             fill(map.config);
@@ -117,12 +142,13 @@
         if (location.hash !== hash) history.replaceState(null, "", location.href.split("#")[0] + hash);
     }
 
-    function restore(fallbackMap) {
+    function restore(fallbackMap, side) {
         const params = new URLSearchParams(location.hash.slice(1));
         if (!params.has("seed")) {
-            prepare(fallbackMap);
+            prepare(fallbackMap, side);
             return fallbackMap;
         }
+        preferred = side;
         fill(Object.fromEntries(params));
         mode(true, Number(params.get("version")), fallbackMap);
         return generated;
@@ -130,10 +156,11 @@
 
     byId("replayHint").textContent = `生成器 v${generator.version} · 开局后收藏地址即可重玩此图。`;
     byId("presetMode").onclick = () => mode(false);
+    presetSides.onchange = () => pick(maps.getPreset(maps.firstMap.id, Number(presetSides.value)));
     byId("randomMode").onclick = () => mode(true);
     byId("rollSeed").onclick = () => { roll(); renderRandom(); };
     random.oninput = () => renderRandom();
     roll();
     pick(maps.firstMap);
-    NodeWars.mapPicker = { prepare, setHash, restore, choice: () => random.hidden ? selected : generated };
+    NodeWars.mapPicker = { prepare, setHash, restore, choice, side: () => NodeWars.rules.selectSide(choice(), preferred) };
 })();

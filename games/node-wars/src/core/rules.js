@@ -6,13 +6,23 @@
     const RATIOS = [25, 50, 75, 100];
 
     // Settings use tenths of a second. Never let a fractional tick enter the decision clock.
-    function timeRange(min, max, fallback) {
-        const seconds = value => Number.isFinite(value) && value >= min && value <= max && Number.isInteger(value * 10)
-            ? value : fallback;
-        return { min, max, step: 0.1, seconds, ticks: value => Math.round(seconds(value) * HZ) };
+    function timeRange(max, fallback) {
+        const valid = value => Number.isFinite(value) && value >= 0 && value <= max && Number.isInteger(value * 10);
+        const seconds = value => valid(value) ? value : fallback;
+        return { min: 0, max, step: 0.1, seconds, valid, ticks: value => Math.round(seconds(value) * HZ),
+            validTicks: ticks => Number.isInteger(ticks) && valid(ticks / HZ) };
     }
 
-    const commandTiming = timeRange(0, 2, 0.2);
+    const timings = {
+        commandInterval: timeRange(2, 0.2),
+        firstDelay: timeRange(5, 0),
+        aiInterval: timeRange(5, 1)
+    };
+
+    function selectSide(map, preferred) {
+        const sides = Object.keys(map.spawns);
+        return sides.includes(preferred) ? preferred : sides[0];
+    }
 
     function commandWait(state, side) {
         const last = state.lastCommand[side];
@@ -48,6 +58,35 @@
             if (id === from) return "派兵路线会形成循环";
         }
         return null;
+    }
+
+    // Rebuild player orders from the local seat and simulation clock, including on the server.
+    function prepareOrder(state, map, side, { action, from, to, ratio }, pending = []) {
+        if (state.result || typeof from !== "string" || !Object.hasOwn(state.nodes, from) ||
+            !side || state.nodes[from].owner !== side) return { error: "请选择己方节点" };
+        if (action !== "stop" && (typeof to !== "string" || !Object.hasOwn(state.nodes, to))) {
+            return { error: "目标无效" };
+        }
+        const order = { action, from, to, side, tick: state.tick };
+        let army;
+        if (action === "send") {
+            order.ratio = ratio;
+            army = dispatch(state, map, order);
+            if (!army) return { error: "无法派兵，请检查路线和兵力" };
+        } else {
+            const error = supplyError(state, map, order);
+            if (error) return { error };
+            if (action === "supply" && state.nodes[from].supply?.to === to) return { unchanged: true };
+        }
+        if (action !== "stop") {
+            const wait = pending.some(item => item.action !== "stop")
+                ? state.commandTicks : commandWait(state, side);
+            if (wait) return { error: "指令冷却中", wait };
+        }
+        if (army && pending.some(item => item.action === "send" && item.from === from)) {
+            return { error: "该节点已派兵" };
+        }
+        return { order, army };
     }
 
     function producing(node) {
@@ -112,8 +151,8 @@
         return side.nodes > 0 || side.troops > 0;
     }
 
-    function canSpectate(state, stats = statistics(state)) {
-        return state.result === "defeat" && Object.values(stats).filter(alive).length >= 2;
+    function canSpectate(state, side) {
+        return Object.hasOwn(state.defeats, side) && state.sides.length - Object.keys(state.defeats).length >= 2;
     }
 
     function outcome(state, stats = statistics(state)) {
@@ -121,14 +160,17 @@
         const winner = state.sides.find(side => stats[side].nodes === count &&
             state.armies.every(army => army.side === side));
         if (!Object.values(stats).some(alive)) return "draw";
-        // A spectator keeps watching the remaining computers after blue falls.
-        if (state.spectator) return winner ?? null;
-        if (winner === "blue") return "victory";
-        return alive(stats.blue) ? null : "defeat";
+        return winner ?? null;
     }
 
-    const rules = { HZ, LIMIT, RATIOS, timeRange, commandTiming, commandWait, sendCount, dispatch, supplyError, producing, production, resolve,
-        statistics, alive, canSpectate, outcome };
+    function playerResult({ result, defeats }, side) {
+        if (side === null || result === "draw") return result;
+        if (result === side) return "victory";
+        return result || Object.hasOwn(defeats, side) ? "defeat" : null;
+    }
+
+    const rules = { HZ, LIMIT, RATIOS, timings, commandWait, sendCount, dispatch, supplyError, producing, production, resolve,
+        selectSide, prepareOrder, statistics, alive, canSpectate, outcome, playerResult };
     if (typeof module === "object" && module.exports) module.exports = rules;
     else (globalThis.NodeWars ??= {}).rules = rules;
 })();

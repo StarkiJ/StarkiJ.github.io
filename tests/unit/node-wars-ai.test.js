@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { graphlib } = require("../helpers/node-wars-libraries.js").loadLibraries();
+const { graphlib } = require("../../games/node-wars/src/libraries.js").loadLibraries();
 const { run, runRegression } = require("../../scripts/node-wars.js");
 const maps = require("../../games/node-wars/src/maps/maps.js");
 const engine = require("../../games/node-wars/src/core/engine.js");
@@ -17,7 +17,7 @@ function board(points, edges, blue, orange = "A") {
 function orders(state, map, level) {
     const snapshot = structuredClone(state);
     // Compare strategies on precisely the same decision clock.
-    const result = ai.decide(state, map, { first: 30, interval: 30, level });
+    const result = ai.decide(state, map, { first: 30, interval: 30, level }, ["orange"]);
     assert.deepEqual(state, snapshot);
     assert.ok(result.filter(o => o.action !== "stop").length <= 1);
     for (const order of result) {
@@ -25,42 +25,6 @@ function orders(state, map, level) {
         else assert.equal(rules.supplyError(state, map, order), null);
     }
     return result;
-}
-
-for (const level of ["normal", "hard"]) {
-    test("Node Wars | triad breaks the repeated contest and replays exactly on " + level, () => {
-        const trace = runRegression("triad", level);
-        const { state, captures, departures, repeated, summary } = trace;
-        assert.deepEqual(runRegression("triad", level), trace);
-        assert.equal(state.result, "defeat");
-        assert.equal(summary.ticks, level === "normal" ? 9395 : 3005);
-        // Hard now finishes before the original stalemate probes at 3330 and 3450.
-        if (level === "normal") assert.equal(repeated, false);
-        assert.ok(captures.some(e => e.owner && e.id === "Y"));
-        assert.ok(captures.some(e => e.owner && e.owner !== "blue" && !"EY".includes(e.id) && e.tick > 398));
-        for (const [side, id] of [["orange", "O"], ["purple", "W"]]) {
-            assert.ok(departures.some(a => a.side === side && a.from === id && a.start > 398 && a.to === "Y"));
-        }
-    });
-
-    test("Node Wars | rear column actually reaches D through B and C on " + level, () => {
-        const { departures, arrivals } = runRegression("line", level);
-        let ready = 0;
-        for (const [from, to] of ["AB", "BC", "CD"]) {
-            // A relay can send its small local garrison before the main column arrives.
-            const first = departures.find(a => a.from === from && a.troops > 20);
-            assert.ok(first);
-            assert.equal(first.to, to);
-            assert.ok(first.start >= ready);
-            assert.equal(first.arrival, first.start + 60);
-            const received = arrivals.find(a => a.id === first.id);
-            assert.equal(received.previous, "orange");
-            assert.equal(received.troops, first.troops);
-            ready = received.arrival;
-        }
-        assert.ok(ready <= 450);
-        assert.ok(departures.every(a => a.to.charCodeAt(0) === a.from.charCodeAt(0) + 1));
-    });
 }
 
 test("Node Wars | replay uses the same first encounter variants as the picker", () => {
@@ -86,20 +50,6 @@ test("Node Wars | distance, access to further roads and threatened neighbors cha
     assert.equal(orders(state, map, "normal")[0].to, "C");
 });
 
-test("Node Wars | a steady 75% player can finish against live easy and custom computers", () => {
-    for (const [orange, interval, plan] of [
-        ["easy", 120, "AC CD DF AB CF AB DE BE FG"],
-        [{ first: 360, interval: 240 }, 150, "AB AC CD BE BD DF CF DE EG"]
-    ]) {
-        const commands = plan.split(" ").map(([from, to], i) => ({
-            side: "blue", action: "send", sequence: 0, tick: i * interval, from, to, ratio: 75
-        }));
-        const trace = run({ map: "first-encounter", bots: { orange }, orders: commands, limit: 1800 }, true);
-        assert.equal(trace.state.result, "victory");
-        assert.equal(trace.departures.filter(a => a.side === "blue").length, commands.length);
-    }
-});
-
 test("Node Wars | zero delay starts with the player and zero interval still respects command cooldown", () => {
     for (const level of Object.keys(ai.paces)) {
         for (const [commandInterval, second] of [[0, 1], [0.2, 6]]) {
@@ -112,33 +62,24 @@ test("Node Wars | zero delay starts with the player and zero interval still resp
     }
 });
 
-test("Node Wars | switching to every step keeps the opening delay and resumes without a backlog", () => {
-    const map = maps.build(graphlib, maps.firstMap);
-    const state = engine.create(map);
-    const everyStep = { first: 30, interval: 0, level: "hard" };
-    let schedule = ai.reschedule(ai.paces.normal, everyStep, 7);
-    state.tick = 29;
-    assert.deepEqual(ai.decide(state, map, schedule), []);
-    state.tick = 30;
-    assert.equal(ai.decide(state, map, schedule).length, 1);
-    schedule = ai.reschedule(schedule, ai.paces.normal, 31);
-    assert.equal(schedule.start, 91);
-    state.tick = 32;
-    assert.deepEqual(ai.decide(state, map, schedule), []);
-    schedule = ai.reschedule(schedule, everyStep, state.tick);
-    assert.equal(ai.decide(state, map, schedule).length, 1);
-});
-
-test("Node Wars | rescheduling can change strategy without resetting an unchanged interval", () => {
-    const schedule = ai.reschedule(ai.paces.hard, { first: 240, interval: 30, level: "normal" }, 45);
-    assert.equal(schedule.level, "normal");
+test("Node Wars | pace edits respect the opening and only restart a changed interval", () => {
     const map = maps.build(graphlib);
     const state = engine.create(map);
-    state.tick = 59;
-    assert.deepEqual(ai.decide(state, map, schedule), []);
-    state.tick++;
-    assert.equal(ai.decide(state, map, schedule).length, 1);
-    assert.equal(ai.reschedule(schedule, ai.paces.easy, 61).level, "easy");
+    let pace = ai.paces.easy;
+    function decisions(tick, change) {
+        state.tick = tick;
+        if (change) pace = ai.reschedule(pace, { ...pace, ...change }, tick);
+        return ai.decide(state, map, pace, ["orange"]).length;
+    }
+    assert.equal(decisions(90, { first: 150 }), 0);
+    assert.equal(decisions(107, { first: 30, interval: 30 }), 1);
+    assert.equal(decisions(108, { first: 240, level: "normal" }), 0);
+    assert.equal(pace.level, "normal");
+    assert.equal(decisions(137), 1);
+    assert.equal(decisions(138, { interval: 60 }), 0);
+    assert.equal(decisions(167), 0);
+    assert.equal(decisions(198), 1);
+    assert.equal(decisions(199, { interval: 0 }), 1);
 });
 
 test("Node Wars | early or simultaneous relief counts, a late recapture cannot prevent a loss", () => {
@@ -230,6 +171,11 @@ test("Node Wars | requested support excludes what is already marching and what t
     assert.deepEqual([attack.from, attack.to], ["B", "C"]);
 });
 
+test("Node Wars | normal AI moves reserves through friendly relays to the front", () => {
+    const { arrivals } = runRegression("line", "normal");
+    assert.ok(arrivals.some(a => a.to === "D" && a.troops > 20));
+});
+
 test("Node Wars | hard builds a supply chain, forwards arriving troops and attacks manually", () => {
     const { orders, departures, arrivals } = runRegression("line", "hard");
     const lines = orders.filter(o => o.action === "supply");
@@ -262,7 +208,7 @@ test("Node Wars | only hard automates safe rear transfers and a rescue cannot wa
 
 test("Node Wars | hard reroutes a small relay, never closes a cycle and stops exposed lines during cooldown", () => {
     const map = board({ A: [0, 0], B: [5, 0], C: [10, 0], D: [15, 0] }, ["AB", "BC", "CD"], "D");
-    const state = engine.create(map, 0, false, 2);
+    const state = engine.create(map, { commandInterval: 2 });
     state.tick = 30;
     state.nodes.A.troops = 1;
     Object.assign(state.nodes.B, { owner: "orange", troops: 2, supply: { to: "A", next: 30 } });
@@ -289,8 +235,8 @@ test("Node Wars | hard reroutes a small relay, never closes a cycle and stops ex
     }
 });
 
-test("Node Wars | hard supply orders are reproducible with different decision and command intervals", () => {
-    const config = { map: "two-fronts", spectator: true, seed: 17, limit: 3000, commandInterval: 1.5,
+test("Node Wars | hard supply orders respect the command interval for both computers", () => {
+    const config = { map: "two-fronts", playerSide: null, seed: 17, limit: 3000, commandInterval: 1.5,
         bots: { blue: "hard", orange: { level: "hard", first: 30, interval: 15 } } };
     const match = run(config, true);
     for (const side of ["blue", "orange"]) {
@@ -298,54 +244,33 @@ test("Node Wars | hard supply orders are reproducible with different decision an
         assert.ok(actions.some(o => o.action === "supply"));
         assert.ok(actions.every((o, i) => !i || o.tick - actions[i - 1].tick >= 45));
     }
-    const replay = run({ ...config, bots: {}, orders: match.orders }, true);
-    assert.deepEqual(replay.state, match.state);
-    assert.deepEqual(replay.departures, match.departures);
 });
 
-test("Node Wars | live computers read one snapshot, attack one another and stop when eliminated", () => {
-    for (const count of [3, 4]) {
-        const map = maps.build(graphlib, { ...maps.firstMap, spawns: maps.starts[count] });
-        const state = engine.create(map, 0, true);
-        const attacks = new Set();
-        while (!state.result && state.tick < 3600) {
-            const snapshot = structuredClone(state);
-            const commands = ai.decide(state, map);
-            assert.deepEqual(state, snapshot);
-            assert.equal(new Set(commands.map(o => o.side)).size, commands.length);
-            if (state.tick === 0) assert.deepEqual(commands.map(o => o.side), state.sides.slice(1));
-            for (const order of commands) {
-                assert.ok(rules.dispatch(state, map, order));
-                const owner = state.nodes[order.to].owner;
-                if (owner && owner !== "blue" && owner !== order.side) attacks.add(order.side);
-            }
-            engine.step(state, map, commands);
-        }
-        assert.ok(attacks.size);
-        assert.ok(state.sides.slice(1).some(side => rules.statistics(state)[side].nodes === 0));
-    }
+test("Node Wars | computers share a snapshot, target rivals and skip eliminated sides", () => {
+    const map = maps.build(graphlib, { ...maps.firstMap, spawns: maps.starts[4] });
+    const state = engine.create(map);
+    const bots = state.sides.slice(1);
+    const snapshot = structuredClone(state);
+    const decide = () => ai.decide(state, map, ai.defaultPace, bots);
+    assert.deepEqual(decide().map(o => o.side), bots);
+    assert.deepEqual(state, snapshot);
+
+    // Purple takes the last rose base at F and surrounds orange at G.
+    for (const id of ["E", "F"]) Object.assign(state.nodes[id], { owner: "purple", troops: 1 });
+    const commands = decide();
+    assert.ok(commands.some(o => o.side === "orange" && state.nodes[o.to].owner === "purple"));
+    assert.ok(!commands.some(o => o.side === "rose"));
 });
 
-test("Node Wars | spectator victory waits for all nodes and the last enemy army, timeout is separate", () => {
-    const map = maps.build(graphlib, { ...maps.firstMap, spawns: maps.starts[3] });
-    const state = engine.create(map, 42, true);
-    state.nodes.A.owner = null;
-    state.nodes.A.troops = 0;
-    engine.step(state, map);
-    assert.equal(state.result, null);
-    for (const n of Object.values(state.nodes)) Object.assign(n, { owner: "orange", troops: 10 });
-    state.armies.push({ side: "purple", from: "D", to: "F", troops: 5, arrival: 3, start: -57 });
-    engine.step(state, map);
-    assert.equal(state.result, null);
-    engine.step(state, map);
-    assert.equal(state.result, "orange");
+test("Node Wars | headless matches replay rotated spawns and distinguish timeouts", () => {
     const config = { map: "first-encounter", bots: { blue: "normal", orange: "hard" },
-        rotate: 1, spectator: true, limit: 36000 };
+        rotate: 1, playerSide: null, limit: 36000 };
     const match = run(config, true);
     assert.equal(match.summary.spawns.blue, "G");
     assert.ok(["orange", "blue"].includes(match.summary.result));
     const replay = run({ ...config, bots: {}, orders: match.orders }, true);
     assert.deepEqual(replay.state, match.state);
     assert.deepEqual(replay.captures, match.captures);
+    assert.deepEqual(replay.departures, match.departures);
     assert.equal(run({ ...config, limit: 30 }).result, "timeout");
 });

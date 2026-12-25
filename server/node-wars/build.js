@@ -12,12 +12,15 @@ async function bundle() {
         throw Error("请使用 Windows x64 版 Node.js 24 构建");
     }
     const dist = path.join(__dirname, "dist");
-    const temp = path.join(__dirname, "node_modules", ".sea");
     fs.mkdirSync(dist, { recursive: true });
-    fs.mkdirSync(temp, { recursive: true });
+    const temp = fs.mkdtempSync(path.join(__dirname, "node_modules", ".sea-"));
     const main = path.join(temp, "main.cjs");
     const output = path.join(temp, "server.blob");
     const config = path.join(temp, "sea.json");
+    process.once("exit", () => {
+        for (const file of [main, output, config]) fs.rmSync(file, { force: true });
+        fs.rmdirSync(temp);
+    });
     const exe = path.join(dist, "NodeWarsServer.exe");
     const license = path.join(dist, "node-" + process.version + ".LICENSE");
     if (!fs.existsSync(license)) {

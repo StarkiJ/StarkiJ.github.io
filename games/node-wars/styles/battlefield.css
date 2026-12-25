@@ -120,7 +120,7 @@
     stroke-width: 7;
 }
 
-.supply-line.blue.attacking {
+.supply-line.mine.attacking {
     stroke: #c52337;
 }
 
@@ -133,14 +133,14 @@
 }
 
 .aim line {
-    stroke: var(--blue);
+    stroke: var(--accent);
     stroke-width: 5;
     stroke-dasharray: 10 7;
     stroke-linecap: round;
 }
 
 .aim path {
-    fill: var(--blue);
+    fill: var(--accent);
 }
 
 .aim.snapped line {
@@ -194,7 +194,7 @@
     pointer-events: all;
 }
 
-.point.blue {
+.point.mine {
     cursor: grab;
 }
 
@@ -287,7 +287,7 @@
 }
 
 @media (hover: hover) {
-    .point.blue:not(.selected):not(.aimed):hover .counter {
+    .point.mine:not(.selected):not(.aimed):hover .counter {
         transform: translateY(-4px);
     }
 }

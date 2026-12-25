@@ -148,7 +148,20 @@
         throw new Error(`种子 ${seed} 尝试 ${attempts} 次后仍无法生成地图。请调整参数或改用预设地图。`);
     }
 
-    const generator = { version, clearance, generate };
+    // A recipe contains only the preset choice or the five generator inputs.
+    function recipe(map) {
+        return map.config ?? { id: map.id, sideCount: Object.keys(map.spawns).length };
+    }
+
+    function fromRecipe(libs, data) {
+        if (!data) throw Error("请选择地图");
+        if (data.id === undefined) return generate(libs.d3, libs.graphlib, data);
+        const preset = maps.getPreset(data.id, data.sideCount);
+        if (!preset) throw Error("无效地图");
+        return preset;
+    }
+
+    const generator = { version, clearance, generate, recipe, fromRecipe };
     if (commonJs) module.exports = generator;
     else NodeWars.generator = generator;
 })();

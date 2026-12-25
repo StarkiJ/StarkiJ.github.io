@@ -1,13 +1,5 @@
-.lan [hidden], .lan .war-shell, .lan #mapLanEntry, .lan #lanEntry, .lan #sideCount, .lan #help,
-.lan #speed, .lan #pause, .lan #chooseMap .icon, .lan #otherMap, .lan #spectate, .lan #aiPace .icon { display: none; }
-.lan.playing .war-shell { display: block; }
+.lan [hidden], .lan .site-header, .lan:not(.playing) .war-shell { display: none; }
 .lan.playing #lobby { display: none; }
-.lan #chooseMap, .lan #aiPace { pointer-events: none; opacity: 1; }
-.lan #aiPace { border-color: transparent; color: var(--teal-dark); background: #e5f5ee; }
-.lan #mapInfo { display: block; margin-left: auto; color: var(--teal-dark); }
-.lan .actions { display: flex; }
-.lan .actions button { flex: 1; white-space: nowrap; }
-.lan .actions #supply { flex: 1.4; }
 #lanBar { background: #fff; border-bottom: 1px solid var(--line); }
 #lanBar > div { width: min(1120px, 100% - 32px); margin: auto; height: 56px; }
 #lanBar strong { font-size: 19px; color: var(--teal-dark); }
@@ -16,7 +8,11 @@
 #lanBar strong, #lanBar a { flex-shrink: 0; }
 #connection::before { content: ""; display: inline-block; background: #22a979; border-radius: 50%; width: 8px; height: 8px; margin-right: 6px; }
 .offline #connection::before { background: #d78925; }
-#lanMessage { position: sticky; top: 0; z-index: 3; padding: 9px; text-align: center; background: #fff1d7; color: #793c09; }
+#lanMessage {
+    position: fixed; inset: max(12px, env(safe-area-inset-top)) 12px auto; z-index: 3;
+    width: fit-content; margin-inline: auto; padding: 9px 16px; pointer-events: none;
+    border-radius: 12px; box-shadow: var(--shadow); text-align: center; background: #fff1d7; color: #793c09;
+}
 #lobby { width: min(900px, 100% - 28px); margin: clamp(16px, 6vh, 72px) auto 24px; }
 .lan-row { display: flex; gap: 10px; align-items: center; }
 .lan-heading { justify-content: space-between; margin-bottom: 18px; }
@@ -32,12 +28,16 @@
 #lobby label { display: block; font-weight: 650; font-size: 14px; flex: 1; margin-bottom: 7px; }
 #lobby input, #lobby select { min-width: 0; width: 100%; flex: 1; font: inherit; font-weight: 500; border: 1px solid #c6dbd0; border-radius: 10px; padding: 0 10px; color: var(--ink); background: white; height: 44px; }
 #lobby input { font-size: 16px; }
-#lobby label select { display: block; margin-top: 4px; }
 #lobby button { padding: 0 14px; font-size: 15px; }
 #lobby button:not(.primary) { color: var(--teal-dark); }
 #lobby button:disabled, #lobby select:disabled { opacity: .76; }
-#roomMap { flex: 1.4; background: #eff8f4; }
-#mapOptions { margin-bottom: 12px; }
+#roomMap, #roomPace { background: #eff8f4; }
+#roomMap { flex: 1.4; }
+#roomHeading { justify-content: space-between; margin-bottom: 12px; }
+#lobby #roomHeading h2 { margin: 0; }
+#roomTiming { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 0; }
+#roomTiming dt { font-size: 13px; color: var(--muted); }
+#roomTiming dd { margin: 2px 0 0; font-weight: 650; }
 #ready { width: 100%; margin-top: 16px; }
 #roomList { margin-top: 16px; display: grid; gap: 8px; }
 #roomList button { text-align: left; justify-content: space-between; flex-wrap: wrap; padding-block: 9px; overflow-wrap: anywhere; }
@@ -46,17 +46,17 @@
 #roster li::before { content: ""; border-radius: 50%; width: 13px; height: 13px; flex-shrink: 0; background: var(--core); }
 #roster b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #roster span { margin-left: auto; font-size: 13px; color: var(--muted); flex-shrink: 0; }
+#lobby #roster button { flex-shrink: 0; min-height: 36px; padding: 0 10px; font-size: 14px; }
+#swapPanel { border-radius: 12px; padding: 12px; background: #edf7f2; }
+#lobby #swapMessage { margin: 0; color: var(--teal-dark); overflow-wrap: anywhere; }
+#swapPanel button { margin-top: 8px; }
 #inviteQR { width: min(100%, 220px); display: block; margin: 14px auto 0; image-rendering: pixelated; }
 #invite #inviteAddress { font-size: 14px; }
 #invite .lan-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 #invite .lan-row input { text-align: center; }
-#invite .lan-row button { flex: 1; white-space: nowrap; }
 @media (max-width: 740px) {
     .lan-grid { grid-template-columns: 1fr; gap: 12px; }
     #lobby { max-width: 520px; margin-top: 18px; }
     #lanBar > div { height: 44px; }
-    .lan .game-heading h1 { display: none; }
-    .lan #mapInfo { font-size: 12px; }
-    .lan #chooseMap { font-size: 12px; }
     #lobby button { padding-inline: 10px; }
 }

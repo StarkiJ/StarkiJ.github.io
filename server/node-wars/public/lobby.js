@@ -2,13 +2,15 @@
     "use strict";
 
     const $ = id => document.getElementById(id);
-    const params = new URLSearchParams(location.search);
-    const code = params.get("room");
+    const code = new URLSearchParams(location.search).get("room");
     const key = "node-wars.lan.seat";
-    let socket, seat, room, battle, retry = 0, noticeTimer, invited = /^\d{6}$/.test(code);
+    let seat, room, battle, noticeTimer, invited = /^\d{6}$/.test(code);
     const name = $("nickname");
     const number = $("roomNumber");
     const mapDialog = $("mapDialog");
+    const paceDialog = $("paceDialog");
+    const { pacePicker, mapPicker } = NodeWars;
+    const { colors } = NodeWars.feedback;
     try {
         name.value = localStorage.getItem("node-wars.name") || "";
         const saved = JSON.parse(sessionStorage.getItem(key));
@@ -16,8 +18,10 @@
     } catch { /* Storage is optional. */ }
     if (!name.value) name.value = "玩家" + Math.floor(1000 + Math.random() * 9000);
     if (invited) number.value = code;
-    for (let i = 0; i <= 20; i++) $("roomInterval").add(new Option(i ? i / 10 + " 秒" : "不限制", i / 10));
+    $("licenses").href = "/licenses.txt";
     $("playMap").textContent = "确认地图";
+    $("mapLanEntry").hidden = true;
+    $("mapTitle").textContent = "选择地图";
     $("replayHint").textContent = "所有玩家共用房主选择的地图和种子。";
     $("mapHint").textContent = "改图后需要重新准备";
 
@@ -28,14 +32,7 @@
         if (text) noticeTimer = setTimeout(() => { $("lanMessage").hidden = true; }, 4500);
     }
 
-    function send(data) {
-        if (socket.readyState !== WebSocket.OPEN) {
-            notice("连接已断开，正在尝试恢复");
-            return false;
-        }
-        socket.send(JSON.stringify(data));
-        return true;
-    }
+    const send = NodeWars.remote.connect(handle, notice);
 
     function enter(type, id) {
         if (!name.value.trim()) return name.focus();
@@ -59,17 +56,12 @@
         qr.make();
         const canvas = $("inviteQR");
         const ctx = canvas.getContext("2d");
-        const count = qr.getModuleCount();
         const scale = 8;
-        canvas.width = canvas.height = (count + 8) * scale;
+        canvas.width = canvas.height = (qr.getModuleCount() + 8) * scale;
         ctx.fillStyle = "#fff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "#102d29";
-        for (let y = 0; y < count; y++) {
-            for (let x = 0; x < count; x++) {
-                if (qr.isDark(y, x)) ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
-            }
-        }
+        ctx.translate(4 * scale, 4 * scale);
+        qr.renderTo2dContext(ctx, scale);
     }
 
     $("copyInvite").onclick = async () => {
@@ -90,20 +82,24 @@
     $("joinRoom").onsubmit = event => { event.preventDefault(); enter("join", number.value); };
     $("leaveRoom").onclick = () => send({ type: "leave" });
     $("roomMap").onclick = () => {
-        NodeWars.mapPicker.prepare(room.map);
+        mapPicker.prepare(room.map);
         mapDialog.returnValue = "";
         mapDialog.showModal();
     };
     mapDialog.onclose = () => {
-        if (room && mapDialog.returnValue === "play") settings(NodeWars.mapPicker.choice());
+        if (room && mapDialog.returnValue === "play") changeMap(mapPicker.choice());
     };
-    function settings(data) {
-        const map = data.config ? { id: "random", ...data.config } :
-            { id: data.id, sideCount: Object.keys(data.spawns).length };
-        send({ type: "settings", map, level: $("roomAI").value, interval: Number($("roomInterval").value) });
+    function changeMap(data) {
+        send({ type: "map", map: NodeWars.generator.recipe(data) });
     }
-    $("roomSides").onchange = () => settings(NodeWars.maps.getPreset(room.map.id, Number($("roomSides").value)));
-    $("roomAI").onchange = $("roomInterval").onchange = () => settings(room.map);
+    $("roomSides").onchange = () => changeMap(NodeWars.maps.getPreset(room.map.id, Number($("roomSides").value)));
+    $("roomPace").onclick = () => {
+        pacePicker.prepare(room, "开局等待从倒计时结束后起算。决策间隔为 0 时，电脑每步决策，仍受全局指令间隔限制。");
+        paceDialog.showModal();
+    };
+    paceDialog.onclose = () => {
+        if (room && paceDialog.returnValue === "apply") send({ type: "settings", ...pacePicker.choice() });
+    };
 
     function list(rooms) {
         $("roomList").replaceChildren();
@@ -116,6 +112,22 @@
             button.onclick = () => enter("join", item.id);
             $("roomList").append(button);
         }
+    }
+
+    function showSwap(me) {
+        const swap = room.swap;
+        $("swapPanel").hidden = !swap;
+        if (!swap) return;
+        const requested = swap.from === me.side;
+        const received = swap.to === me.side;
+        $("swapMessage").textContent = received ? colors[swap.from] + "想与你交换阵营，是否同意？" :
+            requested ? "已申请换位，等待" + colors[swap.to] + "同意。20 秒内有效。" :
+                colors[swap.from] + "正在申请与" + colors[swap.to] + "换位。";
+        $("swapAccept").hidden = !received;
+        $("swapDecline").hidden = !requested && !received;
+        $("swapDecline").textContent = requested ? "撤回申请" : "拒绝";
+        $("swapAccept").onclick = () => send({ type: "swap", id: swap.id, accept: true });
+        $("swapDecline").onclick = () => send({ type: "swap", id: swap.id, accept: false });
     }
 
     function lobby() {
@@ -131,34 +143,48 @@
         const me = room.players.find(p => p.side === seat.side);
         const sides = Object.keys(room.map.spawns);
         const ready = room.players.every(p => p.ready && p.online);
-        for (const id of ["roomMap", "roomAI", "roomInterval", "roomSides"]) $(id).disabled = !me.host;
+        $("roomMap").disabled = $("roomSides").disabled = !me.host;
+        $("roomPace").hidden = !me.host;
         $("roomMap").textContent = room.map.name + (room.map.config ? " · " + room.map.config.seed : "");
         $("roomSides").hidden = room.map.id !== NodeWars.maps.firstMap.id;
         $("roomSides").value = sides.length;
-        $("roomAI").value = room.level;
-        $("roomInterval").value = room.interval;
+        const { strategy, command, first, interval } = pacePicker.describe(room);
+        $("roomStrategy").textContent = strategy;
+        $("roomCommand").textContent = command;
+        $("roomFirst").textContent = first;
+        $("roomInterval").textContent = interval;
         $("roster").replaceChildren();
         for (const side of sides) {
             const player = room.players.find(p => p.side === side);
             const li = document.createElement("li");
             li.className = side;
             const nickname = document.createElement("b");
-            nickname.textContent = NodeWars.feedback.colors[side] + " · " + (player?.name ?? "空位") + (me.side === side ? "（你）" : "");
+            const label = colors[side] + " " + room.map.spawns[side];
+            nickname.textContent = label + " · " + (me.side === side ? "你 · " : "") + (player?.name ?? "空位");
+            nickname.title = nickname.textContent;
             const status = document.createElement("span");
             status.textContent = !player ? "电脑补位" : !player.online ? "等待重连" :
                 player.host ? "房主" : player.ready ? "已准备" : "未准备";
             li.append(nickname, status);
+            if (me.side !== side && (!player || player.online)) {
+                const choose = document.createElement("button");
+                choose.textContent = player ? "换位" : "选择";
+                choose.setAttribute("aria-label", (player ? "申请换到" : "选择") + label);
+                choose.disabled = !!room.swap;
+                choose.onclick = () => send({ type: "side", side });
+                li.append(choose);
+            }
             $("roster").append(li);
         }
-        $("roomHint").textContent = "开局后空位由电脑接管。更改设置后需要重新准备。";
-        $("ready").disabled = me.host && !ready;
+        showSwap(me);
+        $("ready").disabled = !!room.swap || (me.host && !ready);
         $("ready").textContent = me.host ? ready ? "开始对战" : "等待玩家准备" : me.ready ? "取消准备" : "准备";
         $("ready").onclick = () => send({ type: me.host ? "start" : "ready" });
     }
 
     function saveSeat(value) {
         seat = value;
-        history.replaceState(null, "", location.pathname + (seat ? "?room=" + seat.id : ""));
+        history.replaceState(null, "", location.pathname + (seat ? "?room=" + seat.id + "&lan=1" : "?lan=1"));
         try {
             if (seat) sessionStorage.setItem(key, JSON.stringify(seat));
             else sessionStorage.removeItem(key);
@@ -168,7 +194,6 @@
     function handle(data) {
         switch (data.type) {
         case "hello":
-            retry = 0;
             document.body.classList.remove("offline");
             $("connection").textContent = "已连接";
             const selected = $("network").value;
@@ -190,8 +215,9 @@
         case "frame":
             if (!battle) {
                 mapDialog.close();
+                paceDialog.close();
                 document.body.classList.add("playing");
-                battle = NodeWars.battle.create(room, seat.side, send);
+                battle = NodeWars.remote.play(room, seat.side, send);
                 battle.status(room.players);
                 window.scrollTo(0, 0);
             }
@@ -202,6 +228,7 @@
             saveSeat(null);
             room = null;
             mapDialog.close();
+            paceDialog.close();
             lobby();
             notice(data.message);
             break;
@@ -212,18 +239,5 @@
         }
     }
 
-    function connect() {
-        const url = new URL("/ws", location.href);
-        url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-        socket = new WebSocket(url);
-        socket.onmessage = event => handle(JSON.parse(event.data));
-        socket.onclose = () => {
-            document.body.classList.add("offline");
-            $("connection").textContent = "连接中断，正在重连…";
-            setTimeout(connect, Math.min(4000, 300 * 2 ** retry++));
-        };
-    }
-
     document.title = "局域网联机 · 节点战争";
-    connect();
 })();
