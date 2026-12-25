@@ -26,10 +26,6 @@
         return graph;
     }
 
-    function distances(graphlib, graph) {
-        return graphlib.alg.dijkstraAll(graph, edge => graph.edge(edge), id => graph.nodeEdges(id));
-    }
-
     function build(graphlib, data = catalog.firstMap) {
         const graph = network(graphlib, data.nodes, data.edges);
         const spawns = Object.values(data.spawns);
@@ -40,25 +36,15 @@
         if (graphlib.alg.components(graph).length !== 1) throw new Error("地图不连通");
         const edges = Array.from(graph.edges(), edge => ({ from: edge.v, to: edge.w, steps: graph.edge(edge) }));
         const neighbors = new Map(data.nodes.map(({ id }) => [id, Object.freeze(graph.neighbors(id).sort())]));
-        // Dispatch and AI only need adjacent roads. Share the first full path query.
-        let paths;
-        const pathsFrom = id => (paths ??= distances(graphlib, graph))[id];
         return {
             ...data, edges,
             point: id => graph.node(id),
             neighbors: id => neighbors.get(id),
-            steps: (from, to) => graph.edge(from, to),
-            distance: (from, to) => pathsFrom(from)[to].distance,
-            path(from, to) {
-                const tree = pathsFrom(from);
-                const route = [to];
-                while (route[0] !== from) route.unshift(tree[route[0]].predecessor);
-                return route;
-            }
+            steps: (from, to) => graph.edge(from, to)
         };
     }
 
-    const maps = { ...catalog, network, distances, build };
+    const maps = { ...catalog, network, build };
     if (commonJs) module.exports = maps;
     else NodeWars.maps = maps;
 })();

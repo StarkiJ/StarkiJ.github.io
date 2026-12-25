@@ -11,7 +11,7 @@
         #queues = new Map();
         #stops = [];
 
-        constructor(map, { players, pace = ai.defaultPace, commandInterval }) {
+        constructor(map, { players, pace = rules.defaultSettings.pace, commandInterval }) {
             this.map = map;
             this.state = engine.create(map, { commandInterval });
             this.pace = pace;

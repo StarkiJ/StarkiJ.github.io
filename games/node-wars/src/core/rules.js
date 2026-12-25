@@ -19,6 +19,11 @@
         aiInterval: timeRange(5, 1)
     };
 
+    const defaultSettings = {
+        commandInterval: timings.commandInterval.seconds(),
+        pace: { level: "normal", first: timings.firstDelay.ticks(), interval: timings.aiInterval.ticks() }
+    };
+
     function selectSide(map, preferred) {
         const sides = Object.keys(map.spawns);
         return sides.includes(preferred) ? preferred : sides[0];
@@ -169,7 +174,7 @@
         return result || Object.hasOwn(defeats, side) ? "defeat" : null;
     }
 
-    const rules = { HZ, LIMIT, RATIOS, timings, commandWait, sendCount, dispatch, supplyError, producing, production, resolve,
+    const rules = { HZ, LIMIT, RATIOS, timings, defaultSettings, commandWait, sendCount, dispatch, supplyError, producing, production, resolve,
         selectSide, prepareOrder, statistics, alive, canSpectate, outcome, playerResult };
     if (typeof module === "object" && module.exports) module.exports = rules;
     else (globalThis.NodeWars ??= {}).rules = rules;

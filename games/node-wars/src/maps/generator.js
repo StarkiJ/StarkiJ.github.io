@@ -89,7 +89,7 @@
     // Try each point once as a starting anchor, then add the most distant candidate.
     // Penalize unequal expansion options and long waits for the first neutral node.
     function chooseSpawns(graphlib, graph, count) {
-        const paths = maps.distances(graphlib, graph);
+        const paths = graphlib.alg.dijkstraAll(graph, edge => graph.edge(edge), id => graph.nodeEdges(id));
         const ids = graph.nodes();
         const spread = values => Math.max(...values) - Math.min(...values);
         let best;

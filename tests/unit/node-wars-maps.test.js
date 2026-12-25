@@ -13,10 +13,6 @@ function checkMap(data, count, sides) {
     assert.equal(map.edges.length, data.edges.length);
     assert.deepEqual(Object.keys(map.spawns), ["blue", "orange", "purple", "rose"].slice(0, sides));
     assert.equal(new Set(starts).size, sides);
-    for (const { id } of map.nodes) {
-        assert.ok(map.neighbors(id).length);
-        assert.ok(Number.isFinite(map.distance(map.spawns.blue, id)));
-    }
     const orient = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
     for (const { from, to, steps } of map.edges) {
         const a = map.point(from);

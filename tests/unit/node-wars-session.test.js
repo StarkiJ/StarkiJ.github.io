@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { d3, graphlib } = require("../../games/node-wars/src/libraries.js").loadLibraries();
 const clock = require("../../games/node-wars/src/clock.js");
+const { defaultSettings } = require("../../games/node-wars/src/core/rules.js");
 const engine = require("../../games/node-wars/src/core/engine.js");
 const ai = require("../../games/node-wars/src/core/ai.js");
 const Match = require("../../games/node-wars/src/core/match.js");
@@ -73,7 +74,7 @@ test("Node Wars | mid-frame toggles and pause preserve fractional time, supply a
     const orders = tick => tick === 0 ? [{ ...send, action: "supply" }] : tick === 30 ? [{ ...send, tick }] : [];
     const { timer, advance } = driver(() => {
         for (const command of orders(state.tick)) assert.ok(match.submit("blue", command).order);
-        const bots = ai.decide(reference, first, ai.defaultPace, ["orange"]);
+        const bots = ai.decide(reference, first, defaultSettings.pace, ["orange"]);
         if (bots.length) issuedAt.push(state.tick);
         const events = match.step();
         for (const e of events) if (e.type === "depart" && e.army.side === "blue") departures.push([e.army.start, e.army.troops]);
@@ -164,7 +165,7 @@ test("Node Wars | preferences round-trip only applied options and map parameters
         getItem: () => raw,
         setItem(key, data) { assert.equal(key, preferences.key); raw = data; }
     } };
-    const defaults = { side: "blue", ratio: 50, pace: ai.defaultPace, commandInterval: 0.2, map: maps.firstMap };
+    const defaults = { side: "blue", ratio: 50, ...defaultSettings, map: maps.firstMap };
     for (raw of [undefined, "bad", "null", '{"version":2,"ratio":25}', '{"version":1,"ratio":0,"map":{"id":"missing"}}']) {
         assert.deepEqual(preferences.read(host), defaults);
     }
@@ -174,7 +175,7 @@ test("Node Wars | preferences round-trip only applied options and map parameters
     }
     raw = JSON.stringify({ version: 1, firstDelay: 1.55, interval: 12, ratio: "25", map: dense });
     const settings = preferences.read(host);
-    assert.deepEqual(settings.pace, ai.defaultPace);
+    assert.deepEqual(settings.pace, defaultSettings.pace);
     assert.equal(settings.ratio, 50);
     assert.equal(settings.map.edges.length, 95);
     assert.equal(engine.create(maps.build(graphlib, settings.map)).seed, dense.seed);

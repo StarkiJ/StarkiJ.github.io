@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { graphlib } = require("../../games/node-wars/src/libraries.js").loadLibraries();
-const { run, runRegression } = require("../../scripts/node-wars.js");
+const { run } = require("../../scripts/node-wars.js");
 const maps = require("../../games/node-wars/src/maps/maps.js");
 const engine = require("../../games/node-wars/src/core/engine.js");
 const rules = require("../../games/node-wars/src/core/rules.js");
@@ -171,13 +171,20 @@ test("Node Wars | requested support excludes what is already marching and what t
     assert.deepEqual([attack.from, attack.to], ["B", "C"]);
 });
 
+function relayMatch(level) {
+    return run({
+        map: "line", bots: { orange: level }, limit: 450,
+        initial: { A: ["orange", 100], B: ["orange", 1], C: ["orange", 1], D: ["orange", 1], E: ["blue", 100] }
+    }, true);
+}
+
 test("Node Wars | normal AI moves reserves through friendly relays to the front", () => {
-    const { arrivals } = runRegression("line", "normal");
+    const { arrivals } = relayMatch("normal");
     assert.ok(arrivals.some(a => a.to === "D" && a.troops > 20));
 });
 
 test("Node Wars | hard builds a supply chain, forwards arriving troops and attacks manually", () => {
-    const { orders, departures, arrivals } = runRegression("line", "hard");
+    const { orders, departures, arrivals } = relayMatch("hard");
     const lines = orders.filter(o => o.action === "supply");
     assert.deepEqual(lines.map(o => o.from + o.to), ["AB", "BC", "CD"]);
     for (const { from, to, tick } of lines) {
@@ -251,7 +258,7 @@ test("Node Wars | computers share a snapshot, target rivals and skip eliminated 
     const state = engine.create(map);
     const bots = state.sides.slice(1);
     const snapshot = structuredClone(state);
-    const decide = () => ai.decide(state, map, ai.defaultPace, bots);
+    const decide = () => ai.decide(state, map, rules.defaultSettings.pace, bots);
     assert.deepEqual(decide().map(o => o.side), bots);
     assert.deepEqual(state, snapshot);
 

@@ -2,10 +2,10 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, RATIOS, timings, selectSide } = commonJs ? require("./core/rules.js") : NodeWars.rules;
+    const { HZ, RATIOS, timings, defaultSettings, selectSide } = commonJs ? require("./core/rules.js") : NodeWars.rules;
     const maps = commonJs ? require("./maps/maps.js") : NodeWars.maps;
     const generator = commonJs ? require("./maps/generator.js") : NodeWars.generator;
-    const { defaultPace, paces } = commonJs ? require("./core/ai.js") : NodeWars.ai;
+    const { paces } = commonJs ? require("./core/ai.js") : NodeWars.ai;
     const key = "node-wars.preferences.v1";
 
     function restoreMap(data, libs) {
@@ -27,7 +27,7 @@
         }
         if (data?.version !== 1) data = {};
         const map = restoreMap(data.map, host);
-        const level = typeof data.level === "string" && Object.hasOwn(paces, data.level) ? data.level : defaultPace.level;
+        const level = typeof data.level === "string" && Object.hasOwn(paces, data.level) ? data.level : defaultSettings.pace.level;
         return {
             side: selectSide(map, data.side),
             ratio: RATIOS.includes(data.ratio) ? data.ratio : 50,

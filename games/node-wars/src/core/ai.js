@@ -2,10 +2,10 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, LIMIT, timings, commandWait, sendCount, production, resolve, supplyError } =
+    const { HZ, LIMIT, defaultSettings, commandWait, sendCount, production, resolve, supplyError } =
         commonJs ? require("./rules.js") : NodeWars.rules;
-    const defaultPace = { first: timings.firstDelay.ticks(), interval: timings.aiInterval.ticks(), level: "normal" };
-    // Headless benchmarks use fixed timings independent of the game's defaults.
+
+    // Named replay presets have fixed timings independent of the live match defaults.
     const paces = {
         easy: { first: 3 * HZ, interval: 4 * HZ, level: "easy" },
         normal: { first: HZ, interval: 2 * HZ, level: "normal" },
@@ -31,18 +31,18 @@
     }
 
     function decide(state, map, schedule, sides) {
-        const { first, start = first } = schedule;
+        const { first, start = first, level = defaultSettings.pace.level } = schedule;
         // Zero removes the extra delay. A simulation step is the smallest decision window.
         const interval = Math.max(1, schedule.interval);
         if (state.result || state.tick < start || (state.tick - start) % interval !== 0) return [];
         const orders = [];
         for (const side of sides) {
             // Stop exposed routes before this tick's automatic departures, even during cooldown.
-            if (schedule.level === "hard") {
+            if (level === "hard") {
                 orders.push(...stopSupplies(state, side, from => safeRear(state, map, side, from)));
             }
             if (commandWait(state, side)) continue;
-            const order = decideFor(state, map, side, interval, schedule.level);
+            const order = decideFor(state, map, side, interval, level);
             if (order) orders.push(order);
         }
         return orders;
@@ -155,7 +155,7 @@
         return rival;
     }
 
-    function decideFor(state, map, side, interval, level = defaultPace.level) {
+    function decideFor(state, map, side, interval, level) {
         const { nodes, armies, tick, seed } = state;
         const easy = level === "easy";
         const hard = level === "hard";
@@ -274,7 +274,7 @@
         return best;
     }
 
-    const ai = { defaultPace, paces, reschedule, decide, stopSupplies };
+    const ai = { paces, reschedule, decide, stopSupplies };
     if (commonJs) module.exports = ai;
     else NodeWars.ai = ai;
 })();

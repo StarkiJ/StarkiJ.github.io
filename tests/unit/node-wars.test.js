@@ -53,11 +53,6 @@ test("Node Wars | first encounter has ten explicit bidirectional routes", () => 
         assert.equal(map.steps(from, to), map.steps(to, from));
         assert.equal(map.steps(from, to), ["BE", "CF"].includes(from + to) ? 96 : 60);
     }
-    for (const [from, to] of [["A", "G"], ["G", "A"]]) {
-        const route = map.path(from, to);
-        assert.equal(map.distance(from, to), 216);
-        assert.equal(route.slice(1).reduce((sum, id, i) => sum + map.steps(route[i], id), 0), 216);
-    }
     const withEdges = edges => build(graphlib, { ...firstMap, edges });
     assert.equal(withEdges([...firstMap.edges, ["B", "A"]]).edges.length, 10);
     assert.throws(() => withEdges([["A", "A"]]), /端点/);
