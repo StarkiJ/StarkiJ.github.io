@@ -1,13 +1,14 @@
 # 节点战争 · 程序结构
 
-[项目首页](../README.md) · [游戏规则](../docs/design.md) · [验收标准](../docs/acceptance.md)
+[项目首页](../README.md) · [游戏规则](../docs/design.md) · [发布检查](../docs/roadmap.md#发布检查)
 
 浏览器将本地模块挂在 `NodeWars` 下。对局核心同时导出 CommonJS 接口，供房主程序和测试使用。核心不访问 DOM、网络或存储。
 
 | 模块 | 职责 |
 | --- | --- |
 | [presets.js](maps/presets.js) · [generator.js](maps/generator.js) | 固定地图与出生点、按种子生成随机地图 |
-| [maps.js](maps/maps.js) | 无向图校验、邻接关系、路径与行军步数 |
+| [maps.js](maps/maps.js) | 无向图校验、邻接关系与行军步数 |
+| [menu.js](ui/menu.js) | 主菜单、对局准备、说明示例、书签和联机邀请 |
 | [map-picker.js](ui/map-picker.js) · [pace-picker.js](ui/pace-picker.js) | 单机和联机共用地图预览、策略和时间设置 |
 | [rules.js](core/rules.js) | 派兵校验、产兵、战斗、统计与胜负判定 |
 | [engine.js](core/engine.js) | 创建和推进对局，统一修改状态并返回事件 |
@@ -15,16 +16,16 @@
 | [match.js](core/match.js) | 分配真人和电脑阵营、接收指令、调度电脑、推进对局 |
 | [input.js](ui/input.js) · [viewport.js](ui/viewport.js) | Pointer Events、键盘、D3 视图变换及命中坐标换算 |
 | [renderer.js](ui/renderer.js) | 战场布局、派兵预览、SVG 绘制与行军插值 |
-| [feedback.js](ui/feedback.js) | 合并战报，更新操作提示、战况与结算 |
+| [feedback.js](ui/feedback.js) | 分开显示操作提示、战场告警、节点状态和结算 |
 | [clock.js](clock.js) · [preferences.js](preferences.js) | 固定步长、倍速与帧调度，开局偏好校验和读写 |
 | [game.js](ui/game.js) | 连接战场输入与渲染，跟踪本机视角和结算 |
-| [local.js](session/local.js) · [remote.js](session/remote.js) | 本地时钟与设置、远端连接与快照插值 |
+| [local.js](session/local.js) · [remote.js](session/remote.js) | 单机对局生命周期、远端连接与快照插值 |
 
-[页面布局](../styles/layout.css)、[战场图形](../styles/battlefield.css)和[响应式样式](../styles/responsive.css)按此顺序加载。战场高度与窄屏模式由 CSS 决定，绘制和命中共用同一套 SVG 坐标。
+[页面布局](../styles/layout.css)、[战场图形](../styles/battlefield.css)、[菜单与弹窗](../styles/dialogs.css)和[跨区域布局适配](../styles/responsive.css)按此顺序加载。战场高度与窄屏模式由 CSS 决定，绘制和命中共用同一套 SVG 坐标。
 
 ## 对局入口
 
-[入口脚本](../script.js)默认在浏览器内启动对局，直接打开文件也可游玩。[房主程序](../../../server/node-wars/README.md)提供相同的页面，联机入口额外加载大厅，浏览器提交指令并接收快照。两种入口共用同一套战场操作和显示。
+[入口脚本](../script.js)默认载入主菜单，确认对局准备后在浏览器内启动对局，直接打开文件也可游玩。[房主程序](../../../server/node-wars/README.md)提供相同的页面，联机入口额外加载大厅，浏览器提交指令并接收快照。两种入口共用同一套战场操作和显示。
 
 `new Match(map, { players, pace, commandInterval })` 在本地浏览器或房间内运行。`players` 列出有人控制的阵营，其余阵营由电脑控制。房间通过连接确定阵营，玩家离开或重连超时后调用 `release(side)`，清空该席位的待执行指令并交给电脑。
 
@@ -41,7 +42,7 @@
 1. 按 `sequence` 校验当步指令。每个起点取第一条有效手动派兵令，再执行到期的持续派兵。路线存为 `supply: { to, next }`。出发时扣兵并分配批次 ID。
 2. 处理相向敌军。两批出发步为 a、b，边长为 d 步，相遇时刻为 `(a + b + d) / 2`。只结算 `(k, k + 1]` 内的边上相遇，按时刻和批次 ID 排序。端点交战留到抵达时处理。
 3. 先产兵，再把第 k+1 步抵达的幸存批次按目标合并。计算全部节点结果后统一写回，清除失效路线。新到兵力最早在下一步发出。
-4. 步号加一，更新每方峰值 `peaks` 和首次出局步 `defeats`。`rules.outcome` 记录全局胜方或平局，`rules.playerResult` 根据阵营得出该玩家的结果。终局后再次调用返回空事件列表。
+4. 步号加一，更新每方峰值 `peaks`、首次出局步 `defeats` 和[关键事件](../docs/design.md#交战与终局) `highlights`。关键事件按阵营和类型记录首次优势，保留全部出局记录，联机仅在终局快照中发送。`rules.outcome` 记录全局胜方或平局，`rules.playerResult` 根据阵营得出该玩家的结果。终局后再次调用返回空事件列表。
 
 单机在玩家出局时停表。若还剩至少两方，可从该步继续观战，保留行军、电脑调度与倍速。联机玩家出局后自动观战。观战只改变客户端视角。
 
@@ -51,11 +52,11 @@
 
 ## 开局设置与地图
 
-本地键 `node-wars.preferences.v1` 保存版本、单机阵营 `side`、全局指令间隔、电脑策略 `level`、开局等待与决策间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验，策略缺失或无效时使用普通策略。书签优先，确认选图或调整首图方数后才更新地图偏好。
+本地键 `node-wars.preferences.v1` 保存版本、单机阵营 `side`、全局指令间隔、电脑策略 `level`、开局等待与决策间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验，策略缺失或无效时使用普通策略。书签优先，在对局准备中确认开局后才更新地图偏好。
 
-`rules.timings` 统一管理单机和联机的时间范围、校验与换算。全局指令间隔可选 0～2 秒，电脑开局等待和决策间隔均可选 0～5 秒。每档 0.1 秒，对应 3 步。单机默认等待 0 秒、间隔 1 秒，联机默认等待 1 秒、间隔 2 秒。切换策略保留时间设置。
+`rules.timings` 统一管理单机和联机的时间范围、校验与换算。全局指令间隔可选 0～2 秒，电脑开局等待和决策间隔均可选 0～5 秒。每档 0.1 秒，对应 3 步。单机、大厅直接建房和「恢复默认」共用 `rules.defaultSettings`，默认普通策略、全局指令间隔 0.2 秒，电脑开局等待 0 秒、决策间隔 1 秒。切换策略保留时间设置。
 
-预览和重开复用原始地图，边用一对节点 ID 表示。`maps.build(graphlib, data)` 校验连通性和出生点，缓存邻接表，双向行军步数为 `max(1, ceil(逻辑距离 × 30 / 2.5))`。派兵只查直连路线。首次调用 `distance` 或 `path` 时才计算并缓存全图最短路。
+预览和重开复用原始地图，边用一对节点 ID 表示。`maps.build(graphlib, data)` 校验连通性和出生点，缓存邻接表，双向行军步数为 `max(1, ceil(逻辑距离 × 30 / 2.5))`。派兵只查直连路线。随机地图生成器在选择出生点时计算全图最短路。
 
 随机图 v1 的复现依赖以下步骤，参见[地图测试](../../../tests/unit/node-wars-maps.test.js)和[Graphlib 注意事项](../lib/README.md)。
 
@@ -75,21 +76,15 @@
 
 ## 无页面回放与对战
 
-在仓库根目录用 Node.js 22 以上版本运行[对战脚本](../../../scripts/node-wars.js)。[单局模拟](../../../scripts/lib/node-wars-match.js)共用游戏引擎，固定关卡的局势比较和中场快照仅在 `baseline` 中采集。
-
-```sh
-node scripts/node-wars.js baseline
-node scripts/node-wars.js suite --summary
-node scripts/node-wars.js review --summary
-node scripts/node-wars.js replay match.json
-```
-
-`baseline` 复跑[三足鼎立与五节点直线](../docs/acceptance.md#第四阶段)。`suite` 与 `review` 用于[成组评估](../docs/acceptance.md#第六阶段)，去掉 `--summary` 输出逐局 JSON。任取一行保存为 UTF-8 的 `match.json` 即可重放，也可使用以下配置。
+使用 Node.js 22 以上版本，将下方配置存为 UTF-8 的 `match.json`，在仓库根目录运行 `node scripts/node-wars.js replay match.json`。[单局回放脚本](../../../scripts/node-wars.js)与页面共用游戏引擎。这里采用对局默认时间，两个电脑阵营分别使用普通和困难策略。
 
 ```json
 {
   "map": "triad", "seed": 0, "limit": 36000,
-  "bots": { "orange": "hard", "purple": "hard" },
+  "bots": {
+    "orange": { "level": "normal", "first": 0, "interval": 30 },
+    "purple": { "level": "hard", "first": 0, "interval": 30 }
+  },
   "orders": [
     { "tick": 0, "sequence": 0, "side": "blue", "action": "send", "from": "A", "to": "B", "ratio": 50 }
   ]
