@@ -1,6 +1,8 @@
 (() => {
     "use strict";
 
+    const DOUBLE_TAP_MS = 400;
+
     function connect(map, ui, getState, submit, redraw, view, rememberRatio) {
         const board = d3.select("#board");
         const svg = board.node();
@@ -8,6 +10,7 @@
         const contacts = new Map();
         let pointer;
         let pinch;
+        let lastTap;
         const locked = () => ui.paused || !!getState().result;
         const nodeId = element => element?.closest("[data-node]")?.dataset.node;
         const friendly = id => getState().nodes[id]?.owner === "blue";
@@ -16,6 +19,7 @@
         const canAim = id => id && available() && map.steps(ui.selected, id);
 
         function deselect() {
+            lastTap = null;
             ui.selected = null;
             ui.target = null;
             ui.drag = null;
@@ -52,6 +56,25 @@
                 clear();
             }
             redraw();
+        }
+
+        function stopSupply(from, restoreFocus = false) {
+            if (submit(from, null, "stop")) {
+                clear();
+                if (restoreFocus) document.getElementById("supply").focus();
+            }
+            redraw();
+        }
+
+        function tapNode(event, from, picking) {
+            // A tap that sends troops or sets a destination must not start a double tap.
+            const canStop = (picking || ui.selected === from) && friendly(from) && !!getState().nodes[from].supply;
+            if (canStop && lastTap?.from === from && lastTap.type === event.pointerType &&
+                event.timeStamp - lastTap.time <= DOUBLE_TAP_MS) {
+                return stopSupply(from);
+            }
+            if (!picking) choose(from);
+            lastTap = canStop ? { from, type: event.pointerType, time: event.timeStamp } : null;
         }
 
         function preview(target) {
@@ -144,10 +167,8 @@
             const tap = !moving && !moved(event);
             pointer = null;
             board.classed("panning", false);
-            if (tap) {
-                if (!picking) choose(from);
-                return;
-            }
+            if (tap) return tapNode(event, from, picking);
+            lastTap = null;
             if (!from) return;
             if (!friendly(from)) return cancel();
             const target = view.snap(from, viewport.local(d3.pointer(event, svg)));
@@ -159,6 +180,7 @@
         }).on("wheel", event => {
             if (locked()) return;
             event.preventDefault();
+            lastTap = null;
             if (contacts.size) return;
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode ? 300 : 1;
             const delta = event.deltaY * unit * (event.ctrlKey ? .01 : .002);
@@ -188,9 +210,11 @@
             }
         });
         d3.select(window).on("pointerdown.nodeWars", event => {
-            if (contacts.size && !svg.contains(event.target)) cancel();
+            if (svg.contains(event.target)) return;
+            lastTap = null;
+            if (contacts.size) cancel();
         }, true).on("blur.nodeWars", () => {
-            if (contacts.size || ui.selected) cancel();
+            if (contacts.size || ui.selected || lastTap) cancel();
         });
 
         function setMode(mode) {
@@ -205,6 +229,7 @@
 
         const modes = d3.selectAll("#ratios button, #supply").on("click", (_, mode) => setMode(mode)).data();
         d3.select(window).on("keydown.nodeWars", event => {
+            lastTap = null;
             if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.repeat ||
                 event.target.closest?.("input, select, textarea, dialog")) return;
             if (event.key === "Escape") cancel();
@@ -212,11 +237,7 @@
         });
         d3.select("#stopSupply").on("click", () => {
             if (locked() || !ui.selected || contacts.size) return;
-            if (submit(ui.selected, null, "stop")) {
-                clear();
-                document.getElementById("supply").focus();
-            }
-            redraw();
+            stopSupply(ui.selected, true);
         });
         return { clear };
     }

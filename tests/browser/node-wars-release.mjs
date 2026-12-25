@@ -128,6 +128,14 @@ async function runGestures({ client, read, wait, center, dispatchMouse, mouse, t
                     assert.deepEqual(await read("[game.tick, game.armies.length, document.querySelectorAll('.supply-line').length]"), [30, 0, 1]);
                     await read("frameBy(34)");
                     assert.equal(await read("game.armies.find(a => a.side === 'blue').start"), 30);
+                    if (zoom) await key("2");
+                    await mouse(from);
+                    assert.ok(await read("!stopSupply.hidden && !!document.querySelector('.selected')"));
+                    await mouse(from);
+                    await read("frameBy(100)");
+                    assert.ok(await read("!document.querySelector('.supply-line, .selected, .aim.visible') && stopSupply.hidden"));
+                    assert.deepEqual(await read("game.armies.filter(a => a.side === 'blue').map(a => a.start)"), [30]);
+                    assert.match(await read("hint.textContent"), /已停止持续派兵/);
                 } else {
                     await read("frameBy(100)");
                     assert.deepEqual(await read("game.armies.map(a => [a.from,a.to,a.troops,a.arrival])"), [[from, "B", 15, steps]]);
@@ -183,6 +191,13 @@ async function runGestures({ client, read, wait, center, dispatchMouse, mouse, t
             await touch("[data-node=B]");
             await read("frameBy(100)");
             assert.equal(await read(supply ? "document.querySelectorAll('.supply-line').length" : "game.armies.length"), 1);
+            if (supply) {
+                await touch("[data-node=A]", false, 8);
+                await touch("[data-node=A]");
+                await read("frameBy(1100)");
+                assert.ok(await read(`!board.classList.contains("zoomed") && !game.nodes.A.supply &&
+                    !document.querySelector('.supply-line, .selected, .army.blue')`));
+            }
             await restart();
         }
     }

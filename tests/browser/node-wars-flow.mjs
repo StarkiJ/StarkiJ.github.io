@@ -210,6 +210,14 @@ export async function runNodeWars(client) {
     await advanceUntil("document.querySelector('.army.blue[aria-label*=\"D 前往 C\"]')");
     assert.equal(await read("document.querySelectorAll('.supply-line').length"), 3);
     await key("5");
+    // A single tap, even one followed by a pause, leaves the chain intact.
+    await mouse("B");
+    await read("pause.click(); resume.click()");
+    await mouse("B");
+    assert.match(await read("hint.textContent"), /B → D 持续派兵中，双击 B 停止/);
+    await mouse("B");
+    await read("frameBy(100)");
+    assert.deepEqual(await read("[...document.querySelectorAll('.supply-line')].map(line => line.dataset.from)"), ["A", "D"]);
     await restart();
     await wait(supplyReady + " && document.querySelector('[data-ratio=\"100\"][aria-pressed=true]')");
     await key("2");

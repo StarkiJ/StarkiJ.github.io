@@ -73,7 +73,7 @@
         const events = engine.step(state, map, orders);
         pending.length = 0;
         for (const event of events) {
-            if (event.type === "supply") notify(`${event.from} → ${event.to}　持续派兵，每秒留 1 兵`, 2);
+            if (event.type === "supply") notify(`${event.from} → ${event.to}　持续派兵，双击 ${event.from} 停止`, 2);
             if (event.type === "stop") notify(`${event.from} 已停止持续派兵`);
             if (event.type === "reject") notify(event.error);
         }

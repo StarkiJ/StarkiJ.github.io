@@ -139,7 +139,7 @@
                 return `${selected} → ${target}　${amount} · ${seconds(map.steps(selected, target))}${ui.drag ? " · 松手" : ""}`;
             }
             if (source && continuous) {
-                return source.supply ? `${selected} → ${source.supply.to} 持续派兵中，可改选目标` :
+                return source.supply ? `${selected} → ${source.supply.to} 持续派兵中，双击 ${selected} 停止` :
                     `从 ${selected} 持续派兵，请选相邻节点`;
             }
             if (source?.supply) {
