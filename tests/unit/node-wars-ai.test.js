@@ -98,6 +98,35 @@ test("Node Wars | a steady 75% player can finish against live easy and custom co
     }
 });
 
+test("Node Wars | zero delay starts with the player and zero interval still respects command cooldown", () => {
+    for (const level of Object.keys(ai.paces)) {
+        for (const [commandInterval, second] of [[0, 1], [0.2, 6]]) {
+            const match = run({ map: "first-encounter", limit: 10, commandInterval,
+                bots: { orange: { level, first: 0, interval: 0 } },
+                orders: [{ tick: 0, sequence: 0, side: "blue", action: "send", from: "A", to: "B", ratio: 50 }]
+            }, true);
+            assert.deepEqual(match.departures.map(a => [a.side, a.start]), [["blue", 0], ["orange", 0], ["orange", second]]);
+        }
+    }
+});
+
+test("Node Wars | switching to every step keeps the opening delay and resumes without a backlog", () => {
+    const map = maps.build(graphlib, maps.firstMap);
+    const state = engine.create(map);
+    const everyStep = { first: 30, interval: 0, level: "hard" };
+    let schedule = ai.reschedule(ai.paces.normal, everyStep, 7);
+    state.tick = 29;
+    assert.deepEqual(ai.decide(state, map, schedule), []);
+    state.tick = 30;
+    assert.equal(ai.decide(state, map, schedule).length, 1);
+    schedule = ai.reschedule(schedule, ai.paces.normal, 31);
+    assert.equal(schedule.start, 91);
+    state.tick = 32;
+    assert.deepEqual(ai.decide(state, map, schedule), []);
+    schedule = ai.reschedule(schedule, everyStep, state.tick);
+    assert.equal(ai.decide(state, map, schedule).length, 1);
+});
+
 test("Node Wars | rescheduling can change strategy without resetting an unchanged interval", () => {
     const schedule = ai.reschedule(ai.paces.hard, { first: 240, interval: 30, level: "normal" }, 45);
     assert.equal(schedule.level, "normal");
@@ -202,7 +231,7 @@ test("Node Wars | live computers read one snapshot, attack one another and stop 
             const commands = ai.decide(state, map);
             assert.deepEqual(state, snapshot);
             assert.equal(new Set(commands.map(o => o.side)).size, commands.length);
-            if (state.tick === 30) assert.deepEqual(commands.map(o => o.side), state.sides.slice(1));
+            if (state.tick === 0) assert.deepEqual(commands.map(o => o.side), state.sides.slice(1));
             for (const order of commands) {
                 assert.ok(rules.dispatch(state, map, order));
                 const owner = state.nodes[order.to].owner;

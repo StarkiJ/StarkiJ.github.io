@@ -304,7 +304,7 @@ test("Node Wars | normal AI expands, rescues, attacks and waits for a winning ma
     check(state, "F");
 });
 
-test("Node Wars | opening delays and intervals match all presets and default to normal", () => {
+test("Node Wars | default AI starts immediately and decides every second independently of benchmark timings", () => {
     function departures(pace) {
         const state = engine.create(map);
         const ticks = [];
@@ -316,10 +316,12 @@ test("Node Wars | opening delays and intervals match all presets and default to 
         }
         return ticks;
     }
+    assert.deepEqual(Object.keys(ai.paces), ["easy", "normal", "hard"]);
     assert.deepEqual(departures(ai.paces.easy), [90, 210, 330]);
     assert.deepEqual(departures(ai.paces.normal), [30, 90, 150]);
     assert.deepEqual(departures(ai.paces.hard), [30, 60, 90]);
-    assert.deepEqual(departures(), departures(ai.paces.normal));
+    assert.deepEqual(ai.defaultPace, { first: 0, interval: 30, level: "normal" });
+    assert.deepEqual(departures(), [0, 30, 60]);
 });
 
 test("Node Wars | changing the opening delay counts time already played without catching up", () => {
@@ -362,7 +364,8 @@ test("Node Wars | opposing armies cross at 30.5 on a 61-step road, survivors kee
     });
     assert.equal(board.steps("A", "B"), 61);
     for (const [troops, side] of [[13, "orange"], [8, "orange"], [8, "blue"]]) {
-        const state = engine.create(board);
+        // The friendly crossing requires two simultaneous orders from the same side.
+        const state = engine.create(board, 0, false, side === "blue" ? 0 : 0.2);
         occupy(state, "A", "blue", troops);
         occupy(state, "B", side, 8);
         const orders = [send("A", "B", 100), send("B", "A", 100, side)];
@@ -406,6 +409,60 @@ test("Node Wars | a column meets two waves in chronological order in one step", 
 function supply(from, to, tick = 0, sequence = 0) {
     return { action: to ? "supply" : "stop", side: "blue", tick, sequence, from, to };
 }
+
+test("Node Wars | the first valid command locks only its own side for six ticks", () => {
+    const state = engine.create(map);
+    occupy(state, "B", "blue", 10);
+    occupy(state, "E", "orange", 10);
+    const events = advance(state, 1, [
+        supply("B", "D", 0, 2), send("A", "G"), send("A", "C", 50, "blue", 0, 1),
+        send("G", "F", 50, "orange"), send("E", "D", 50, "orange", 0, 1)
+    ]);
+    assert.deepEqual(state.armies.map(a => a.from).sort(), ["A", "G"]);
+    assert.equal(events.filter(e => e.type === "reject" && e.error === "指令冷却中").length, 2);
+    assert.equal(rules.commandWait(state, "blue"), 5);
+    advance(state, 5, [supply("B", "D", 5)]);
+    assert.equal(state.nodes.B.supply, undefined);
+    assert.equal(rules.commandWait(state, "blue"), 0);
+    advance(state, 1, [supply("B", "D", 6)]);
+    advance(state, 5, [supply("B", "E", 7), supply("B", "D", 8), send("A", "C", 50, "blue", 11)]);
+    assert.deepEqual(state.nodes.B.supply, { to: "D", next: 36 });
+    assert.equal(state.armies.length, 2);
+    advance(state, 1, [supply("B", "E", 12)]);
+    assert.deepEqual(state.nodes.B.supply, { to: "E", next: 42 });
+    advance(state, 5, [supply("B", null, 13), send("A", "C", 50, "blue", 17)]);
+    assert.equal(state.nodes.B.supply, undefined);
+    assert.equal(state.armies.length, 2);
+    advance(state, 1, [send("A", "C", 50, "blue", 18)]);
+    assert.equal(state.armies.at(-1).start, 18);
+});
+
+test("Node Wars | automatic departures ignore and never refresh a long command interval", () => {
+    const state = engine.create(map, 0, false, 2);
+    occupy(state, "C", "blue", 10);
+    advance(state, 60, [supply("A", "B"), send("C", "D", 50, "blue", 30)]);
+    assert.deepEqual(state.armies.map(a => a.start), [30]);
+    assert.equal(rules.commandWait(state, "blue"), 0);
+    advance(state, 1, [send("C", "D", 50, "blue", 60)]);
+    assert.deepEqual(state.armies.map(a => [a.from, a.start]), [["A", 30], ["C", 60], ["A", 60]]);
+});
+
+test("Node Wars | disabled intervals allow simultaneous commands and AI obeys a longer interval", () => {
+    const free = engine.create(map, 0, false, 0);
+    occupy(free, "B", "blue", 10);
+    advance(free, 1, [send("A", "C"), send("B", "D"), supply("A", "B")]);
+    assert.equal(free.armies.length, 2);
+    assert.equal(free.nodes.A.supply.to, "B");
+    assert.equal(rules.commandWait(free, "blue"), 0);
+
+    const state = engine.create(map, 0, false, 1.5);
+    advance(state, 30);
+    advance(state, 30, ai.decide(state, map, ai.paces.hard));
+    assert.equal(rules.commandWait(state, "orange"), 15);
+    assert.deepEqual(ai.decide(state, map, ai.paces.hard), []);
+    advance(state, 30);
+    assert.equal(ai.decide(state, map, ai.paces.hard).length, 1);
+});
 
 test("Node Wars | supply leaves one after production, only a valid manual send skips a cycle", () => {
     for (const manual of [null, "C", "G"]) {
@@ -461,7 +518,7 @@ test("Node Wars | changing and cancelling supply on the due tick supersedes the 
 
 test("Node Wars | reject cycles and cut only the outgoing order when a relay falls", () => {
     for (const attackers of [1, 2]) {
-        const state = engine.create(map);
+        const state = engine.create(map, 0, false, 0);
         for (const id of "BCDF") occupy(state, id, "blue", 8);
         incoming(state, "orange", "E", "B", attackers, 35);
         const orders = ["AB", "BD", "DB", "DC", "CA", "FD"].map(([from, to], i) => supply(from, to, 0, i));

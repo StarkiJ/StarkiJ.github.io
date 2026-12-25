@@ -5,6 +5,20 @@
     const LIMIT = 100;
     const RATIOS = [25, 50, 75, 100];
 
+    // Settings use tenths of a second. Never let a fractional tick enter the decision clock.
+    function timeRange(min, max, fallback) {
+        const seconds = value => Number.isFinite(value) && value >= min && value <= max && Number.isInteger(value * 10)
+            ? value : fallback;
+        return { min, max, step: 0.1, seconds, ticks: value => Math.round(seconds(value) * HZ) };
+    }
+
+    const commandTiming = timeRange(0, 2, 0.2);
+
+    function commandWait(state, side) {
+        const last = state.lastCommand[side];
+        return last === undefined ? 0 : Math.max(0, last + state.commandTicks - state.tick);
+    }
+
     function sendCount(troops, ratio) {
         if (!RATIOS.includes(ratio) || troops <= 0) return 0;
         if (ratio === 100) return troops;
@@ -113,7 +127,7 @@
         return alive(stats.blue) ? null : "defeat";
     }
 
-    const rules = { HZ, LIMIT, RATIOS, sendCount, dispatch, supplyError, producing, production, resolve,
+    const rules = { HZ, LIMIT, RATIOS, timeRange, commandTiming, commandWait, sendCount, dispatch, supplyError, producing, production, resolve,
         statistics, alive, canSpectate, outcome };
     if (typeof module === "object" && module.exports) module.exports = rules;
     else (globalThis.NodeWars ??= {}).rules = rules;

@@ -20,6 +20,7 @@
 
         function deselect() {
             lastTap = null;
+            ui.retryAt = null;
             ui.selected = null;
             ui.target = null;
             ui.drag = null;
@@ -43,6 +44,7 @@
 
         function choose(id) {
             ui.message = "";
+            ui.retryAt = null;
             ui.target = null;
             ui.drag = null;
             if (!id || id === ui.selected) {

@@ -15,7 +15,7 @@ function simulate(baseMap, config, trace = false, observe) {
         throw new Error("Expected a positive step limit and a nonnegative rotation");
     }
     const map = rotate ? rotateSpawns(baseMap, rotate) : baseMap;
-    const state = engine.create(map, config.seed, spectator);
+    const state = engine.create(map, config.seed, spectator, config.commandInterval);
     for (const [id, [owner, troops, progress = 0]] of Object.entries(initial)) {
         if (!state.nodes[id] || (owner !== null && !state.sides.includes(owner)) ||
             !Number.isInteger(troops) || troops < 0 || !Number.isInteger(progress) || progress < 0 || progress >= HZ) {
@@ -27,7 +27,7 @@ function simulate(baseMap, config, trace = false, observe) {
         const pace = typeof level === "string" ? ai.paces[level] : level;
         if (!state.sides.includes(side) || !Number.isInteger(pace?.first) || !Number.isInteger(pace.interval)
             || (pace.level && !Object.hasOwn(ai.paces, pace.level))
-            || pace.first < 0 || pace.interval < 1) throw new Error("Invalid bot: " + side);
+            || pace.first < 0 || pace.interval < 0) throw new Error("Invalid bot: " + side);
         return [side, pace];
     });
     const scripted = Map.groupBy(orders, order => order.tick);

@@ -123,13 +123,19 @@
                         <path d="m4 4 6 16 2.2-7.8L20 10ZM13 13l7 7"></path>
                     </svg>
                     <span id="hint" role="status"></span>
+                    <span id="commandProgress" aria-hidden="true"></span>
                 </div>
             </section>
 
             <section class="panel stats" aria-label="各方战况">
                 <div id="forces">
                     <button id="aiPace" type="button" aria-haspopup="dialog" aria-controls="paceDialog">
-                        电脑<span>普通</span>
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 7h3m6 0h9M3 17h9m6 0h3"></path>
+                            <circle cx="9" cy="7" r="3"></circle>
+                            <circle cx="15" cy="17" r="3"></circle>
+                        </svg>
+                        <span>普通</span>
                     </button>
                     <div class="sides"></div>
                     <div class="score" data-key="troops"><span>总兵力</span></div>
@@ -217,25 +223,35 @@
             <button class="primary" value="play" id="playMap">开始对局</button>
         </form>
     </dialog>
-    <dialog id="paceDialog" aria-labelledby="paceTitle">
-        <h2 id="paceTitle">电脑难度与速度</h2>
-        <p>简单优先就近扩张，普通会预测增援，困难还会多点集火。自定义时间使用普通策略。各方产兵和行军速度不变。</p>
-        <div class="presets" role="group" aria-label="难度预设">
-            <button type="button" data-pace="easy">简单</button>
-            <button type="button" data-pace="normal">普通</button>
-            <button type="button" data-pace="hard">困难</button>
+    <template id="timingControl">
+        <output></output>
+        <div class="timing-slider">
+            <button type="button">−</button>
+            <button type="button">+</button>
         </div>
+        <span></span><span></span>
+    </template>
+    <dialog id="paceDialog" aria-labelledby="paceTitle">
+        <h2 id="paceTitle">对局设置</h2>
+        <div class="timing">
+            <label for="commandInterval">全局指令间隔</label>
+            <input id="commandInterval" type="range" aria-describedby="commandHint" autofocus>
+        </div>
+        <p id="commandHint">各方独立计时。手动派兵、设线和改线共用间隔。自动出兵和停派不受限。</p>
+        <h3>电脑策略</h3>
+        <div class="presets" role="group" aria-label="电脑策略" aria-describedby="strategyHint">
+            <button type="button" data-pace="easy" data-hint="优先占领附近的中立节点，兵力占优时再进攻。">简单</button>
+            <button type="button" data-pace="normal" data-hint="预判援军抵达时间，优先救援即将失守的节点。">普通</button>
+            <button type="button" data-pace="hard" data-hint="出兵前先评估留守兵力，从多个节点分批集火。">困难</button>
+        </div>
+        <p id="strategyHint" aria-live="polite"></p>
         <div class="timing">
             <label for="firstDelay">开局等待</label>
-            <output for="firstDelay"></output>
-            <input id="firstDelay" type="range" min="1" max="15" step="1" aria-describedby="paceHint">
-            <span>1 秒</span><span>15 秒</span>
+            <input id="firstDelay" type="range" aria-describedby="paceHint">
         </div>
         <div class="timing">
-            <label for="aiInterval">行动间隔</label>
-            <output for="aiInterval"></output>
-            <input id="aiInterval" type="range" min="1" max="10" step="1" aria-describedby="paceHint">
-            <span>1 秒</span><span>10 秒</span>
+            <label for="aiInterval">电脑决策间隔</label>
+            <input id="aiInterval" type="range" aria-describedby="paceHint">
         </div>
         <p id="paceHint"></p>
         <form method="dialog">
@@ -261,9 +277,13 @@
         <p>同一路线上相向的敌军途中一比一抵消，幸存者按原计划抵达。节点上各方先合并兵力，再反复从最多的两方各减 1 兵，全部耗尽则转为中立。</p>
         <p>派空驻军仍保留据点。失去所有据点后，在途部队还有机会夺回阵地。</p>
         <p>失去全部据点和在途部队后，你将被淘汰。如果还有至少两方电脑在交战，可点「继续观战」，用暂停、倍速和缩放查看战局。</p>
-        <h3>选图与难度</h3>
-        <p>点顶部地图名选图。「初次交锋」可切换方数。确认随机图后可收藏地址重玩。点战况栏的「电脑」调整难度，简单就近扩张，普通预测增援，困难还会集火。</p>
-        <p>本机记住确认的地图、电脑设置和最近的手动比例。书签优先，打开链接不改偏好。新局从全图、1× 开始，持续派兵需重新设置。</p>
+        <h3>选图与对局设置</h3>
+        <p>点顶部地图名选图。「初次交锋」可切换方数。确认随机图后可收藏地址重玩。</p>
+        <p>点战况栏左上角的策略按钮，分别设置电脑策略、开局等待和决策间隔。</p>
+        <p>开局等待为 0 秒时，电脑与你同时行动。决策间隔为 0 秒时，电脑每个游戏步都能决策（每秒 30 步），发令仍受全局指令间隔限制。</p>
+        <p>手动派兵、设线和改线共用全局指令间隔，默认 0.2 游戏秒，各方独立计时。滑到最左端可关闭限制。</p>
+        <p>冷却时可以选点，自动出兵和停派照常。过早发出的指令不会排队，冷却结束后再点目标即可。</p>
+        <p>本机记住确认的地图、对局设置和最近的手动比例。书签优先，打开链接不改偏好。新局从全图、1× 开始，持续派兵需重新设置。</p>
         <form method="dialog"><button class="primary">知道了</button></form>
     </dialog>
     <dialog id="confirmRestart" aria-labelledby="restartTitle">

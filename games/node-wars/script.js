@@ -9,9 +9,10 @@
     const sideCount = document.getElementById("sideCount");
     const aiPace = document.getElementById("aiPace");
     const paceDialog = document.getElementById("paceDialog");
-    const presets = paceDialog.querySelectorAll("[data-pace]");
-    const firstDelay = document.getElementById("firstDelay");
-    const aiInterval = document.getElementById("aiInterval");
+    const strategies = paceDialog.querySelectorAll("[data-pace]");
+    const commandInterval = timingControl("commandInterval");
+    const firstDelay = timingControl("firstDelay");
+    const aiInterval = timingControl("aiInterval");
     const mapDialog = document.getElementById("mapDialog");
     const instructions = document.getElementById("instructions");
     const confirmRestart = document.getElementById("confirmRestart");
@@ -51,17 +52,30 @@
             tick: state.tick, sequence: pending.length
         };
         if (ui.paused || state.result || state.spectator) return false;
+        let army;
         if (action === "send") {
             order.ratio = ui.mode;
-            const army = rules.dispatch(state, map, order);
-            if (!army || pending.some(item => item.action === "send" && item.from === from)) return false;
-            notify(`${from} → ${to}　已派出 ${army.troops} 兵`);
+            army = rules.dispatch(state, map, order);
+            if (!army) return false;
         } else {
             const error = rules.supplyError(state, map, order);
             if (error) {
                 ui.message = error;
                 return false;
             }
+            if (action === "supply" && state.nodes[from].supply?.to === to) return true;
+        }
+        if (action !== "stop" && state.commandTicks) {
+            // Accepted player orders wait for the next simulation step, even within one frame.
+            const wait = pending.some(item => item.action !== "stop") ? state.commandTicks : rules.commandWait(state, "blue");
+            if (wait) {
+                ui.retryAt = state.tick + wait;
+                return false;
+            }
+        }
+        if (army) {
+            if (pending.some(item => item.action === "send" && item.from === from)) return false;
+            notify(`${from} → ${to}　已派出 ${army.troops} 兵`);
         }
         pending.push(order);
         clock.start();
@@ -78,6 +92,10 @@
             if (event.type === "reject") notify(event.error);
         }
         if (view.report(state, events, clock.speed)) changed = true;
+        if (ui.retryAt && (ui.retryAt - state.tick) % (rules.HZ / 10) === 0) {
+            if (state.tick >= ui.retryAt) ui.retryAt = null;
+            changed = true;
+        }
         if (ui.notice && state.tick >= ui.notice.until) {
             ui.notice = null;
             changed = true;
@@ -132,7 +150,7 @@
             map.spawns = mapData.spawns;
             remember({ map: mapData });
         }
-        state = engine.create(map);
+        state = engine.create(map, undefined, false, settings.commandInterval);
         schedule = settings.pace;
         ui.notice = null;
         changed = false;
@@ -157,48 +175,76 @@
         dialog.showModal();
     }
 
-    function readPace() {
-        return preferences.pace(firstDelay.valueAsNumber, aiInterval.valueAsNumber);
+    function secondsText(seconds, id) {
+        return seconds === 0 && id === "commandInterval" ? "不限制" : seconds + " 秒";
     }
 
-    function matchesPreset(button, value) {
-        const preset = ai.paces[button.dataset.pace];
-        return preset.first === value.first && preset.interval === value.interval;
-    }
+    function timingControl(id) {
+        const input = document.getElementById(id);
+        const label = input.labels[0];
+        const row = input.parentElement;
+        row.append(document.getElementById("timingControl").content.cloneNode(true));
+        const output = row.querySelector("output");
+        const [minus, plus] = row.querySelectorAll("button");
+        const [low, high] = row.querySelectorAll("span");
+        const { min, max, step, seconds } = preferences.timings[id];
+        minus.after(input);
+        Object.assign(input, { min, max, step });
+        output.setAttribute("for", id);
+        low.textContent = secondsText(min, id);
+        high.textContent = secondsText(max, id);
+        minus.setAttribute("aria-label", `${label.textContent}减少 ${secondsText(step)}`);
+        plus.setAttribute("aria-label", `${label.textContent}增加 ${secondsText(step)}`);
 
-    function previewPace() {
-        const value = readPace();
-        for (const input of [firstDelay, aiInterval]) {
-            const seconds = input.value + " 秒";
-            paceDialog.querySelector(`output[for="${input.id}"]`).value = seconds;
-            input.setAttribute("aria-valuetext", seconds);
+        function update() {
+            const value = input.valueAsNumber;
+            output.value = secondsText(value, id);
+            input.setAttribute("aria-valuetext", output.value);
+            minus.disabled = value <= min;
+            plus.disabled = value >= max;
         }
-        for (const button of presets) button.setAttribute("aria-pressed", matchesPreset(button, value));
+        input.oninput = update;
+        minus.onclick = () => { input.stepDown(); update(); };
+        plus.onclick = () => { input.stepUp(); update(); };
+        return {
+            get value() { return seconds(input.valueAsNumber); },
+            set value(value) { input.valueAsNumber = seconds(value); update(); }
+        };
     }
 
-    function fillPace(value) {
-        firstDelay.value = value.first / rules.HZ;
-        aiInterval.value = value.interval / rules.HZ;
-        previewPace();
+    function readPace() {
+        const selected = paceDialog.querySelector("[data-pace][aria-pressed=true]");
+        return preferences.pace(firstDelay.value, aiInterval.value, selected.dataset.pace);
+    }
+
+    function selectStrategy(level) {
+        for (const button of strategies) {
+            const selected = button.dataset.pace === level;
+            button.setAttribute("aria-pressed", selected);
+            if (selected) document.getElementById("strategyHint").textContent = button.dataset.hint;
+        }
     }
 
     function showPace() {
         const { pace } = settings;
-        const name = [...presets].find(button => matchesPreset(button, pace))?.textContent ?? "自定义";
+        const name = [...strategies].find(button => button.dataset.pace === pace.level).textContent;
         aiPace.querySelector("span").textContent = name;
-        aiPace.title = `调整电脑难度与速度（${name}）· 开局等待 ${pace.first / rules.HZ} 秒，行动间隔 ${pace.interval / rules.HZ} 秒`;
+        aiPace.title = `对局设置 · 全局指令间隔${secondsText(settings.commandInterval, "commandInterval")} · 电脑${name}，` +
+            `等待 ${secondsText(pace.first / rules.HZ)}，决策间隔 ${secondsText(pace.interval / rules.HZ)}`;
         aiPace.setAttribute("aria-label", aiPace.title);
     }
 
-    for (const button of presets) button.onclick = () => fillPace(ai.paces[button.dataset.pace]);
-    paceDialog.oninput = previewPace;
+    for (const button of strategies) button.onclick = () => selectStrategy(button.dataset.pace);
     aiPace.onclick = () => {
-        fillPace(settings.pace);
+        commandInterval.value = settings.commandInterval;
+        firstDelay.value = settings.pace.first / rules.HZ;
+        aiInterval.value = settings.pace.interval / rules.HZ;
+        selectStrategy(settings.pace.level);
         document.getElementById("paceHint").textContent = state.result && !rules.canSpectate(state)
             ? "设置将在下一局生效。"
             : state.tick > schedule.first
-                ? "修改间隔后，从恢复对局时重新计时。开局等待从下一局生效。"
-                : "从你首次派兵或设好路线起计时。每台电脑每次最多派一批兵。";
+                ? "修改电脑决策间隔后，从恢复对局时重新计时。开局等待从下一局生效。"
+                : "首次派兵或设线后开始计时。决策间隔为 0 时，电脑每步决策，仍受全局冷却限制。";
         openDialog(paceDialog);
     };
     showPace();
@@ -251,7 +297,8 @@
     for (const dialog of [instructions, confirmRestart, paceDialog, mapDialog]) {
         dialog.onclose = () => {
             if (dialog.returnValue === "apply") {
-                remember({ pace: readPace() });
+                remember({ pace: readPace(), commandInterval: commandInterval.value });
+                engine.setCommandInterval(state, settings.commandInterval);
                 schedule = ai.reschedule(schedule, settings.pace, state.tick);
                 showPace();
             }

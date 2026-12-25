@@ -251,12 +251,23 @@ button.primary:hover:enabled {
 }
 
 .order-hint {
+    position: relative;
+    overflow: hidden;
     align-self: center;
     margin: 0 12px 16px;
     padding: 0 18px;
     color: #315645;
     font-weight: 500;
     box-shadow: 0 2px 6px #334e2410;
+}
+
+#commandProgress {
+    position: absolute;
+    inset: auto 12px 0;
+    height: 3px;
+    background: var(--teal);
+    transform: scaleX(0);
+    transform-origin: left;
 }
 
 .map-stage {
@@ -317,7 +328,7 @@ button.primary:hover:enabled {
 #aiPace {
     grid-area: 1 / 1;
     justify-self: start;
-    gap: 3px;
+    gap: 5px;
     font-size: 13px;
     font-weight: 600;
     border: 1px solid #eed5be;
@@ -325,8 +336,13 @@ button.primary:hover:enabled {
     background: #fff7ef;
     color: #924618;
     min-height: 32px;
-    padding-inline: 5px;
+    padding-inline: 8px;
     white-space: nowrap;
+}
+
+#aiPace .icon {
+    width: 16px;
+    height: 16px;
 }
 
 #aiPace:hover {
@@ -484,6 +500,7 @@ button.primary:hover:enabled {
 
 .overlay:not([hidden]) {
     position: absolute;
+    z-index: 1;
     inset: 0;
     display: grid;
     place-items: center;
@@ -727,6 +744,7 @@ body:has(dialog[open]) .overlay {
 
 .presets {
     grid-template-columns: repeat(3, 1fr);
+    margin-top: 8px;
 }
 
 .presets button {
@@ -734,7 +752,7 @@ body:has(dialog[open]) .overlay {
 }
 
 .timing {
-    margin-top: 18px;
+    margin-top: 12px;
     align-items: center;
     font-weight: 650;
 }
@@ -750,13 +768,36 @@ body:has(dialog[open]) .overlay {
     color: var(--teal-dark);
 }
 
-.timing input {
+.timing-slider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     grid-column: 1 / -1;
-    width: 100%;
+    margin-top: 3px;
+}
+
+.timing-slider button {
+    flex: none;
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--teal-dark);
+}
+
+.timing input {
+    flex: 1;
+    min-width: 0;
     height: 32px;
     margin: 0;
     accent-color: var(--teal);
     cursor: pointer;
+}
+
+.timing input:focus-visible {
+    outline-offset: -2px;
+    border-radius: 10px;
 }
 
 .timing span {
@@ -765,7 +806,16 @@ body:has(dialog[open]) .overlay {
     color: var(--muted);
 }
 
-#paceHint {
+#paceDialog p {
     font-size: 14px;
-    margin-top: 16px;
+    margin: 6px 0 14px;
+}
+
+#strategyHint {
+    text-wrap: balance;
+}
+
+#commandHint {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
 }

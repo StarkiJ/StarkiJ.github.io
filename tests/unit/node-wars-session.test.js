@@ -66,12 +66,12 @@ test("Node Wars | exact fixed steps at 30, 60, 120 Hz and irregular intervals", 
 test("Node Wars | mid-frame toggles and pause preserve fractional time, supply and AI cadence", () => {
     const state = engine.create(first);
     const reference = engine.create(first);
-    const decisions = [];
+    const issuedAt = [];
     const departures = [];
     const orders = tick => tick === 0 ? [{ ...send, action: "supply" }] : tick === 30 ? [{ ...send, tick }] : [];
     const { timer, advance } = driver(() => {
         const bots = ai.decide(state, first);
-        if (bots.length) decisions.push(state.tick);
+        if (bots.length) issuedAt.push(state.tick);
         const events = engine.step(state, first, [...orders(state.tick), ...bots]);
         for (const e of events) if (e.type === "depart" && e.army.side === "blue") departures.push([e.army.start, e.army.troops]);
         engine.step(reference, first, [...orders(reference.tick), ...ai.decide(reference, first)]);
@@ -95,7 +95,7 @@ test("Node Wars | mid-frame toggles and pause preserve fractional time, supply a
     assert.equal(state.tick, 60);
     advance(3100);
     assert.equal(state.tick, 153);
-    assert.deepEqual(decisions, [30, 90, 150]);
+    assert.deepEqual(issuedAt, [0, 30, 60, 90, 120]);
     assert.deepEqual(departures, [[30, 15], [60, 16], [90, 1], [120, 1], [150, 1]]);
 });
 
@@ -128,28 +128,78 @@ for (const [level, end] of [["normal", 7235], ["hard", 4115]]) {
 
 const dense = { version: 1, seed: 42, nodeCount: 50, sideCount: 4, density: "dense" };
 
+test("Node Wars | strategy and timing are validated and saved independently", () => {
+    let raw;
+    const host = { localStorage: { getItem: () => raw, setItem: (_, value) => { raw = value; } } };
+    for (const [firstDelay, interval] of [[3, 4], [1, 1], [1, 2], [5, 3]]) {
+        raw = JSON.stringify({ version: 1, firstDelay, interval });
+        const settings = preferences.read(host);
+        assert.deepEqual(settings.pace, { first: firstDelay * 30, interval: interval * 30, level: "normal" });
+        for (const strategy of Object.keys(ai.paces)) {
+            const pace = preferences.pace(firstDelay, interval, strategy);
+            assert.deepEqual(pace, { first: firstDelay * 30, interval: interval * 30, level: strategy });
+            preferences.save({ ...settings, pace }, host);
+            assert.deepEqual(preferences.read(host).pace, pace);
+        }
+    }
+    for (const [firstDelay, interval, first, period] of [[15, 10, 0, 30], [8, 0, 0, 0], [0, 6, 0, 30]]) {
+        raw = JSON.stringify({ version: 1, level: "hard", firstDelay, interval });
+        assert.deepEqual(preferences.read(host).pace, { first, interval: period, level: "hard" });
+    }
+    assert.deepEqual(preferences.pace(0, 0.1, "hard"), { first: 0, interval: 3, level: "hard" });
+    for (const invalid of [null, "harder", "__proto__", ["hard"]]) {
+        assert.equal(preferences.pace(1, 1, invalid).level, "normal");
+    }
+    for (const invalid of [null, "1", -0.1, 1.15, 5.1]) {
+        assert.deepEqual(preferences.pace(2, invalid, "hard"), { first: 60, interval: 30, level: "hard" });
+        assert.deepEqual(preferences.pace(invalid, 0.7, "easy"), { first: 0, interval: 21, level: "easy" });
+    }
+});
+
+test("Node Wars | every tenth of a second round-trips as exactly three ticks", () => {
+    let raw;
+    const host = { localStorage: { getItem: () => raw, setItem: (_, value) => { raw = value; } } };
+    for (let i = 0; i <= 50; i++) {
+        const commandInterval = Math.min(i, 20) / 10;
+        const pace = preferences.pace(i / 10, i / 10, "hard");
+        assert.deepEqual(pace, { first: i * 3, interval: i * 3, level: "hard" });
+        preferences.save({ map: maps.firstMap, ratio: 50, commandInterval, pace }, host);
+        const restored = preferences.read(host);
+        assert.deepEqual(restored.pace, pace);
+        assert.equal(engine.create(first, 0, false, restored.commandInterval).commandTicks, Math.min(i, 20) * 3);
+    }
+});
+
 test("Node Wars | preferences round-trip only applied options and map parameters", () => {
     let raw;
     const host = { d3: libs.d3, graphlib: libs.graphlib, localStorage: {
         getItem: () => raw,
         setItem(key, data) { assert.equal(key, preferences.key); raw = data; }
     } };
-    const defaults = { ratio: 50, pace: ai.paces.normal, map: maps.firstMap };
+    const defaults = { ratio: 50, pace: ai.defaultPace, commandInterval: 0.2, map: maps.firstMap };
     for (raw of [undefined, "bad", "null", '{"version":2,"ratio":25}', '{"version":1,"ratio":0,"map":{"id":"missing"}}']) {
         assert.deepEqual(preferences.read(host), defaults);
     }
     for (const map of [{ ...dense, nodeCount: 51 }, { ...dense, version: 2 }, { ...dense, density: ["dense"] }]) {
-        raw = JSON.stringify({ version: 1, firstDelay: 8, interval: 3, ratio: 75, map });
-        assert.deepEqual(preferences.read(host), { ...defaults, ratio: 75, pace: { level: "normal", first: 240, interval: 90 } });
+        raw = JSON.stringify({ version: 1, firstDelay: 5, interval: 3, ratio: 75, map });
+        assert.deepEqual(preferences.read(host), { ...defaults, ratio: 75, pace: { level: "normal", first: 150, interval: 90 } });
     }
-    raw = JSON.stringify({ version: 1, firstDelay: 1.5, interval: 12, ratio: "25", map: dense });
+    raw = JSON.stringify({ version: 1, firstDelay: 1.55, interval: 12, ratio: "25", map: dense });
     const settings = preferences.read(host);
-    assert.equal(settings.pace, ai.paces.normal);
+    assert.deepEqual(settings.pace, ai.defaultPace);
     assert.equal(settings.ratio, 50);
     assert.equal(settings.map.edges.length, 95);
     preferences.save({ ...settings, ratio: 100, pace: ai.paces.hard, speed: 2 }, host);
-    assert.deepEqual(JSON.parse(raw), { version: 1, ratio: 100, firstDelay: 1, interval: 1, map: dense });
-    assert.equal(preferences.read(host).pace, ai.paces.hard);
+    assert.deepEqual(JSON.parse(raw), { version: 1, ratio: 100, level: "hard", firstDelay: 1, interval: 1, commandInterval: 0.2, map: dense });
+    assert.deepEqual(preferences.read(host).pace, ai.paces.hard);
+    for (const commandInterval of [0, 0.1, 0.7, 2]) {
+        preferences.save({ ...defaults, commandInterval }, host);
+        assert.equal(preferences.read(host).commandInterval, commandInterval);
+    }
+    for (const commandInterval of [null, "0", -1, 0.15, 2.1]) {
+        raw = JSON.stringify({ version: 1, ratio: 25, commandInterval });
+        assert.deepEqual(preferences.read(host), { ...defaults, ratio: 25 });
+    }
     preferences.save({ ...defaults, map: { ...first, spawns: maps.starts[4] } }, host);
     assert.deepEqual(preferences.read(host).map.spawns, maps.starts[4]);
     const blocked = { get localStorage() { throw new Error("denied"); } };

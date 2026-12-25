@@ -39,7 +39,7 @@ function relative(state, schedules) {
     return JSON.stringify([
         Object.values(state.nodes).map(n => [n.owner, n.troops, n.progress]),
         state.armies.map(a => [a.side, a.from, a.to, a.troops, a.arrival - state.tick]).sort(),
-        schedules.map(([, p]) => (p.first - state.tick % p.interval + p.interval) % p.interval)
+        schedules.map(([, p]) => p.interval === 0 ? 0 : (p.first - state.tick % p.interval + p.interval) % p.interval)
     ]);
 }
 

@@ -4,7 +4,7 @@
     const commonJs = typeof module === "object" && module.exports;
     const rules = commonJs ? require("./rules.js") : NodeWars.rules;
 
-    function create(map, seed = map.config?.seed ?? 0, spectator = false) {
+    function create(map, seed = map.config?.seed ?? 0, spectator = false, commandInterval) {
         const nodes = {};
         for (const { id } of map.nodes) {
             nodes[id] = { id, owner: null, troops: 0, progress: 0 };
@@ -12,9 +12,16 @@
         for (const [owner, id] of Object.entries(map.spawns)) {
             Object.assign(nodes[id], { owner, troops: 30 });
         }
-        return { tick: 0, seed, spectator, sides: Object.keys(map.spawns), nodes, armies: [], nextId: 1,
+        const state = { tick: 0, seed, spectator, sides: Object.keys(map.spawns), nodes, armies: [], nextId: 1,
+            lastCommand: {},
             bluePeak: { nodes: 1, troops: nodes[map.spawns.blue].troops },
             lastCapture: 0, contests: {}, result: null };
+        setCommandInterval(state, commandInterval);
+        return state;
+    }
+
+    function setCommandInterval(state, seconds) {
+        state.commandTicks = rules.commandTiming.ticks(seconds);
     }
 
     function spectate(state) {
@@ -32,6 +39,16 @@
         events.push({ type: "depart", army: { ...army } });
     }
 
+    // Only successful manual dispatches and new or changed routes spend a command.
+    function takeCommand(state, order, events) {
+        if (rules.commandWait(state, order.side)) {
+            events.push({ type: "reject", order, error: "指令冷却中" });
+            return false;
+        }
+        state.lastCommand[order.side] = state.tick;
+        return true;
+    }
+
     function issueOrders(state, map, orders, events) {
         const sent = new Set();
         for (const order of [...orders].sort((a, b) => a.sequence - b.sequence)) {
@@ -43,13 +60,16 @@
                 }
                 const node = state.nodes[order.from];
                 if (order.action === "stop") delete node.supply;
-                else if (node.supply?.to !== order.to) node.supply = { to: order.to, next: state.tick + rules.HZ };
+                else if (node.supply?.to !== order.to) {
+                    if (!takeCommand(state, order, events)) continue;
+                    node.supply = { to: order.to, next: state.tick + rules.HZ };
+                }
                 events.push({ type: order.action, from: order.from, to: node.supply?.to });
                 continue;
             }
             if (sent.has(order.from)) continue;
             const army = rules.dispatch(state, map, order);
-            if (!army) continue;
+            if (!army || !takeCommand(state, order, events)) continue;
             sent.add(army.from);
             depart(state, army, events);
         }
@@ -160,7 +180,7 @@
         return events;
     }
 
-    const engine = { create, step, spectate };
+    const engine = { create, step, spectate, setCommandInterval };
     if (commonJs) module.exports = engine;
     else NodeWars.engine = engine;
 })();

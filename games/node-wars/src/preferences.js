@@ -2,18 +2,23 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, RATIOS } = commonJs ? require("./core/rules.js") : NodeWars.rules;
+    const { HZ, RATIOS, timeRange, commandTiming } = commonJs ? require("./core/rules.js") : NodeWars.rules;
     const maps = commonJs ? require("./maps/maps.js") : NodeWars.maps;
     const generator = commonJs ? require("./maps/generator.js") : NodeWars.generator;
-    const { paces } = commonJs ? require("./core/ai.js") : NodeWars.ai;
+    const { defaultPace, paces } = commonJs ? require("./core/ai.js") : NodeWars.ai;
     const key = "node-wars.preferences.v1";
+    const maxAiSeconds = 5;
+    const timings = {
+        commandInterval: commandTiming,
+        firstDelay: timeRange(0, maxAiSeconds, defaultPace.first / HZ),
+        aiInterval: timeRange(0, maxAiSeconds, defaultPace.interval / HZ)
+    };
 
-    function pace(firstDelay, intervalSeconds) {
-        const valid = (n, max) => Number.isInteger(n) && n >= 1 && n <= max;
-        const first = valid(firstDelay, 15) ? firstDelay * HZ : paces.normal.first;
-        const interval = valid(intervalSeconds, 10) ? intervalSeconds * HZ : paces.normal.interval;
-        return Object.values(paces).find(p => p.first === first && p.interval === interval)
-            ?? { first, interval, level: "normal" };
+    function pace(firstDelay, intervalSeconds, level) {
+        const first = timings.firstDelay.ticks(firstDelay);
+        const interval = timings.aiInterval.ticks(intervalSeconds);
+        if (typeof level !== "string" || !Object.hasOwn(paces, level)) level = defaultPace.level;
+        return { first, interval, level };
     }
 
     function restoreMap(data, libs) {
@@ -37,14 +42,15 @@
         if (data?.version !== 1) data = {};
         return {
             ratio: RATIOS.includes(data.ratio) ? data.ratio : 50,
-            pace: pace(data.firstDelay, data.interval),
+            commandInterval: commandTiming.seconds(data.commandInterval),
+            pace: pace(data.firstDelay, data.interval, data.level),
             map: restoreMap(data.map, host)
         };
     }
 
-    function save({ ratio, pace, map }, host = globalThis) {
+    function save({ ratio, pace, map, commandInterval }, host = globalThis) {
         const settings = {
-            version: 1, ratio, firstDelay: pace.first / HZ, interval: pace.interval / HZ,
+            version: 1, ratio, commandInterval, level: pace.level, firstDelay: pace.first / HZ, interval: pace.interval / HZ,
             map: map.config ?? { id: map.id, sideCount: Object.keys(map.spawns).length }
         };
         try {
@@ -54,7 +60,7 @@
         }
     }
 
-    const preferences = { key, read, save, pace };
+    const preferences = { key, read, save, pace, timings };
     if (commonJs) module.exports = preferences;
     else NodeWars.preferences = preferences;
 })();

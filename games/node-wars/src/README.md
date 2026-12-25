@@ -24,7 +24,9 @@
 
 每游戏秒 30 步。`requestAnimationFrame` 按 1× 或 2× 累加时间，切速前先计入旧倍速经过的时间。每个整步独立决策和结算，待执行指令只消费一次，余量用于插值。第一次有效指令在第 0 步执行。隐藏页面即暂停，继续时重置帧时间，重开时取消旧回调。
 
-`engine.create(map, seed, spectator)` 按 `map.spawns` 初始化。对战种子默认取地图种子，预设图用 0。每一步先用 `ai.decide(state, map, schedule)` 读取与玩家相同的步初局势，再把各方指令一起交给 `engine.step(state, map, orders)`。
+`engine.create(map, seed, spectator, commandInterval)` 按 `map.spawns` 初始化。对战种子默认取地图种子，预设图用 0。每一步先用 `ai.decide(state, map, schedule)` 读取与玩家相同的步初局势，再把各方指令一起交给 `engine.step(state, map, orders)`。
+
+对局设置和回放参数 `commandInterval` 使用秒，默认 0.2，即 6 步。要复现允许同一阵营同时对多个节点下令的旧回放，设为 0。`engine.setCommandInterval` 更新间隔步数，保留各阵营的 `lastCommand`。引擎按顺序对有效手动派兵和路线变更检查冷却，过早发令返回 `reject`，自动出兵与停派不参加检查。
 
 以步初 `tick = k` 为例，结算顺序如下。
 
@@ -39,7 +41,9 @@
 
 ## 开局设置与地图
 
-本地键 `node-wars.preferences.v1` 只存版本、电脑等待与间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验。书签优先，确认选图或调整首图方数后才更新地图偏好。
+本地键 `node-wars.preferences.v1` 保存版本、全局指令间隔、电脑策略 `level`、开局等待与决策间隔秒数、手动比例、预设编号与方数或随机图五项参数。各字段独立校验，策略缺失或无效时使用普通策略。书签优先，确认选图或调整首图方数后才更新地图偏好。
+
+`preferences.timings` 为三个时间控件提供范围、步长、校验和换算方法。滑块、微调按钮与本地设置共用 0.1 秒步长，转换到模拟时每档恰好 3 步。开局等待和决策间隔范围均为 0～5 秒。无效值只重置对应字段，开局等待默认 0 秒，决策间隔默认 1 秒。页面与未指定调度参数的 `ai.decide` 共用 `ai.defaultPace`。
 
 预览和重开复用原始地图，边用一对节点 ID 表示。`maps.build(graphlib, data)` 校验连通性和出生点，缓存邻接表，双向行军步数为 `max(1, ceil(逻辑距离 × 30 / 2.5))`。派兵只查直连路线。首次调用 `distance` 或 `path` 时才计算并缓存全图最短路。
 
@@ -51,9 +55,9 @@
 
 ## 电脑决策
 
-`pace` 含策略 `level`、首次决策步 `first` 与间隔步数 `interval`。`ai.reschedule` 按[改速规则](../docs/design.md#电脑对手)更新调度。各方独立打破同分，不消耗地图生成器的随机序列。
+`pace` 含策略 `level`、首次决策步 `first` 与间隔步数 `interval`。`first: 0` 从第 0 步决策，`interval: 0` 在存储和回放中保留原值，决策和进攻预测按每步一次计算。`ai.reschedule` 按[改速规则](../docs/design.md#电脑对手)更新调度。各方独立打破同分，不消耗地图生成器的随机序列。
 
-普通和困难按抵达步合并可见援军并推算产兵，保留预计首次失守时刻。困难还会试算抽兵后的防守和相隔一轮的两批进攻。预测会受途中拦截与后续指令影响，每轮重算。
+各档按抵达步合并可见援军并推算产兵，保留预计首次失守时刻。困难还会试算抽兵后的防守和分轮集火，按全局冷却结束后的首个决策时刻估算第二批出发时间。预测会受途中拦截与后续指令影响，每轮重算。
 
 引擎用 `lastCapture` 和 `contests` 记录近期争夺。连续打平时降低目标优先级，反复易主时提高集结目标。后方增援沿己方子图按行军时间做多源 Dijkstra，扣除已在途和中继兵力，只转运已抵达的兵。中继失守后重新寻路。
 
@@ -82,5 +86,5 @@ node scripts/node-wars.js replay match.json
 
 - `map` 可用预设 ID、`"line"` 或含 `version`、`seed`、`nodeCount`、`sideCount`、`density` 的随机图参数。首图用 `"map": "first-encounter"`，在同层指定 `sideCount` 为 2、3 或 4，默认两方。
 - 外层 `seed` 控制对战，`rotate` 循环左移出生点，`initial` 按节点 ID 覆盖 `[owner, troops, progress]`。
-- `bots` 按阵营指定预设或调度参数。电脑互战设置 `spectator: true`，蓝方淘汰后继续。达到 `limit` 只在摘要中标为 `timeout`。
+- `bots` 按阵营指定预设或调度参数。脚本简写 `easy`、`normal`、`hard` 的首次决策步和间隔步数分别为 90 / 120、30 / 60、30 / 30。页面切换策略时保留时间设置。要按页面默认时间运行困难策略，可传入 `{ "level": "hard", "first": 0, "interval": 30 }`。电脑互战设置 `spectator: true`，蓝方淘汰后继续。达到 `limit` 只在摘要中标为 `timeout`。
 - `replay` 输出各方指令、出发、抵达、易主、摘要与终局状态。要固定全部指令，将输出的 `orders` 放回原配置并移除 `bots`，避免电脑重复发令。持续派兵由引擎按周期执行。

@@ -1,11 +1,12 @@
 (() => {
     "use strict";
 
-    const { HZ, sendCount } = NodeWars.rules;
+    const { HZ, sendCount, commandWait } = NodeWars.rules;
     const { names, seconds } = NodeWars.feedback;
 
     function create(map) {
         const board = d3.select("#board");
+        const commandProgress = document.getElementById("commandProgress");
         let narrow;
         const original = map.id === NodeWars.maps.firstMap.id;
         const xScale = d3.scaleLinear().domain(d3.extent(map.nodes, p => p.x));
@@ -208,6 +209,8 @@
         }
 
         function animate(state, fraction) {
+            const wait = commandWait(state, "blue");
+            commandProgress.style.transform = wait ? `scaleX(${(wait - fraction) / state.commandTicks})` : "";
             batches.attr("transform", d => {
                 const { dx, dy, length, angle } = line(d.from, d.to);
                 const t = (state.tick + fraction - d.start) / (d.arrival - d.start);

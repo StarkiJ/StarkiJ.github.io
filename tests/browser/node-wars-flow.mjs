@@ -148,6 +148,7 @@ export async function runNodeWars(client) {
         assert.ok(reached, "Node Wars replay did not reach " + condition);
     }
     const paceValues = "Array.from(document.querySelectorAll('#paceDialog output'), el => el.value)";
+    const strategyHint = "document.querySelector('#strategyHint').textContent";
     await wait(initial);
     assert.equal(await read(paceLabel), "普通");
     await checkForces(2);
@@ -206,6 +207,7 @@ export async function runNodeWars(client) {
     assert.match(await read("document.querySelector('#hint').textContent"), /D → E 持续派兵中/);
     await key("4");
     await wait(supplyReady + " && document.querySelector('[data-node=D].selected')");
+    await read("frameBy(100)"); // Finish the six-tick interval after setting D → E.
     await mouse("C");
     await advanceUntil("document.querySelector('.army.blue[aria-label*=\"D 前往 C\"]')");
     assert.equal(await read("document.querySelectorAll('.supply-line').length"), 3);
@@ -285,13 +287,14 @@ export async function runNodeWars(client) {
         await delay(150);
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:00");
         assert.equal(await read("document.querySelector('.army.blue')?.textContent"), "15");
-        await wait("document.querySelector('.army.orange')?.textContent === '15'");
+        assert.equal(await read("document.querySelector('.army.orange')?.textContent"), "15");
+        await wait("document.querySelectorAll('.army.orange').length === 2");
         assert.equal(await read("document.querySelector('#timer').textContent"), "00:01");
         await wait("document.querySelector('#timer').textContent === '00:02'");
         assert.deepEqual(await read(`[document.querySelector('[data-node=A] .troops').textContent,
             document.querySelector('[data-node=B].blue .troops').textContent,
             document.querySelector('[data-node=G] .troops').textContent,
-            document.querySelectorAll('.army.orange').length]`), ["17", "15", "17", 1]);
+            document.querySelector('[data-node=E]').classList.contains('orange')]`), ["17", "15", "9", true]);
     } finally {
         await client.send("Target.closeTarget", { targetId });
         await client.send("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -299,31 +302,37 @@ export async function runNodeWars(client) {
 
     await read("document.querySelector('#aiPace').click()");
     await wait("document.querySelector('#paceDialog').open && document.querySelector('#phase').textContent === '已暂停'");
-    assert.deepEqual(await read(paceValues), ["1 秒", "2 秒"]);
+    assert.deepEqual(await read("Array.from(document.querySelectorAll('[data-pace]'), el => el.dataset.pace)"),
+        ["easy", "normal", "hard"]);
+    const normalHint = await read(strategyHint);
+    assert.match(normalHint, /救援/);
+    assert.deepEqual(await read(paceValues), ["0.2 秒", "0 秒", "1 秒"]);
     const frozen = await read("document.querySelector('#board').innerHTML");
     const first = await center("#firstDelay");
     const interval = await center("#aiInterval");
-    interval.x -= await read("document.querySelector('#aiInterval').getBoundingClientRect().width * 0.26");
+    interval.x += await read("document.querySelector('#aiInterval').getBoundingClientRect().width * 0.095");
     for (const point of [first, interval]) {
         await dispatchMouse("mousePressed", point);
         await dispatchMouse("mouseReleased", point);
     }
-    assert.deepEqual(await read(paceValues), ["8 秒", "3 秒"]);
+    assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
     await delay(1100);
     assert.equal(await read("document.querySelector('#board').innerHTML"), frozen);
     await read("document.querySelector('#paceDialog .primary').click()");
     await wait("document.querySelector('#phase').textContent === '对战中'");
-    assert.equal(await read(paceLabel), "自定义");
+    assert.equal(await read(paceLabel), "普通");
+    await wait("!document.querySelector('.army.orange')");
     await wait("document.querySelector('[data-node=E].orange') && document.querySelector('.army.orange')");
     assert.equal(await read("document.querySelector('#timer').textContent"), "00:05");
 
     await read("document.querySelector('#pause').click()");
     await wait("document.querySelector('#phase').textContent === '已暂停'");
-    await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=normal]').click()");
-    assert.deepEqual(await read(paceValues), ["1 秒", "2 秒"]);
+    await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=hard]').click()");
+    assert.match(await read(strategyHint), /集火/);
+    assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
     await read("document.querySelector('#paceDialog [value=cancel]').click()");
     await wait("!document.querySelector('dialog[open]') && document.querySelector('#phase').textContent === '已暂停'");
-    assert.equal(await read(paceLabel), "自定义");
+    assert.equal(await read(paceLabel), "普通");
     await restart();
     await wait(initial);
     await metrics(390, 844);
@@ -333,13 +342,24 @@ export async function runNodeWars(client) {
         await controls.checkPhoneLayout(390, 844);
         await checkForces(2);
         await touchDialog("#aiPace", "#paceDialog");
-        assert.deepEqual(await read(paceValues), ["8 秒", "3 秒"]);
+        assert.equal(await read(strategyHint), normalHint);
+        assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
         await touch("[data-pace=easy]");
         await wait("document.querySelector('[data-pace=easy]').getAttribute('aria-pressed') === 'true'");
-        assert.deepEqual(await read(paceValues), ["3 秒", "4 秒"]);
+        assert.match(await read(strategyHint), /中立节点/);
+        assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
         await touch("[data-pace=hard]");
         await wait("document.querySelector('[data-pace=hard]').getAttribute('aria-pressed') === 'true'");
-        assert.deepEqual(await read(paceValues), ["1 秒", "1 秒"]);
+        assert.match(await read(strategyHint), /集火/);
+        assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
+        await touch("#firstDelay + button");
+        await wait("firstDelay.value === '2.6'");
+        await touch("button:has(+ #aiInterval)");
+        await wait("aiInterval.value === '2.9'");
+        assert.deepEqual(await read(paceValues), ["0.2 秒", "2.6 秒", "2.9 秒"]);
+        await read("for (const input of [firstDelay, aiInterval]) { input.value = 1; input.dispatchEvent(new Event('input')); }");
+        assert.deepEqual(await read(paceValues), ["0.2 秒", "1 秒", "1 秒"]);
+        assert.ok(await read("!!document.querySelector('[data-pace=hard][aria-pressed=true]')"));
         await touch("#paceDialog .primary");
         await wait(initial);
         assert.equal(await read(paceLabel), "困难");
@@ -396,7 +416,7 @@ export async function runNodeWars(client) {
     await changeSides(3);
     await wait("document.querySelector('[data-node=D].purple') && document.querySelectorAll('.sides h2').length === 3");
     await checkForces(3);
-    await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=normal]').click(); document.querySelector('#paceDialog .primary').click()");
+    await read("aiPace.click(); document.querySelector('[data-pace=normal]').click(); aiInterval.value = 2; paceDialog.querySelector('.primary').click()");
     await wait(paceLabel + " === '普通' && document.querySelector('#phase').textContent === '待出兵'");
     await simulate();
     await mouse("A", "B");

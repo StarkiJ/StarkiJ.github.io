@@ -2,7 +2,9 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, LIMIT, sendCount, production, resolve } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const { HZ, LIMIT, commandWait, sendCount, production, resolve } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const defaultPace = { first: 0, interval: HZ, level: "normal" };
+    // Headless benchmarks use fixed timings independent of the game's defaults.
     const paces = {
         easy: { first: 3 * HZ, interval: 4 * HZ, level: "easy" },
         normal: { first: HZ, interval: 2 * HZ, level: "normal" },
@@ -16,11 +18,19 @@
         return { ...next, first: current.first, start };
     }
 
-    function decide(state, map, schedule = paces.normal, sides) {
-        const { first, interval, start = first } = schedule;
+    function decide(state, map, schedule = defaultPace, sides) {
+        const { first, start = first } = schedule;
+        // Zero removes the extra delay. A simulation step is the smallest decision window.
+        const interval = Math.max(1, schedule.interval);
         if (state.result || state.tick < start || (state.tick - start) % interval !== 0) return [];
         const computers = sides ?? state.sides.filter(side => side !== "blue");
-        return computers.map(side => decideFor(state, map, side, schedule)).filter(Boolean);
+        const orders = [];
+        for (const side of computers) {
+            if (commandWait(state, side)) continue;
+            const order = decideFor(state, map, side, interval, schedule.level);
+            if (order) orders.push(order);
+        }
+        return orders;
     }
 
     // Independent, reproducible choices. No shared generator or dependency on bot order.
@@ -126,10 +136,11 @@
         return rival;
     }
 
-    function decideFor(state, map, side, { interval, level = "normal" }) {
+    function decideFor(state, map, side, interval, level = defaultPace.level) {
         const { nodes, armies, tick, seed } = state;
         const easy = level === "easy";
         const hard = level === "hard";
+        const nextTurn = Math.max(1, Math.ceil(state.commandTicks / interval)) * interval;
         const incoming = new Map();
         for (const army of armies) {
             if (!incoming.has(army.to)) incoming.set(army.to, []);
@@ -220,7 +231,7 @@
             for (const first of candidates) {
                 for (const other of candidates) {
                     if (other === first) continue;
-                    const second = { ...other, arrival: other.arrival + interval };
+                    const second = { ...other, arrival: other.arrival + nextTurn };
                     const until = Math.max(first.arrival, second.arrival);
                     const result = predict(state, nodes[to], [...arrivals(to), first, second], until);
                     if (result.owner === side) {
@@ -233,7 +244,7 @@
         return best;
     }
 
-    const ai = { paces, reschedule, decide };
+    const ai = { defaultPace, paces, reschedule, decide };
     if (commonJs) module.exports = ai;
     else NodeWars.ai = ai;
 })();

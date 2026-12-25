@@ -134,6 +134,10 @@
             if (paused) return "已暂停，继续后恢复行军";
             if (state.spectator) return latest?.text ?? "正在观战，可拖动或缩放战场";
             if (message) return message;
+            if (ui.retryAt > state.tick) {
+                const wait = Math.ceil((ui.retryAt - state.tick) * 10 / HZ) / 10;
+                return `指令冷却中，${wait} 秒后再点目标`;
+            }
             if (target) {
                 const amount = continuous ? "持续派兵" : `派 ${count} 留 ${source.troops - count}`;
                 return `${selected} → ${target}　${amount} · ${seconds(map.steps(selected, target))}${ui.drag ? " · 松手" : ""}`;
