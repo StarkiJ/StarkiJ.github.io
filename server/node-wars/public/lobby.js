@@ -2,7 +2,9 @@
     "use strict";
 
     const $ = id => document.getElementById(id);
-    const code = new URLSearchParams(location.search).get("room");
+    const params = new URLSearchParams(location.search);
+    const code = params.get("room");
+    let setup;
     const key = "node-wars.lan.seat";
     let seat, room, battle, noticeTimer, invited = /^\d{6}$/.test(code);
     const name = $("nickname");
@@ -20,7 +22,11 @@
     if (invited) number.value = code;
     $("licenses").href = "/licenses.txt";
     $("playMap").textContent = "确认地图";
-    $("mapLanEntry").hidden = true;
+    if (!code && params.has("setup")) {
+        try { setup = JSON.parse(params.get("setup")); }
+        catch { notice("无法读取对局设置，请重新选择。"); }
+        if (setup) $("createRoom").textContent = "按配置建房";
+    }
     $("mapTitle").textContent = "选择地图";
     $("replayHint").textContent = "所有玩家共用房主选择的地图和种子。";
     $("mapHint").textContent = "改图后需要重新准备";
@@ -37,7 +43,7 @@
     function enter(type, id) {
         if (!name.value.trim()) return name.focus();
         try { localStorage.setItem("node-wars.name", name.value); } catch { /* optional */ }
-        send({ type, name: name.value, id });
+        send({ type, name: name.value, id, setup: type === "create" ? setup : undefined });
     }
 
     function invite() {
@@ -184,6 +190,8 @@
 
     function saveSeat(value) {
         seat = value;
+        setup = undefined;
+        $("createRoom").textContent = "创建房间";
         history.replaceState(null, "", location.pathname + (seat ? "?room=" + seat.id + "&lan=1" : "?lan=1"));
         try {
             if (seat) sessionStorage.setItem(key, JSON.stringify(seat));
@@ -195,6 +203,7 @@
         switch (data.type) {
         case "hello":
             document.body.classList.remove("offline");
+            $("createRoom").disabled = false;
             $("connection").textContent = "已连接";
             const selected = $("network").value;
             $("network").replaceChildren(...data.origins.map(origin => new Option(origin, origin)));

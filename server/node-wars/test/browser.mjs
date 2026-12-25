@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { copyFile, mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import jsQR from "jsqr";
 import { startSiteBrowser } from "../../../tests/browser/helpers/harness.mjs";
-import { gameControls } from "../../../tests/browser/node-wars-flow.mjs";
+import { gameControls } from "../../../tests/browser/helpers/node-wars.mjs";
 import { startServer } from "../server.js";
 
 async function executable() {
@@ -95,21 +95,24 @@ try {
     await host.wait("!ready.disabled");
     await host.read("roomPace.click()");
     const times = "[commandInterval.value, firstDelay.value, aiInterval.value]";
-    assert.deepEqual(await host.read(times), ["0.2", "1", "2"]);
-    await host.read(`commandInterval.nextElementSibling.click(); firstDelay.previousElementSibling.click();
+    assert.deepEqual(await host.read(times), ["0.2", "0", "1"]);
+    await host.read(`commandInterval.nextElementSibling.click(); firstDelay.nextElementSibling.click();
         aiInterval.nextElementSibling.click(); paceDialog.querySelector('[data-pace=hard]').click()`);
-    assert.deepEqual(await host.read(times), ["0.3", "0.9", "2.1"]);
+    assert.deepEqual(await host.read(times), ["0.3", "0.1", "1.1"]);
     await screenshot(host, "pace");
     await host.read("paceDialog.querySelector('.primary').click()");
     await guest.wait("roomStrategy.textContent === '困难' && ready.textContent === '准备'");
     await host.wait("ready.disabled");
     for (const g of [host, guest]) {
         assert.deepEqual(await g.read("[roomCommand.textContent, roomFirst.textContent, roomInterval.textContent]"),
-            ["0.3 秒", "0.9 秒", "2.1 秒"]);
+            ["0.3 秒", "0.1 秒", "1.1 秒"]);
     }
-    await host.read("roomPace.click(); firstDelay.value = 5; paceDialog.querySelector('[value=cancel]').click()");
+    await host.read("roomPace.click(); resetPace.click()");
+    assert.deepEqual(await host.read(times), ["0.2", "0", "1"]);
+    assert.ok(await host.read("paceDialog.querySelector('[data-pace=normal][aria-pressed=true]') !== null"));
+    await host.read("paceDialog.querySelector('[value=cancel]').click()");
     await host.wait("!paceDialog.open");
-    assert.equal(await host.read("roomFirst.textContent"), "0.9 秒");
+    assert.equal(await host.read("roomFirst.textContent"), "0.1 秒");
     await guest.read("roster.querySelector('.blue button').click()");
     await host.wait("!swapPanel.hidden && !swapAccept.hidden");
     await host.read("swapDecline.click()");
@@ -152,13 +155,15 @@ try {
     await guest.mouse("B");
     await guest.read("stopSupply.click()");
     await host.wait("!document.querySelector('.supply-line.blue')");
+    await guest.wait("hint.textContent.includes('已停止持续派兵')");
+    assert.ok(await guest.read("document.getElementById('battleAlert') && document.getElementById('highlights').hidden"));
     await guest.read("restart.click();exitPrompt.querySelector('.primary').click()");
     await guest.wait("!document.body.classList.contains('playing') && !document.getElementById('rooms').hidden");
     assert.deepEqual(browsers.flatMap(b => b.runtimeErrors), []);
     // Exercise the public site's join form without relying on a camera or clipboard.
     const publicSite = browsers[1].pageUrl;
     await guest.client.send("Page.navigate", { url: publicSite });
-    await guest.wait("document.getElementById('lanEntry') && document.querySelector('[data-node=G].orange')");
+    await guest.wait("!!document.getElementById('lanEntry')?.onclick");
     await guest.read("lanEntry.click(); lanAddress.value='javascript:alert(1)'; lanJoin.requestSubmit()");
     assert.equal(await guest.read("lanAddress.validity.customError"), true);
     const opened = [];
@@ -167,15 +172,17 @@ try {
         await guest.read("lanAddress.value=" + JSON.stringify(address) + ";lanAddress.oninput();lanJoin.requestSubmit()");
     }
     assert.deepEqual(opened, [server.local + "/", invitation]);
-    await guest.read("lanClose.click()");
-    await guest.wait(guest.initial);
     await guest.client.send("Page.navigate", { url: server.local + "/?solo=1" });
-    await guest.wait("document.getElementById('lanDownload')?.textContent.includes('打开本机联机大厅') && " + guest.initial);
+    await guest.wait("location.search.includes('solo') && !!document.getElementById('startGame')?.onclick");
     await guest.metrics(320, 640);
-    await guest.read("chooseMap.click(); presetSides.value='4'; presetSides.onchange(); playerSides.querySelector('.rose').click()");
+    await guest.read("startGame.click(); presetSides.value='4'; presetSides.onchange(); playerSides.querySelector('.rose').click(); setupStrategy.querySelector('[data-pace=hard]').click()");
     await screenshot(guest, "sides");
-    await guest.read("playMap.click()");
+    await guest.read("inviteFriends.click(); playMap.click()");
     await guest.wait("document.querySelector('.point.mine.rose')");
+    await guest.client.send("Page.navigate", { url: opened.at(-1) });
+    await guest.wait("document.getElementById('connection')?.textContent === '已连接' && createRoom.textContent === '按配置建房'");
+    await guest.read("createRoom.click()");
+    await guest.wait("roster.querySelector('.rose')?.textContent.includes('你') && roomStrategy.textContent === '困难'");
     assert.deepEqual(browsers.flatMap(b => b.runtimeErrors), []);
     console.log("LAN browser checks passed: invite + QR, sides, swap, strategy + timing, ready, opening orders, capture, supplies, reconnect, leave, solo");
 } catch (error) {

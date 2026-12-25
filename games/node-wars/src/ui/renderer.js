@@ -163,12 +163,13 @@
                 }));
             }
             const target = targets.includes(ui.target) ? ui.target : null;
-            const reports = feedback.update(state, { source, count, continuous, target, locked });
+            const { reports, threatened } = feedback.update(state, { source, count, continuous, target, locked });
             const active = e => (selected === e.from && targets.includes(e.to)) ||
                 (selected === e.to && targets.includes(e.from));
             const aimed = e => target && active(e) && (target === e.from || target === e.to);
             routes.classed("active", active)
-                .classed("intercept", e => reports.has(e.from + "-" + e.to));
+                .classed("intercept", e => reports.has(e.from + "-" + e.to))
+                .attr("aria-label", e => reports.get(e.from + "-" + e.to)?.text ?? null);
             labels.classed("active", target ? aimed : active);
             points.each(function ({ id }) {
                 const side = state.nodes[id].owner ?? "neutral";
@@ -182,6 +183,7 @@
             })
                 .classed("mine", d => state.nodes[d.id].owner === localSide)
                 .classed("selected", d => d.id === selected)
+                .classed("threatened", d => threatened.has(d.id))
                 .classed("recent", d => reports.has(d.id))
                 .classed("combat", d => !!reports.get(d.id)?.combat)
                 .classed("target", d => targets.includes(d.id))
@@ -191,7 +193,8 @@
                 .attr("aria-label", ({ id }) => {
                     const node = state.nodes[id];
                     const route = node.supply ? `，持续派兵至 ${node.supply.to}` : "";
-                    return `${id}，${names[node.owner ?? "neutral"]}，${node.troops} 兵${route}`;
+                    const danger = threatened.has(id) ? "，敌军来袭" : "";
+                    return `${id}，${names[node.owner ?? "neutral"]}，${node.troops} 兵${route}${danger}`;
                 });
             points.select(".troops").text(d => state.nodes[d.id].troops)
                 .style("font-size", d => state.nodes[d.id].troops >= 100 ? "29px" : null);

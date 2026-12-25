@@ -4,7 +4,7 @@
     // Classic scripts keep local games playable directly from a file URL.
     const remote = location.protocol !== "file:" && new URLSearchParams(location.search).has("lan");
     const sources = remote ? ["qr", "src/session/remote", "lobby"] :
-        ["src/core/engine", "src/core/ai", "src/core/match", "src/preferences", "src/clock", "src/session/local"];
+        ["src/core/engine", "src/core/ai", "src/core/match", "src/preferences", "src/clock", "src/ui/menu", "src/session/local"];
     if (remote) {
         document.body.classList.add("lan");
         const style = document.createElement("link");

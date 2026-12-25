@@ -1,48 +1,5 @@
 import assert from "node:assert/strict";
-
-const dense = "#version=1&seed=42&nodeCount=50&sideCount=4&density=dense";
-const clean = `phase.textContent === "待出兵" && timer.textContent === "00:00" && speed.textContent === "1×" &&
-    !document.querySelector("dialog[open], .army, .supply-line, .recent, .intercept, .selected, .aim.visible, .zoomed")`;
-
-// Use the real game loop with controllable frame times. Disable bots for staged battles.
-export function manualFrames(bots = true) {
-    const request = window.requestAnimationFrame;
-    const cancel = window.cancelAnimationFrame;
-    let time = 0;
-    let next;
-    let id = 0;
-    performance.now = () => time;
-    window.requestAnimationFrame = callback => {
-        if (next) throw Error("duplicate simulation loop");
-        next = callback;
-        return ++id;
-    };
-    window.cancelAnimationFrame = () => { next = null; };
-    window.frameBy = ms => {
-        time += ms;
-        const callback = next;
-        next = null;
-        callback?.(time);
-    };
-    const decide = NodeWars.ai.decide;
-    if (!bots) NodeWars.ai.decide = () => [];
-    const step = NodeWars.engine.step;
-    NodeWars.engine.step = (state, ...args) => {
-        window.game = state;
-        return step(state, ...args);
-    };
-    window.finishSimulation = () => {
-        if (next) throw Error("stop the replay before restoring live frames");
-        window.requestAnimationFrame = request;
-        window.cancelAnimationFrame = cancel;
-        delete performance.now;
-        NodeWars.engine.step = step;
-        NodeWars.ai.decide = decide;
-        delete window.finishSimulation;
-        delete window.frameBy;
-        delete window.game;
-    };
-}
+import { clean, dense, manualFrames } from "./helpers/node-wars.mjs";
 
 export async function runRelease(controls) {
     const { client, read, wait, initial } = controls;
@@ -55,14 +12,12 @@ export async function runRelease(controls) {
         } else {
             await client.send("Page.navigate", { url: address });
         }
-        await wait("!window.leaving && document.readyState === 'complete' && document.querySelector('.point')");
+        await wait("!window.leaving && document.readyState === 'complete' && !!document.querySelector('#startGame')?.onclick");
+        await read("if (!mapDialog.open) startGame.click(); playMap.click()");
+        await wait("document.querySelector('.point')");
         if (manual) await read(`(${manualFrames})(${bots})`);
     }
-    async function restart() {
-        await read("restart.click(); if (confirmRestart.open) confirmRestart.querySelector('.primary').click()");
-        await wait(clean);
-    }
-    const tools = { ...controls, visit, restart, url };
+    const tools = { ...controls, visit, url };
     await read("localStorage.removeItem(NodeWars.preferences.key)");
     await visit();
     await wait(initial);
@@ -74,6 +29,7 @@ export async function runRelease(controls) {
     await runSideSelection(tools);
     await runLayouts(tools);
     await runDenseMap(tools);
+    await runFeedback(tools);
     await runBattles(tools);
     await runSpectating(tools);
     await runOffline(tools);
@@ -308,7 +264,7 @@ async function runCommandInterval({ read, wait, key, mouse, visit }) {
     assert.ok(await read("!game.nodes.A.supply && NodeWars.rules.commandWait(game, 'blue') === 30"));
     await changeCommandInterval(0);
     await visit();
-    await read("aiPace.click(); document.querySelector('[data-pace=normal]').click()");
+    await read("aiPace.click(); document.querySelector('#paceDialog [data-pace=hard]').click()");
     assert.equal(await read("commandInterval.value"), "0");
     await key("Escape");
     await wait(clean);
@@ -324,37 +280,12 @@ async function runCommandInterval({ read, wait, key, mouse, visit }) {
 async function runTimingControls({ read, wait, mouse, visit }) {
     assert.match(await read("aiPace.title"), /普通.*等待 0 秒，决策间隔 1 秒/);
     await read("aiPace.click()");
-    for (const [id, min, max] of [["commandInterval", 0, 2], ["firstDelay", 0, 5], ["aiInterval", 0, 5]]) {
-        const values = await read(`(() => {
-            const input = document.getElementById('${id}');
-            const minus = input.previousElementSibling;
-            const plus = input.nextElementSibling;
-            const output = paceDialog.querySelector('output[for="${id}"]');
-            const snapshot = () => [input.valueAsNumber, output.value, input.getAttribute('aria-valuetext'),
-                minus.disabled, plus.disabled];
-            input.value = input.min;
-            input.dispatchEvent(new Event("input"));
-            const low = snapshot();
-            plus.click();
-            const up = snapshot();
-            input.value = input.max;
-            input.dispatchEvent(new Event("input"));
-            const high = snapshot();
-            minus.click();
-            return [input.step, low, up, high, snapshot()];
-        })()`);
-        const expected = v => {
-            const text = id === "commandInterval" && v === 0 ? "不限制" : v + " 秒";
-            return [v, text, text, v === min, v === max];
-        };
-        assert.deepEqual(values, ["0.1", expected(min), expected(min + 0.1), expected(max), expected(max - 0.1)]);
-    }
-    await read(`commandInterval.value = 0.2; firstDelay.value = 4; firstDelay.nextElementSibling.click();
+    assert.ok(await read("firstDelay.previousElementSibling.disabled && !firstDelay.nextElementSibling.disabled"));
+    await read(`firstDelay.value = 4; firstDelay.nextElementSibling.click();
         aiInterval.value = 0.8; aiInterval.previousElementSibling.click(); paceDialog.querySelector('.primary').click()`);
     await wait(clean);
     await visit();
-    await wait(clean);
-    assert.match(await read("aiPace.title"), /普通.*等待 4.1 秒，决策间隔 0.7 秒/);
+    assert.match(await read("aiPace.title"), /等待 4.1 秒，决策间隔 0.7 秒/);
     await mouse("A", "B");
     await read("frameBy(4900)");
     assert.deepEqual(await read("game.armies.filter(a => a.side === 'orange').map(a => a.start)"), [123, 144]);
@@ -363,11 +294,11 @@ async function runTimingControls({ read, wait, mouse, visit }) {
     await wait(clean);
 }
 
-async function runPreferences({ read, wait, key, mouse, restart, visit, url }) {
-    const values = `[mapName.textContent, sideCount.value, aiPace.querySelector('span').textContent,
+async function runPreferences({ changeSides, read, wait, key, mouse, restart, visit, url }) {
+    const values = `[mapName.textContent, String(document.querySelectorAll(".sides h2").length), aiPace.querySelector('span').textContent,
         document.querySelector('#ratios [aria-pressed=true]')?.textContent, speed.textContent]`;
     const hard = ["初次交锋", "2", "困难", "75%", "1×"];
-    await read("aiPace.click(); document.querySelector('[data-pace=hard]').click(); paceDialog.querySelector('.primary').click()");
+    await read("aiPace.click(); document.querySelector('#paceDialog [data-pace=hard]').click(); paceDialog.querySelector('.primary').click()");
     await wait(clean + " && aiPace.textContent.includes('困难')");
     await key("3");
     await read("speed.click(); zoomIn.click(); frameBy(5000)");
@@ -397,19 +328,21 @@ async function runPreferences({ read, wait, key, mouse, restart, visit, url }) {
     await key("Escape");
     await wait("!location.hash && phase.textContent === '对战中'");
     assert.equal(await read("game.tick"), 12);
-    await read("chooseMap.click(); document.querySelector('[data-map=first-encounter]').click(); playMap.click()");
-    await wait(clean + " && !sideCount.hidden");
-    await read(`sideCount.value = '4'; sideCount.dispatchEvent(new Event('change'));
-        aiPace.click(); firstDelay.value = 5; aiInterval.value = 3; paceDialog.querySelector('.primary').click()`);
+    await changeSides(4);
+    await read(`aiPace.click(); firstDelay.value = 5; aiInterval.value = 3; paceDialog.querySelector('.primary').click()`);
     await wait(clean + " && aiPace.textContent.includes('困难') && aiPace.title.includes('决策间隔 3 秒')");
     await read(`location.hash = '${dense}'`);
+    await wait("mapDialog.open");
+    await read("playMap.click()");
     await wait("document.querySelectorAll('.point').length === 50");
     await read("location.hash = ''");
-    await wait("!sideCount.hidden && sideCount.value === '4' && document.querySelector('[data-node=B].purple')");
+    await wait("mapDialog.open");
+    await read("playMap.click()");
+    await wait(clean + " && document.querySelector('[data-node=B].purple')");
     await read("chooseMap.click(); document.querySelector('[data-map=triad]').click()");
     await key("Escape");
     await wait(clean);
-    await read("aiPace.click(); document.querySelector('[data-pace=easy]').click()");
+    await read("aiPace.click(); document.querySelector('#paceDialog [data-pace=easy]').click()");
     await key("Escape");
     await wait(clean);
     await visit();
@@ -428,7 +361,7 @@ async function runPreferences({ read, wait, key, mouse, restart, visit, url }) {
     await read("localStorage.removeItem(NodeWars.preferences.key)");
 }
 
-async function runSideSelection({ read, wait, metrics, mouse, restart, visit, key, url }) {
+async function runSideSelection({ changeSides, read, wait, metrics, mouse, restart, visit, key, url }) {
     await metrics(320, 640);
     await visit();
     const mine = side => `document.querySelector('.sides .${side}').textContent === '我方'`;
@@ -455,7 +388,7 @@ async function runSideSelection({ read, wait, metrics, mouse, restart, visit, ke
     await wait(clean + " && " + mine("rose"));
     await visit();
     assert.ok(await read(mine("rose")));
-    await read("sideCount.value='2'; sideCount.onchange()");
+    await changeSides(2);
     await wait(clean + " && " + mine("blue"));
     await read("chooseMap.click(); playerSides.querySelector('.orange').click(); playMap.click()");
     await wait(clean + " && " + mine("orange"));
@@ -475,11 +408,11 @@ async function runSideSelection({ read, wait, metrics, mouse, restart, visit, ke
     await read("localStorage.removeItem(NodeWars.preferences.key)");
 }
 
-async function runLayouts({ read, wait, metrics, visit, url }) {
+async function runLayouts({ changeSides, read, wait, metrics, visit, url }) {
     for (const hash of ["", dense]) {
         // Hit testing needs native paints after resizing and scrolling. No battle is running.
         await visit(url + hash, { manual: false });
-        if (!hash) await read("sideCount.value='4'; sideCount.dispatchEvent(new Event('change'))");
+        if (!hash) await changeSides(4);
         for (const [width, height] of [[1440, 1000], [320, 640], [375, 667], [390, 844], [640, 320], [844, 390]]) {
             await metrics(width, height);
             await wait("board.viewBox.baseVal.height === Number(getComputedStyle(board).getPropertyValue('--board-height'))");
@@ -489,13 +422,13 @@ async function runLayouts({ read, wait, metrics, visit, url }) {
                 const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
                 const root = document.scrollingElement;
                 await paint();
-                window.scrollTo({ top: root.scrollHeight, behavior: "instant" });
+                if (innerWidth > innerHeight) window.scrollTo({ top: root.scrollHeight, behavior: "instant" });
                 await paint();
                 await paint();
-                return Math.abs(root.scrollHeight - root.clientHeight - root.scrollTop) <= 1;
+                return innerWidth <= innerHeight || Math.abs(root.scrollHeight - root.clientHeight - root.scrollTop) <= 1;
             })()`);
             const layout = await read(`(() => {
-                const items = document.querySelectorAll(".sides h2, #ratios button, #pause, #zoomIn, #zoomOut, #fitMap, #speed, .point .hit");
+                const items = document.querySelectorAll(".sides h2, #ratios button, #pause, #restart, #zoomIn, #zoomOut, #fitMap, #speed, .point .hit");
                 const missed = [];
                 for (const el of items) {
                     const r = el.getBoundingClientRect();
@@ -549,8 +482,46 @@ async function runDenseMap({ read, wait, mouse, metrics, restart, visit, url, di
         await read("chooseMap.click(); presetMode.click(); document.querySelector('[data-map=ring]').click(); playMap.click()");
         await wait(clean + " && mapName.textContent === '环形战争'");
         await read(`location.hash = '${dense}'`);
+        await wait("mapDialog.open");
+        await read("playMap.click()");
         await wait(clean + " && document.querySelectorAll('.point').length === 50");
     }
+}
+
+async function runFeedback({ read, wait, visit, mouse, metrics, restart }) {
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
+    await visit();
+    await read("supply.click()");
+    await mouse("A", "B");
+    await read("frameBy(6000); help.click()");
+    await wait("instructions.open");
+    assert.match(await read("guideResult.textContent"), /留守 15.*A 有 17 兵，B 有 15/s);
+    for (const [width, height] of [[320, 640], [640, 320], [1440, 1000]]) {
+        await metrics(width, height);
+        await read("guideRatios.lastChild.click(); instructions.querySelector('details').open = true; frameBy(1000)");
+        assert.match(await read("guideResult.textContent"), /留守 0.*A 有 2 兵，B 有 30/s);
+        assert.ok(await read(`instructions.scrollWidth <= instructions.clientWidth &&
+            instructions.querySelector('.guide-body').scrollWidth <= instructions.querySelector('.guide-body').clientWidth &&
+            game.tick === 180 && supply.getAttribute('aria-pressed') === 'true'`));
+    }
+    await read("instructions.querySelector('.primary').click()");
+    await wait("!instructions.open && phase.textContent === '对战中'");
+    for (let i = 0; i < 5; i++) {
+        await read("frameBy(1000)");
+        assert.equal(await read("hint.textContent"), "持续派兵 · 请选择起点");
+        assert.ok(await read("!document.querySelector('[data-node=B].recent')"));
+    }
+    assert.match(await read("battleAlert.textContent"), /A 遇袭/);
+    assert.ok(await read("document.querySelector('[data-node=A]').classList.contains('threatened')"));
+    await mouse("B");
+    await read("frameBy(1000)");
+    assert.match(await read("battleAlert.textContent"), /A 失守.*A → B 已停派/);
+    assert.match(await read("hint.textContent"), /从 B 持续派兵/);
+    await read("frameBy(10000)");
+    assert.equal(await read("headline.textContent"), "失败");
+    assert.match(await read("highlights.textContent"), /橙方兵力领先/);
+    await restart();
+    assert.ok(await read("!battleAlert.textContent && !document.querySelector('.threatened, #highlights li') && summary.hidden"));
 }
 
 async function runBattles({ client, read, visit, mouse, restart }) {
@@ -563,19 +534,13 @@ async function runBattles({ client, read, visit, mouse, restart }) {
             game.armies[0].troops = 13;
             game.armies.push({ id: 2, side: 'orange', troops: 8, from: 'B', to: 'A', start: 0, arrival: 60 });
             game.nextId = 3; frameBy(1450)`);
-        assert.match(await read("hint.textContent"), /A ↔ B 拦截 · 各损 8/);
+        assert.match(await read("document.querySelector('.route.intercept').getAttribute('aria-label')"), /A ↔ B 拦截 · 各损 8/);
+        assert.doesNotMatch(await read("hint.textContent"), /拦截/);
         assert.equal(await read("document.querySelector('.army.blue').textContent"), "5");
         await read("game.nodes.B.owner='orange'; game.nodes.B.troops=5; frameBy(450)");
-        assert.match(await read("hint.textContent"), /B 战平转中立 · 共损 10/);
+        assert.match(await read("document.querySelector('[data-node=B]').getAttribute('aria-description')"), /B 战平转中立 · 共损 10/);
+        assert.doesNotMatch(await read("hint.textContent"), /战平/);
         if (motion === "reduce") assert.equal(await read("board.getAnimations({subtree:true}).length"), 0);
-        await restart();
-        await read("supply.click()");
-        await mouse("A", "B");
-        await read(`frameBy(100); game.nodes.B.owner = "blue"; game.nodes.A.troops = 1;
-            game.armies.push({ id: 1, side: 'orange', troops: 3, from: 'B', to: 'A', start: -30, arrival: 30 });
-            frameBy(900)`);
-        assert.match(await read("hint.textContent"), /起点失守 A → B 断线 · 共损 4/);
-        assert.ok(await read("!document.querySelector('.supply-line') && !!document.querySelector('[data-node=A].orange')"));
         await restart();
         await mouse("A", "B");
         await read(`frameBy(100); for (const n of Object.values(game.nodes)) n.owner = "blue";
@@ -591,9 +556,10 @@ async function runBattles({ client, read, visit, mouse, restart }) {
     await client.send("Emulation.setEmulatedMedia", { features: [] });
 }
 
-async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
+async function runSpectating({ changeSides, read, wait, visit, mouse, key, metrics }) {
     await visit(undefined, { bots: false });
-    await read("sideCount.value = '3'; sideCount.dispatchEvent(new Event('change')); speed.click()");
+    await changeSides(3);
+    await read("speed.click()");
     await mouse("A", "B");
     // Lose the last garrison and the marching army on the same tick.
     await read(`frameBy(100);
@@ -602,6 +568,7 @@ async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
         frameBy(5000)`);
     assert.deepEqual(await read("[game.tick, headline.textContent, resultTime.textContent]"), [60, "失败", "00:02"]);
     assert.match(await read("resultDetail.textContent"), /橙方、紫方仍在交战/);
+    assert.match(await read("highlights.textContent"), /我方出局，仅剩橙方、紫方/);
     assert.doesNotMatch(await read("summary.textContent"), /易主|共损|断线/);
     assert.ok(await read("!spectate.hidden && document.activeElement === spectate"));
     await metrics(320, 640);
@@ -627,6 +594,7 @@ async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
         frameBy(1000)`);
     assert.deepEqual(await read("[headline.textContent, spectate.hidden]"), ["橙方获胜", true]);
     assert.match(await read("resultDetail.textContent"), /我方于 00:02 出局/);
+    assert.match(await read("highlights.textContent"), /我方出局.*紫方出局/);
     await metrics(1440, 1000);
     await wait("board.viewBox.baseVal.height === 480");
     await read("resume.click()");

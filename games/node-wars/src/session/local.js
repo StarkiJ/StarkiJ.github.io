@@ -4,19 +4,15 @@
     const { maps, mapPicker, pacePicker, rules, Match, preferences } = NodeWars;
     const $ = id => document.getElementById(id);
     const settings = preferences.read();
-    const sideCount = $("sideCount");
+    const paceDialog = $("paceDialog");
     const aiPace = $("aiPace");
-    const mapDialog = $("mapDialog");
     const confirmRestart = $("confirmRestart");
-    const lanDialog = $("lanDialog");
     const speed = $("speed");
     const resume = $("resume");
     const spectate = $("spectate");
     const pauseButton = $("pause");
     const clock = NodeWars.clock.create(step, render);
     let ui, mapData, match, game;
-    let activeHash = "";
-    let linkedMap;
     let resumeAfterDialog = false;
 
     function remember(values) {
@@ -55,16 +51,16 @@
         showSpeed();
     };
 
-    function loadMap(data, preferred = settings.side) {
+    function loadMap(data, side) {
+        document.body.classList.add("playing");
         clock.reset();
         game?.close();
         const map = data === mapData ? match.map : maps.build(graphlib, data);
         mapData = data;
-        const side = rules.selectSide(data, preferred);
         ui = { side, canManage: true, paused: document.hidden, spectator: false, mode: settings.ratio };
         match = new Match(map, { players: [side], pace: settings.pace, commandInterval: settings.commandInterval });
         game = NodeWars.game.create(map, ui, submit, ratio => remember({ ratio }));
-        $("mapInfo").textContent = `${map.nodes.length} 点 · ${sideCount.value} 方` + (map.config ? ` · 种子 ${map.config.seed}` : "");
+        $("mapInfo").textContent = `${map.nodes.length} 点 · ${match.state.sides.length} 方` + (map.config ? ` · 种子 ${map.config.seed}` : "");
         const sideName = NodeWars.feedback.colors[ui.side];
         $("chooseMap").setAttribute("aria-label", "选择地图与阵营，当前为" + map.name + "，" + sideName);
         $("currentSide").className = ui.side;
@@ -74,17 +70,17 @@
         game.draw();
     }
 
-    function restart() {
-        if (!sideCount.hidden && match.state.sides.length !== Number(sideCount.value)) {
-            const map = maps.getPreset(mapData.id, Number(sideCount.value));
-            remember({ map, side: rules.selectSide(map, ui.side) });
-            return loadMap(map);
-        }
-        loadMap(mapData, ui.side);
+    function backToMenu() {
+        clock.reset();
+        game.close();
+        ui = game = match = mapData = null;
+        mapPicker.setHash();
+        document.body.classList.remove("playing");
+        $("startGame").focus();
     }
 
     function pause(value) {
-        if (ui.result || ui.paused === value) return;
+        if (!ui || ui.result || ui.paused === value) return;
         game.clear();
         ui.paused = value;
         if (value) clock.stop();
@@ -92,10 +88,17 @@
         game.draw();
     }
 
-    function openDialog(dialog) {
-        resumeAfterDialog = !ui.paused;
-        pause(true);
+    function openDialog(dialog, onClose) {
+        const nested = !!document.querySelector("dialog[open]");
+        if (!nested) {
+            resumeAfterDialog = ui && !ui.paused;
+            pause(true);
+        }
         dialog.returnValue = "";
+        dialog.addEventListener("close", () => {
+            onClose?.(dialog.returnValue);
+            if (!nested && resumeAfterDialog && !document.hidden) pause(false);
+        }, { once: true });
         dialog.showModal();
     }
 
@@ -106,23 +109,27 @@
         aiPace.setAttribute("aria-label", aiPace.title);
     }
 
-    aiPace.onclick = () => {
-        const hint = ui.result && !rules.canSpectate(match.state, ui.side)
+    $("menuSettings").onclick = aiPace.onclick = () => {
+        const hint = !ui || (ui.result && !rules.canSpectate(match.state, ui.side))
             ? "设置将在下一局生效。"
             : match.state.tick > match.pace.first
                 ? "修改电脑决策间隔后，从恢复对局时重新计时。开局等待从下一局生效。"
                 : "首次派兵或设线后开始计时。决策间隔为 0 时，电脑每步决策，仍受全局冷却限制。";
         pacePicker.prepare(settings, hint);
-        openDialog($("paceDialog"));
+        openDialog(paceDialog, action => {
+            if (action !== "apply") return;
+            remember(pacePicker.choice());
+            match?.configure(settings);
+            showPace();
+        });
     };
-    showPace();
 
     pauseButton.onclick = () => {
         pause(!ui.paused);
         if (ui.paused) resume.focus();
     };
     resume.onclick = () => {
-        if (ui.result) restart();
+        if (ui.result) loadMap(mapData, ui.side);
         else pause(false);
         pauseButton.focus();
     };
@@ -132,105 +139,35 @@
         clock.start();
         pauseButton.focus();
     };
-    function requestRestart() {
-        if (ui.result || !match.started) return restart();
-        const mode = sideCount.hidden ? match.state.sides.length + " 方" : sideCount.selectedOptions[0].textContent;
-        $("restartHint").textContent = `当前对局将结束。重新开始「${mapData.name}」${mode}，各方初始兵力为 30。`;
-        openDialog(confirmRestart);
+    function exitMatch(menu) {
+        const finish = menu ? backToMenu : () => loadMap(mapData, ui.side);
+        if (!match.started || ui.result) return finish();
+        $("restartTitle").textContent = menu ? "返回主菜单？" : "重新开始对局？";
+        $("restartHint").textContent = `当前「${mapData.name}」对局将结束，进度不会保留。`;
+        const confirm = confirmRestart.querySelector(".primary");
+        confirm.textContent = menu ? "返回主菜单" : "重新开始";
+        openDialog(confirmRestart, action => {
+            if (action === "confirm") finish();
+        });
     }
-    function showMapDialog() {
-        const running = !ui.result && match.started;
-        $("mapHint").textContent = running ? "开始新对局会结束当前对战" : "阵营旁的字母是出生点";
-        openDialog(mapDialog);
-    }
-    $("chooseMap").onclick = $("otherMap").onclick = () => {
-        mapPicker.prepare(mapData, ui.side);
-        showMapDialog();
-    };
-    $("restart").onclick = requestRestart;
-    sideCount.onchange = requestRestart;
-    $("help").onclick = () => openDialog($("instructions"));
-    const address = $("lanAddress");
-    const download = $("lanDownload");
-    if (new URLSearchParams(location.search).has("solo")) {
-        download.href = "./";
-        download.target = "_blank";
-        download.textContent = "打开本机联机大厅";
-        download.previousElementSibling.textContent = "服务器已经运行，可以直接进入大厅。";
-    } else if (location.protocol === "file:") {
-        const local = download.cloneNode();
-        local.removeAttribute("id");
-        local.href = "../../server/node-wars/dist/NodeWarsServer.exe";
-        local.textContent = "使用本地构建的 EXE";
-        download.after(local);
-    }
-    $("lanEntry").onclick = () => openDialog(lanDialog);
-    $("mapLanEntry").onclick = () => lanDialog.showModal();
-    $("lanClose").onclick = () => lanDialog.close();
-    address.oninput = () => address.setCustomValidity("");
-    $("lanJoin").onsubmit = event => {
-        event.preventDefault();
-        // Navigate to the host's copy so an HTTPS page never opens an insecure WebSocket.
-        const text = address.value.trim();
-        try {
-            const url = new URL(/^https?:\/\//i.test(text) ? text : "http://" + text);
-            const room = url.searchParams.get("room");
-            if (!/^(localhost|(?:\d{1,3}\.){3}\d{1,3})$/.test(url.hostname) ||
-                url.username || url.password || !["/", "/games/node-wars/"].includes(url.pathname) ||
-                url.port === "0" || (room && !/^\d{6}$/.test(room))) throw Error();
-            if (!url.port && !/^https?:\/\//i.test(text)) url.port = "3000";
-            window.open(url.origin + "/" + (room ? "?room=" + room : ""), "_blank", "noopener,noreferrer");
-        } catch {
-            address.setCustomValidity("请输入房主提供的 IPv4 地址和端口，或完整邀请链接");
-            address.reportValidity();
+    $("restart").onclick = () => exitMatch(false);
+    $("toMenu").onclick = () => exitMatch(true);
+
+    NodeWars.menu.connect({
+        settings, openDialog,
+        current: () => ({ map: mapData, side: ui?.side, running: match?.started && !ui.result }),
+        start(map, side, setup, fromLink) {
+            // Bookmarks override the map for one match without replacing the saved choice.
+            remember(fromLink ? setup : { ...setup, map, side });
+            showPace();
+            loadMap(map, side);
         }
-    };
-    for (const dialog of document.querySelectorAll("dialog")) {
-        dialog.onclose = () => {
-            if (dialog.returnValue === "apply") {
-                remember(pacePicker.choice());
-                match.configure(settings);
-                showPace();
-            }
-            if (dialog.returnValue === "restart") return restart();
-            if (dialog === mapDialog) {
-                const selected = mapPicker.choice();
-                const fromLink = selected === linkedMap;
-                linkedMap = null;
-                if (dialog.returnValue === "play") {
-                    const side = mapPicker.side();
-                    if (!fromLink) remember({ map: selected, side });
-                    loadMap(selected, side);
-                    activeHash = selected.config ? "#" + new URLSearchParams(selected.config) : "";
-                    mapPicker.setHash(activeHash);
-                    $("chooseMap").focus();
-                    return;
-                }
-                mapPicker.setHash(activeHash);
-            }
-            if (dialog === confirmRestart) sideCount.value = match.state.sides.length;
-            if (!mapDialog.open && resumeAfterDialog && !document.hidden) pause(false);
-        };
-    }
+    });
+
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
             resumeAfterDialog = false;
             pause(true);
-        } else if (ui.paused && !document.querySelector("dialog[open]")) resume.focus();
-    });
-    const initial = mapPicker.restore(settings.map, settings.side);
-    loadMap(initial ?? settings.map);
-    if (initial) activeHash = location.hash;
-    else showMapDialog();
-    // Opening a bookmark on the same page can change only the fragment.
-    window.addEventListener("hashchange", () => {
-        if (document.querySelector("dialog[open]")) return mapPicker.setHash(activeHash);
-        const data = mapPicker.restore(settings.map, settings.side);
-        if (!data || (!ui.result && match.started)) {
-            linkedMap = data;
-            return showMapDialog();
-        }
-        activeHash = location.hash;
-        loadMap(data);
+        } else if (ui?.paused && !document.querySelector("dialog[open]")) resume.focus();
     });
 })();

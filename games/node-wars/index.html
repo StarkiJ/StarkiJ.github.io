@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="../../styles.css">
     <link rel="stylesheet" href="./styles/layout.css">
     <link rel="stylesheet" href="./styles/battlefield.css">
+    <link rel="stylesheet" href="./styles/dialogs.css">
     <link rel="stylesheet" href="./styles/responsive.css">
     <script src="./lib/d3.min.js" defer></script>
     <script src="./lib/graphlib.min.js" defer></script>
@@ -46,8 +47,33 @@
     </header>
 
     <main class="war-shell">
+        <section id="mainMenu" aria-labelledby="gameTitle">
+            <h1 id="gameTitle">节点战争</h1>
+            <span lang="en">NODE WARS</span>
+            <svg class="menu-map" viewBox="0 0 300 88" aria-hidden="true">
+                <path d="M25 44 88 15 150 44 212 15 275 44 212 73 150 44 88 73ZM88 15H212M88 73H212"/>
+                <circle cx="88" cy="15" r="10"/><circle cx="88" cy="73" r="10"/>
+                <circle cx="212" cy="15" r="10"/><circle cx="212" cy="73" r="10"/>
+                <circle cx="150" cy="44" r="14"/>
+                <circle class="blue" cx="25" cy="44" r="21"/>
+                <polygon class="orange" points="275,21 295,32 295,56 275,67 255,56 255,32"/>
+            </svg>
+            <button id="startGame" class="primary" aria-haspopup="dialog">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4 20 12 6 20Z"/></svg>
+                开始对战
+            </button>
+            <button id="lanEntry" aria-haspopup="dialog">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0"/><circle cx="12" cy="20" r="1"/></svg>
+                加入对战
+            </button>
+            <div class="menu-tools">
+                <button id="menuHelp" aria-haspopup="dialog">玩法说明</button>
+                <button id="menuSettings" aria-haspopup="dialog">游戏设置</button>
+            </div>
+            <a href="../../index.html#games">← 返回首页</a>
+        </section>
         <div class="game-heading">
-            <h1>节点战争</h1>
+            <h2>节点战争</h2>
             <button id="chooseMap" type="button" aria-haspopup="dialog" aria-controls="mapDialog" title="选择地图与阵营">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15"></path>
@@ -56,18 +82,10 @@
                 <span id="currentSide"></span>
                 <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
             </button>
-            <span id="mapInfo" hidden></span>
-            <select id="sideCount" aria-label="对战势力数" autocomplete="off">
-                <option value="2">两方对战</option>
-                <option value="3">三方混战</option>
-                <option value="4">四方混战</option>
-            </select>
-            <button id="lanEntry" type="button" aria-haspopup="dialog" aria-controls="lanDialog" aria-label="局域网联机" title="局域网联机">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0"></path>
-                    <circle cx="12" cy="20" r="1"></circle>
-                </svg>
-                <span>联机</span>
+            <span id="mapInfo"></span>
+            <button id="toMenu" type="button" title="返回主菜单" aria-label="返回主菜单">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+                <span>主菜单</span>
             </button>
             <button id="help" type="button" aria-label="玩法说明">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -87,6 +105,7 @@
                         </svg>
                         <span id="objectiveText">占领全图，消灭敌军</span>
                     </span>
+                    <span id="battleAlert" role="status" aria-atomic="true"></span>
                     <div class="viewport-tools" role="group" aria-label="战场视图">
                         <button id="zoomIn" type="button" aria-label="放大战场" title="放大">
                             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>
@@ -115,6 +134,10 @@
                                     <div><dt>我方最多占点</dt><dd id="peakNodes"></dd></div>
                                     <div><dt>我方兵力峰值</dt><dd id="peakTroops"></dd></div>
                                 </dl>
+                                <section id="highlights" hidden>
+                                    <h3>关键事件</h3>
+                                    <ol></ol>
+                                </section>
                             </div>
                             <div class="result-actions">
                                 <button id="otherMap" type="button" aria-haspopup="dialog" hidden>返回选图</button>
@@ -141,7 +164,7 @@
                             <circle cx="9" cy="7" r="3"></circle>
                             <circle cx="15" cy="17" r="3"></circle>
                         </svg>
-                        <span>普通</span>
+                        <span></span>
                     </button>
                     <div class="sides"></div>
                     <div class="score" data-key="troops"><span>总兵力</span></div>
@@ -183,25 +206,35 @@
     </main>
 
     <dialog id="lanDialog" aria-labelledby="lanTitle">
-        <div class="dialog-title">
-            <h2 id="lanTitle">局域网联机</h2>
-            <button type="button" id="lanClose" aria-label="关闭">×</button>
-        </div>
-        <p>连接同一局域网。只有开服的电脑需要下载，其他人用浏览器加入。</p>
+        <form method="dialog" class="dialog-title">
+            <h2 id="lanTitle">加入对战</h2>
+            <button aria-label="关闭">×</button>
+        </form>
+        <p>连接房主所在的局域网，输入地址或邀请链接。</p>
         <form id="lanJoin">
-            <label for="lanAddress">加入游戏</label>
-            <input id="lanAddress" placeholder="主机地址或完整邀请链接" required maxlength="256" autocomplete="off" spellcheck="false">
+            <label for="lanAddress">房主地址</label>
+            <input id="lanAddress" placeholder="地址或邀请链接" autofocus required maxlength="256" autocomplete="off" spellcheck="false">
             <button class="primary">加入</button>
         </form>
         <p>例如 192.168.1.105:3000。手机也可以直接用相机扫描房主的二维码。</p>
-        <h3>在这台电脑开服</h3>
-        <p>下载后运行 NodeWarsServer.exe，在自动打开的大厅创建房间。游戏期间请保持服务器窗口开启。</p>
+    </dialog>
+    <dialog id="hostDialog" aria-labelledby="hostTitle">
+        <form method="dialog" class="dialog-title">
+            <h2 id="hostTitle">邀请朋友</h2>
+            <button aria-label="关闭">×</button>
+        </form>
+        <p>在这台电脑上运行房主程序并保持开启。回到这里带入配置，再去大厅点「按配置建房」。</p>
         <a id="lanDownload" href="https://github.com/StarkiJ/StarkiJ.github.io/releases/download/node-wars-lan/NodeWarsServer.exe">下载房主程序 · Windows x64</a>
+        <form id="openLobby">
+            <label>本机端口 <input type="number" id="hostPort" min="1" max="65535" required value="3000"></label>
+            <button class="primary">带入配置</button>
+        </form>
+        <small>端口以程序窗口为准。建房后可分享链接或二维码。</small>
     </dialog>
     <dialog id="mapDialog" aria-labelledby="mapTitle">
         <div class="dialog-title">
-            <h2 id="mapTitle">地图与阵营</h2>
-            <button type="button" id="mapLanEntry" aria-haspopup="dialog" aria-controls="lanDialog">局域网联机</button>
+            <h2 id="mapTitle">对局准备</h2>
+            <button id="setupSettings" type="button" aria-haspopup="dialog">高级设置</button>
         </div>
         <div class="map-modes" role="group" aria-label="地图类型">
             <button type="button" id="presetMode">预设地图</button>
@@ -252,11 +285,16 @@
                 </select>
             </div>
             <div id="playerSides" role="group" aria-labelledby="sideTitle"></div>
+            <div class="setup-strategy">
+                <strong>电脑策略</strong>
+                <div id="setupStrategy" role="group" aria-label="电脑策略"></div>
+            </div>
         </div>
         <form method="dialog">
             <span id="mapHint"></span>
             <button value="cancel">取消</button>
-            <button class="primary" value="play" id="playMap">开始对局</button>
+            <button type="button" id="inviteFriends" aria-haspopup="dialog">邀请朋友</button>
+            <button class="primary" value="play" id="playMap">开始对战</button>
         </form>
     </dialog>
     <template id="timingControl">
@@ -268,18 +306,17 @@
         <span></span><span></span>
     </template>
     <dialog id="paceDialog" aria-labelledby="paceTitle">
-        <h2 id="paceTitle">对局设置</h2>
+        <div class="dialog-title">
+            <h2 id="paceTitle">对局设置</h2>
+            <button id="resetPace" type="button">恢复默认</button>
+        </div>
         <div class="timing">
             <label for="commandInterval">全局指令间隔</label>
             <input id="commandInterval" type="range" aria-describedby="commandHint" autofocus>
         </div>
         <p id="commandHint">各方独立计时。手动派兵、设线和改线共用间隔。自动出兵和停派不受限。</p>
         <h3>电脑策略</h3>
-        <div class="presets" role="group" aria-label="电脑策略" aria-describedby="strategyHint">
-            <button type="button" data-pace="easy" data-hint="优先占领附近的中立节点，兵力占优时再进攻。">简单</button>
-            <button type="button" data-pace="normal" data-hint="优先救援危急节点，留足守军后从多点集火。">普通</button>
-            <button type="button" data-pace="hard" data-hint="从后方持续派兵支援前线，遇到威胁及时停派。">困难</button>
-        </div>
+        <div class="presets" role="group" aria-label="电脑策略" aria-describedby="strategyHint"></div>
         <p id="strategyHint" aria-live="polite"></p>
         <div class="timing">
             <label for="firstDelay">开局等待</label>
@@ -296,38 +333,66 @@
         </form>
     </dialog>
     <dialog id="instructions" aria-labelledby="helpTitle">
-        <h2 id="helpTitle">玩法说明</h2>
-        <p>点顶部地图名可选择阵营，默认从蓝方开始。占领全部节点且没有敌军在途时获胜。首次派兵或设线才开始计时。</p>
-        <h3>查看战场</h3>
-        <p>滚轮、双指或 ＋ / − 缩放，拖动空白处平移，点「全图」复位。拖兵时加入第二指会取消派兵，两指都松开后可重新操作。</p>
-        <p>点时钟旁的 1× / 2× 切换整局倍速。切到后台自动暂停，回来后点「继续对战」。</p>
-        <h3>沿线派兵</h3>
-        <p>点己方起点再点相邻目标，或从起点拖到目标，看到实线圈后松手。Tab 或 Shift+Tab 移动焦点，Enter 或空格选点。点空白或按 Esc 取消。</p>
-        <p>选起点前后都能切换派兵方式。数字键 1～4 对应四档比例，5 对应持续派兵。只有 100% 能派出最后一兵。派兵、取消或暂停后保留当前方式。</p>
-        <h3>持续派兵</h3>
-        <p>点「持续派兵」后可连续设置多条路线。从己方起点向任意相邻节点派兵，阵营色虚线表示增援或扩张，亮红色表示进攻。满 1 秒后首次出兵，此后每秒留 1 兵，派出其余兵力。</p>
-        <p>双击己方起点即可停止该路线，手机上快速连点两下。也可以选中起点后点「停止派兵」。已出发的部队继续行军。</p>
-        <p>每个起点只能有一条路线，不能形成循环。重选起点可改选目标。切回比例不会停派，手动派兵优先。目标易主后继续派兵，起点失守后停止。</p>
-        <h3>争夺据点</h3>
-        <p>驻军每秒增加 1 兵，满 100 停产。友军抵达后增援，允许超过上限。总兵力包含在途部队。</p>
-        <p>同一路线上相向的敌军途中一比一抵消，幸存者按原计划抵达。节点上各方先合并兵力，再反复从最多的两方各减 1 兵，全部耗尽则转为中立。</p>
-        <p>派空驻军仍保留据点。失去所有据点后，在途部队还有机会夺回阵地。</p>
-        <p>失去全部据点和在途部队后，你将被淘汰。如果还有至少两方电脑在交战，可点「继续观战」，用暂停、倍速和缩放查看战局。</p>
-        <h3>选图与对局设置</h3>
-        <p>点顶部地图名选图。「初次交锋」可切换方数。确认随机图后可收藏地址重玩。</p>
-        <p>点战况栏左上角的策略按钮，分别设置电脑策略、开局等待和决策间隔。困难电脑会从安全的后方向前线持续派兵，补给线用对应阵营的颜色标示。</p>
-        <p>开局等待为 0 秒时，电脑与你同时行动。决策间隔为 0 秒时，电脑每个游戏步都能决策（每秒 30 步），发令仍受全局指令间隔限制。</p>
-        <p>手动派兵、设线和改线共用全局指令间隔，默认 0.2 游戏秒，各方独立计时。滑到最左端可关闭限制。</p>
-        <p>冷却时可以选点，自动出兵和停派照常。过早发出的指令不会排队，冷却结束后再点目标即可。</p>
-        <p>本机记住确认的地图、阵营、对局设置和最近的手动比例。书签优先，打开链接不改偏好。新局从全图、1× 开始，持续派兵需重新设置。</p>
-        <form method="dialog"><button class="primary">知道了</button></form>
+        <form method="dialog" class="dialog-title">
+            <h2 id="helpTitle">玩法说明</h2>
+            <button aria-label="关闭玩法说明" autofocus>×</button>
+        </form>
+        <div class="guide-body">
+            <p class="guide-goal">占领所有节点，消灭在途敌军即可获胜。</p>
+            <p>点自己的节点，再点直接相连的目标，也可以从起点拖到目标。首次派兵或设线后才开始计时。</p>
+            <figure class="guide-example" aria-label="初次交锋的派兵示例">
+                <figcaption>从蓝方 A 派兵到中立点 B</figcaption>
+                <div class="guide-road" aria-hidden="true">
+                    <span class="guide-point blue"><small>A</small>30</span>
+                    <span class="guide-link"><b id="guideSend">15 兵</b><small>2 秒</small></span>
+                    <span class="guide-point neutral"><small>B</small>0</span>
+                </div>
+                <div id="guideRatios" role="group" aria-label="试算派兵比例，不影响对局"></div>
+                <p id="guideResult" role="status"></p>
+            </figure>
+            <p>每个己方节点每秒产 1 兵，满 100 停产。中立点不产兵。选 100% 可以派空驻军，节点仍归你。</p>
+
+            <h3>持续派兵</h3>
+            <div class="guide-chain" aria-label="分两次设线，从 A 到 B，再从 B 到 D">
+                <span>A</span><i></i><span>B</span><i></i><span>D</span>
+            </div>
+            <p>选「持续派兵」，先设 A → B，占领 B 后再设 B → D。设线满 1 秒后，每秒留 1 兵，派出其余兵力。</p>
+            <p><strong>双击起点即可停派</strong>，也可选中起点后点「停止派兵」。切回手动比例不会停派。</p>
+
+            <details>
+                <summary>如何改线？为什么路线会中断？</summary>
+                <p>每个起点只能有一条路线，不能形成循环。重新选择起点和目标可改线。阵营色虚线表示增援或扩张，亮红色虚线表示我方进攻。手动派兵优先。</p>
+                <p>目标易主后继续派兵，起点失守时停派。比如 B 失守后，A → B 仍在进攻，B → D 已停派。已出发的部队继续行军。</p>
+            </details>
+            <details>
+                <summary>交战怎么结算？没有据点还能反攻吗？</summary>
+                <p>相向的敌军在途中一比一抵消。友军抵达后增援，允许超过 100 兵。多方抵达时先按阵营合并，再反复从兵力最多的两方各减 1 兵。全部耗尽时转为中立。</p>
+                <p>总兵力包含在途部队。失去最后一个节点后仍可反攻，节点和在途部队都没了才会出局。如果还有至少两方电脑存活，可继续观战。</p>
+            </details>
+            <details>
+                <summary>为什么有时无法连续派兵？</summary>
+                <p>手动派兵、设线和改线共用指令间隔。默认每方独立冷却 0.2 游戏秒。可先选起点，冷却结束后再点目标。提前发令不会排队，自动出兵和停派不受限。</p>
+            </details>
+            <details>
+                <summary>如何选图、换阵营和调整电脑？</summary>
+                <p>从主菜单点「开始对战」，或在战场点顶部地图名，选择地图、阵营和电脑策略。「初次交锋」可切换方数。收藏随机图地址可以重建开局。本机记住已确认的地图、阵营、对局设置和手动比例。书签优先，不覆盖偏好。</p>
+                <p>在主菜单点「游戏设置」，或点战况栏左上角的策略名，调整指令间隔、电脑策略、开局等待和决策间隔。简单优先扩张，普通会救援和集火，困难还会建立补给线。点「恢复默认」可预览默认设置，点「应用」确认。</p>
+                <p>等待为 0 秒时电脑与你同时行动。决策间隔为 0 秒时电脑每步都能决策，每秒 30 步，仍受指令冷却限制。</p>
+            </details>
+            <details>
+                <summary>视图、倍速与键盘操作</summary>
+                <p>滚轮、双指或 ＋ / − 缩放，拖动空白处平移，点「全图」复位。拖兵时加入第二指可转为缩放。点时钟旁的倍速切换 1× / 2×。切到后台自动暂停，返回后手动继续。</p>
+                <p>数字键 1～4 对应四档比例，5 对应持续派兵。Tab 或 Shift+Tab 移动焦点，Enter 或空格选点。点空白或按 Esc 取消。新局恢复全图和 1×，清空路线。</p>
+            </details>
+            <form method="dialog"><button class="primary">知道了</button></form>
+        </div>
     </dialog>
     <dialog id="confirmRestart" aria-labelledby="restartTitle">
         <h2 id="restartTitle">重新开始对局？</h2>
         <p id="restartHint"></p>
         <form method="dialog">
             <button value="cancel">取消</button>
-            <button class="primary" value="restart">重新开始</button>
+            <button class="primary" value="confirm">重新开始</button>
         </form>
     </dialog>
 </body>

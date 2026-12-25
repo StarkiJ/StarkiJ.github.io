@@ -16,6 +16,7 @@
             };
             socket.onclose = () => {
                 document.body.classList.add("offline");
+                $("createRoom").disabled = true;
                 $("connection").textContent = "连接中断，正在重连…";
                 setTimeout(open, Math.min(4000, 300 * 2 ** retry++));
             };

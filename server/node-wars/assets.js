@@ -14,11 +14,11 @@ function manifest() {
     for (const file of ["styles.css", "images/head.jpg", "site-navigation.js"]) files["/" + file] = path.join(root, file);
     for (const file of [
         "index.html", "script.js", "meadow.svg", "lib/d3.min.js", "lib/graphlib.min.js", "lib/d3.LICENSE", "lib/graphlib.LICENSE",
-        "styles/layout.css", "styles/battlefield.css", "styles/responsive.css",
+        "styles/layout.css", "styles/battlefield.css", "styles/dialogs.css", "styles/responsive.css",
         "src/core/rules.js", "src/core/engine.js", "src/core/ai.js", "src/core/match.js", "src/preferences.js", "src/clock.js",
         "src/maps/presets.js", "src/maps/maps.js", "src/maps/generator.js", "src/ui/map-picker.js", "src/ui/pace-picker.js",
         "src/ui/viewport.js", "src/ui/feedback.js", "src/ui/renderer.js", "src/ui/input.js", "src/ui/game.js",
-        "src/session/local.js", "src/session/remote.js"
+        "src/ui/menu.js", "src/session/local.js", "src/session/remote.js"
     ]) files[game + file] = path.join(root, game, file);
     for (const file of ["lobby.html", "lobby.css", "lobby.js"]) {
         files[game + file] = path.join(__dirname, "public", file);

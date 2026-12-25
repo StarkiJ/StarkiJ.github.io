@@ -9,7 +9,6 @@
     const count = byId("nodeCount");
     const sides = byId("randomSides");
     const density = byId("density");
-    const play = byId("playMap");
     const error = byId("mapError");
     const fallback = byId("fallback");
     const sidePicker = byId("sidePicker");
@@ -21,6 +20,7 @@
 
     function chooseSide() {
         const map = choice();
+        byId("playMap").disabled = byId("inviteFriends").disabled = !map;
         sidePicker.hidden = !map || !preferred;
         if (sidePicker.hidden) return;
         presetSides.hidden = map.id !== maps.firstMap.id;
@@ -77,7 +77,6 @@
         list.hidden = isRandom;
         byId("presetMode").setAttribute("aria-pressed", !isRandom);
         byId("randomMode").setAttribute("aria-pressed", isRandom);
-        play.disabled = false;
         if (isRandom) renderRandom(version, existing);
         else chooseSide();
     }
@@ -99,7 +98,6 @@
         }
         error.textContent = message;
         error.hidden = !message;
-        play.disabled = !generated;
         const substitute = maps.presets.find(m => Object.keys(m.spawns).length === config.sideCount);
         fallback.hidden = !!generated || !substitute || !seed.validity.valid || !count.validity.valid;
         if (substitute) {
@@ -119,39 +117,22 @@
         seed.value = Math.floor(Math.random() * 2 ** 32);
     }
 
-    function fill(config) {
+    function prepare(map, side, bookmark) {
+        preferred = side;
+        if (!bookmark && map.id !== maps.firstMap.id && firstCard.datum() !== maps.firstMap) pick(maps.firstMap);
+        const config = bookmark ?? map.config;
+        if (!config) return pick(map);
         seed.value = config.seed;
         count.value = config.nodeCount;
         sides.value = config.sideCount;
         density.value = config.density;
-    }
-
-    function prepare(map, side) {
-        preferred = side;
-        if (map.id !== maps.firstMap.id && firstCard.datum() !== maps.firstMap) pick(maps.firstMap);
-        if (map.config) {
-            fill(map.config);
-            mode(true, map.config.version, map);
-        } else {
-            pick(map);
-        }
+        mode(true, Number(config.version), map);
     }
 
     // A bookmark carries only the five replay parameters, never an ongoing battle.
-    function setHash(hash) {
+    function setHash(map) {
+        const hash = map?.config ? "#" + new URLSearchParams(map.config) : "";
         if (location.hash !== hash) history.replaceState(null, "", location.href.split("#")[0] + hash);
-    }
-
-    function restore(fallbackMap, side) {
-        const params = new URLSearchParams(location.hash.slice(1));
-        if (!params.has("seed")) {
-            prepare(fallbackMap, side);
-            return fallbackMap;
-        }
-        preferred = side;
-        fill(Object.fromEntries(params));
-        mode(true, Number(params.get("version")), fallbackMap);
-        return generated;
     }
 
     byId("replayHint").textContent = `生成器 v${generator.version} · 开局后收藏地址即可重玩此图。`;
@@ -162,5 +143,5 @@
     random.oninput = () => renderRandom();
     roll();
     pick(maps.firstMap);
-    NodeWars.mapPicker = { prepare, setHash, restore, choice, side: () => NodeWars.rules.selectSide(choice(), preferred) };
+    NodeWars.mapPicker = { prepare, setHash, choice, side: () => NodeWars.rules.selectSide(choice(), preferred) };
 })();

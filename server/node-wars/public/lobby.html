@@ -2,7 +2,7 @@
     <div class="lan-row">
         <strong>节点战争</strong>
         <span id="connection" role="status">正在连接…</span>
-        <a href="?solo=1" target="_blank" rel="noopener">单机模式</a>
+        <a href="?solo=1" target="_blank" rel="noopener">主菜单</a>
     </div>
 </header>
 <div id="lanMessage" hidden role="alert"></div>
@@ -16,7 +16,7 @@
             <label for="nickname">你的昵称</label>
             <div class="lan-row">
                 <input id="nickname" maxlength="16" autocomplete="nickname" placeholder="输入昵称">
-                <button class="primary" id="createRoom">创建房间</button>
+                <button class="primary" id="createRoom" disabled>创建房间</button>
             </div>
             <h2>加入房间</h2>
             <form class="lan-row" id="joinRoom">

@@ -1,10 +1,14 @@
 (() => {
     "use strict";
 
-    const { HZ, timings } = NodeWars.rules;
+    const { HZ, timings, defaultSettings } = NodeWars.rules;
     const $ = id => document.getElementById(id);
     const paceDialog = $("paceDialog");
-    const strategies = paceDialog.querySelectorAll("[data-pace]");
+    const strategies = {
+        easy: { name: "简单", hint: "优先占领附近的中立节点，兵力占优时再进攻。" },
+        normal: { name: "普通", hint: "优先救援危急节点，留足守军后从多点集火。" },
+        hard: { name: "困难", hint: "从后方持续派兵支援前线，遇到威胁及时停派。" }
+    };
     const inputs = paceDialog.querySelectorAll("input[type=range]");
 
     function secondsText(seconds, id) {
@@ -40,39 +44,51 @@
         plus.onclick = () => { input.stepUp(); update(); };
     }
 
-    function selectStrategy(level) {
-        for (const button of strategies) {
-            const selected = button.dataset.pace === level;
-            button.setAttribute("aria-pressed", selected);
-            if (selected) $("strategyHint").textContent = button.dataset.hint;
+    function strategyButtons(selector, onSelect) {
+        const buttons = d3.select(selector).selectAll("button").data(Object.keys(strategies)).join("button")
+            .attr("type", "button").attr("data-pace", level => level)
+            .text(level => strategies[level].name)
+            .on("click", (_, level) => select(level));
+        function select(level) {
+            buttons.attr("aria-pressed", value => value === level);
+            onSelect(level);
         }
+        return select;
     }
 
-    for (const button of strategies) button.onclick = () => selectStrategy(button.dataset.pace);
+    let level;
+    const selectStrategy = strategyButtons("#paceDialog .presets", value => {
+        level = value;
+        $("strategyHint").textContent = strategies[value].hint;
+    });
 
-    function prepare({ commandInterval, pace }, hint) {
+    function fill({ commandInterval, pace }) {
         const values = { commandInterval, firstDelay: pace.first / HZ, aiInterval: pace.interval / HZ };
         for (const input of inputs) {
             input.valueAsNumber = values[input.id];
             input.oninput();
         }
         selectStrategy(pace.level);
+    }
+    $("resetPace").onclick = () => fill(defaultSettings);
+
+    function prepare(settings, hint) {
+        fill(settings);
         $("paceHint").textContent = hint;
         paceDialog.returnValue = "";
     }
 
     function choice() {
-        const level = paceDialog.querySelector("[data-pace][aria-pressed=true]").dataset.pace;
         const first = timings.firstDelay.ticks($("firstDelay").valueAsNumber);
         const interval = timings.aiInterval.ticks($("aiInterval").valueAsNumber);
         return { commandInterval: $("commandInterval").valueAsNumber, pace: { level, first, interval } };
     }
 
     function describe({ commandInterval, pace }) {
-        const strategy = [...strategies].find(button => button.dataset.pace === pace.level).textContent;
+        const strategy = strategies[pace.level].name;
         return { strategy, command: secondsText(commandInterval, "commandInterval"),
             first: secondsText(pace.first / HZ), interval: secondsText(pace.interval / HZ) };
     }
 
-    NodeWars.pacePicker = { prepare, choice, describe };
+    NodeWars.pacePicker = { prepare, choice, describe, strategyButtons };
 })();

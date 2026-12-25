@@ -10,11 +10,8 @@
         const controls = input.connect(map, ui, submit, draw, view, rememberRatio);
         let dirty = true;
         let fraction = 0;
-        for (const id of ["pause", "speed", "lanEntry", "help", "currentSide"]) $(id).hidden = !ui.canManage;
+        for (const id of ["pause", "speed", "toMenu", "help", "currentSide"]) $(id).hidden = !ui.canManage;
         $("chooseMap").disabled = $("aiPace").disabled = !ui.canManage;
-        $("sideCount").hidden = !ui.canManage || map.id !== NodeWars.maps.firstMap.id;
-        $("sideCount").value = Object.keys(map.spawns).length;
-        $("mapInfo").hidden = !$("sideCount").hidden;
 
         function receive(state, events = [], speed = 1) {
             ui.state = state;

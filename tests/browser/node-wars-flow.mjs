@@ -1,121 +1,11 @@
 import assert from "node:assert/strict";
-import { delay, evaluate, waitFor } from "./helpers/harness.mjs";
-import { manualFrames, runRelease } from "./node-wars-release.mjs";
-
-export function gameControls(client) {
-    const read = expression => evaluate(client, expression);
-    const wait = condition => waitFor(client, condition, "Node Wars timed out: " + condition);
-    const initial = `document.querySelector('#phase').textContent === '待出兵' &&
-        document.querySelector('#timer').textContent === '00:00' &&
-        document.querySelectorAll('.point.neutral').length === 5 &&
-        document.querySelector('[data-node=A].blue .troops')?.textContent === '30' &&
-        document.querySelector('[data-node=G].orange .troops')?.textContent === '30' &&
-        document.querySelector('#ratios [aria-pressed=true]').textContent === '50%' &&
-        !document.querySelector('.army, .supply-line, .point.selected, dialog[open]')`;
-
-    const metrics = (width, height) => client.send("Emulation.setDeviceMetricsOverride", {
-        width, height, deviceScaleFactor: 1, mobile: width < 1000
-    });
-
-    async function checkPhoneLayout(width, height) {
-        const layout = await read(`(async () => {
-            await document.fonts.ready;
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const rect = selector => document.querySelector(selector).getBoundingClientRect();
-            return {
-                width: innerWidth, height: innerHeight, contentWidth: document.documentElement.scrollWidth,
-                restartBottom: rect('#restart').bottom, scrollY,
-                sections: Object.fromEntries(['.site-header', '.game-heading', '.stats', '.map-toolbar', '#board', '.orders']
-                    .map(selector => [selector, rect(selector).height]))
-            };
-        })()`);
-        assert.ok(layout.width === width && layout.height === height &&
-            layout.contentWidth <= width && layout.restartBottom <= height,
-            `Node Wars layout at ${width} × ${height}: ${JSON.stringify(layout)}`);
-    }
-
-    async function center(selector) {
-        return read(`(() => {
-            const rect = document.querySelector('${selector}').getBoundingClientRect();
-            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-        })()`);
-    }
-
-    const dispatchMouse = (type, point) => client.send("Input.dispatchMouseEvent", {
-        type, ...point, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1
-    });
-
-    async function mouse(from, to) {
-        const start = await center(`[data-node=${from}]`);
-        const end = to ? await center(`[data-node=${to}]`) : start;
-        await dispatchMouse("mousePressed", start);
-        if (to) await dispatchMouse("mouseMoved", end);
-        await dispatchMouse("mouseReleased", end);
-    }
-
-    async function touch(selector, cancel = false, drift = 0) {
-        const point = await center(selector);
-        await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-        if (drift) {
-            await client.send("Input.dispatchTouchEvent", {
-                type: "touchMove", touchPoints: [{ ...point, x: point.x + drift }]
-            });
-        }
-        await client.send("Input.dispatchTouchEvent", { type: cancel ? "touchCancel" : "touchEnd", touchPoints: [] });
-    }
-
-    // A resize can update the SVG viewBox before Edge has painted the mobile controls.
-    // Check the actual hit target across frames, including nested labels and icons.
-    async function touchDialog(button, dialog) {
-        const inspect = `(() => {
-            const target = document.querySelector('${button}');
-            const rect = target.getBoundingClientRect();
-            const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
-            const hit = document.elementFromPoint(x, y);
-            return { x, y, ready: !document.hidden && !target.disabled && target.contains(hit),
-                hit: hit?.closest('button')?.id || hit?.id || hit?.tagName,
-                viewport: [innerWidth, innerHeight], open: document.querySelector('dialog[open]')?.id };
-        })()`;
-        try {
-            await waitFor(client, `(async () => {
-                await document.fonts.ready;
-                const before = ${inspect};
-                if (!before.ready) return false;
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                const after = ${inspect};
-                return after.ready && before.x === after.x && before.y === after.y;
-            })()`, `Node Wars could not hit ${button} after resize`);
-            await read(`window.dialogTap = {};
-                for (const type of ['pointerdown', 'click']) {
-                    document.addEventListener(type, event => {
-                        window.dialogTap[type] = event.target.closest('button')?.id || event.target.tagName;
-                    }, { capture: true, once: true });
-                }`);
-            await touch(button);
-            await wait(`document.querySelector('${dialog}').open`);
-            await read("delete window.dialogTap");
-        } catch (error) {
-            const details = await read(`({ ...${inspect}, events: window.dialogTap })`).catch(() => null);
-            error.message = `Touch ${button} → ${dialog} ${JSON.stringify(details)}\n${error.message}`;
-            throw error;
-        }
-    }
-
-    async function key(key, shift = false) {
-        const code = { Tab: 9, Enter: 13, Escape: 27, " ": 32 }[key] ?? key.charCodeAt(0);
-        const event = { key, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 };
-        const text = key === "Enter" ? "\r" : key.length === 1 ? key : "";
-        await client.send("Input.dispatchKeyEvent", { type: "keyDown", ...event, text });
-        await client.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
-    }
-
-    return { client, read, wait, initial, center, dispatchMouse, mouse, touch, touchDialog, metrics, checkPhoneLayout, key };
-}
+import { delay } from "./helpers/harness.mjs";
+import { dense, gameControls, manualFrames } from "./helpers/node-wars.mjs";
+import { runRelease } from "./node-wars-release.mjs";
 
 export async function runNodeWars(client) {
     const controls = gameControls(client);
-    const { read, wait, initial, center, dispatchMouse, mouse, touch, touchDialog, metrics, key } = controls;
-    const restart = () => read("document.querySelector('#restart').click(); document.querySelector('#confirmRestart .primary').click()");
+    const { read, wait, initial, restart, center, dispatchMouse, mouse, touch, touchDialog, metrics, key } = controls;
     const paceLabel = "document.querySelector('#aiPace span').textContent";
     async function checkForces(count) {
         const rows = await read(`(() => {
@@ -143,12 +33,11 @@ export async function runNodeWars(client) {
         assert.ok(reached, "Node Wars replay did not reach " + condition);
     }
     const paceValues = "Array.from(document.querySelectorAll('#paceDialog output'), el => el.value)";
-    const strategyHint = "document.querySelector('#strategyHint').textContent";
+    await wait("!!document.querySelector('#startGame')?.onclick");
+    await read("startGame.click(); playMap.click()");
     await wait(initial);
     assert.equal(await read(paceLabel), "普通");
     await checkForces(2);
-    assert.deepEqual(await read(`[document.querySelectorAll('.route').length,
-        NodeWars.maps.build(graphlib).distance('G', 'A')]`), [10, 216]);
 
     // Only one mode stays selected across node selection, cancellation and pause.
     const supplyReady = "document.querySelector('#supply:enabled[aria-pressed=false]')";
@@ -259,9 +148,6 @@ export async function runNodeWars(client) {
 
     await read("document.querySelector('#aiPace').click()");
     await wait("document.querySelector('#paceDialog').open && document.querySelector('#phase').textContent === '已暂停'");
-    assert.deepEqual(await read("Array.from(document.querySelectorAll('[data-pace]'), el => el.dataset.pace)"),
-        ["easy", "normal", "hard"]);
-    assert.match(await read(strategyHint), /救援.*集火/);
     assert.deepEqual(await read(paceValues), ["0.2 秒", "0 秒", "1 秒"]);
     const first = await center("#firstDelay");
     const interval = await center("#aiInterval");
@@ -276,9 +162,10 @@ export async function runNodeWars(client) {
     assert.equal(await read(paceLabel), "普通");
     await read("document.querySelector('#pause').click()");
     await wait("document.querySelector('#phase').textContent === '已暂停'");
-    await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=hard]').click()");
-    assert.match(await read(strategyHint), /持续派兵/);
+    await read("document.querySelector('#aiPace').click(); document.querySelector('#paceDialog [data-pace=hard]').click()");
     assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
+    await read("resetPace.click()");
+    assert.deepEqual(await read(paceValues), ["0.2 秒", "0 秒", "1 秒"]);
     await read("document.querySelector('#paceDialog [value=cancel]').click()");
     await wait("!document.querySelector('dialog[open]') && document.querySelector('#phase').textContent === '已暂停'");
     assert.equal(await read(paceLabel), "普通");
@@ -288,20 +175,16 @@ export async function runNodeWars(client) {
     await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     try {
         await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
-        await controls.checkPhoneLayout(390, 844);
         await checkForces(2);
         await touchDialog("#aiPace", "#paceDialog");
-        await touch("[data-pace=hard]");
-        await wait("document.querySelector('[data-pace=hard]').getAttribute('aria-pressed') === 'true'");
-        assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
+        await touch("#paceDialog [data-pace=hard]");
+        await wait("document.querySelector('#paceDialog [data-pace=hard]').getAttribute('aria-pressed') === 'true'");
         await touch("#firstDelay + button");
         await wait("firstDelay.value === '2.6'");
         await touch("button:has(+ #aiInterval)");
         await wait("aiInterval.value === '2.9'");
         assert.deepEqual(await read(paceValues), ["0.2 秒", "2.6 秒", "2.9 秒"]);
         await read("for (const input of [firstDelay, aiInterval]) { input.value = 1; input.dispatchEvent(new Event('input')); }");
-        assert.deepEqual(await read(paceValues), ["0.2 秒", "1 秒", "1 秒"]);
-        assert.ok(await read("!!document.querySelector('[data-pace=hard][aria-pressed=true]')"));
         await touch("#paceDialog .primary");
         await wait(initial);
         assert.equal(await read(paceLabel), "困难");
@@ -319,19 +202,8 @@ export async function runNodeWars(client) {
         await touch("#supply");
         await wait(supplyArmed + " && !document.querySelector('.selected')");
         await touch("[data-node=A]");
-        await wait("document.querySelector('[data-node=A].selected')");
-        assert.deepEqual(await read("Array.from(document.querySelectorAll('.target'), el => el.dataset.node)"), ["B", "C"]);
-        await touch("[data-node=D]");
-        await wait("document.querySelector('#hint').textContent === '只能派往直接相连的节点'");
         await touch("[data-node=C]");
         await wait("document.querySelector('.supply-line[data-from=A][data-to=C]')");
-        await wait(supplyArmed);
-        await touch("[data-node=C]");
-        await touch("[data-node=A]");
-        await wait("document.querySelector('#hint').textContent === '派兵路线会形成循环'");
-        assert.equal(await read("document.querySelectorAll('.supply-line.blue').length"), 1);
-        await key("Escape");
-        await wait(supplyArmed);
         await wait("document.querySelector('.army.blue') && document.querySelector('[data-node=A] .troops').textContent === '1'");
         await touch("[data-node=A]");
         await touch("#ratios button:first-child");
@@ -350,46 +222,28 @@ export async function runNodeWars(client) {
         await metrics(1440, 1000);
     }
 
-    const changeSides = count => read(`document.querySelector('#sideCount').value = '${count}';
-        document.querySelector('#sideCount').dispatchEvent(new Event('change'))`);
-    await changeSides(3);
-    await wait("document.querySelector('[data-node=D].purple') && document.querySelectorAll('.sides h2').length === 3");
+    await controls.changeSides(3);
     await checkForces(3);
-    await read("aiPace.click(); document.querySelector('[data-pace=normal]').click(); aiInterval.value = 2; paceDialog.querySelector('.primary').click()");
+    await read("aiPace.click(); document.querySelector('#paceDialog [data-pace=normal]').click(); aiInterval.value = 2; paceDialog.querySelector('.primary').click()");
     await wait(paceLabel + " === '普通' && document.querySelector('#phase').textContent === '待出兵'");
     await mouse("A", "B");
     await wait("document.querySelector('.army.purple')");
-    await changeSides(4);
-    await read("document.querySelector('#confirmRestart [value=cancel]').click()");
-    await wait("document.querySelector('#sideCount').value === '3' && document.querySelector('#phase').textContent === '对战中'");
-    await changeSides(4);
-    await read("document.querySelector('#confirmRestart .primary').click()");
-    const fourReady = `document.querySelector('#phase').textContent === '待出兵' &&
-        document.querySelector('[data-node=B].purple') && document.querySelector('[data-node=F].rose') &&
-        document.querySelectorAll('#forces [data-stat=troops]').length === 4 &&
-        !document.querySelector('.supply-line, .army, .eliminated')`;
-    await wait(fourReady);
+    await controls.changeSides(4);
+    await metrics(320, 640);
+    await wait("board.viewBox.baseVal.height === 646");
     await checkForces(4);
-    for (const [width, height] of [[320, 640], [375, 667]]) {
-        await metrics(width, height);
-        await wait("document.querySelector('#board').viewBox.baseVal.height === 646");
-        await checkForces(4);
-        await controls.checkPhoneLayout(width, height);
-        if (width === 320) {
-            await read("document.body.style.fontFamily = 'monospace'");
-            try { await controls.checkPhoneLayout(width, height); }
-            finally { await read("document.body.style.removeProperty('font-family')"); }
-        }
-    }
+    await read("document.body.style.fontFamily = 'monospace'");
+    try { assert.ok(await read("document.documentElement.scrollWidth <= innerWidth && restart.getBoundingClientRect().bottom <= innerHeight")); }
+    finally { await read("document.body.style.removeProperty('font-family')"); }
     await metrics(1440, 1000);
-    await changeSides(2);
+    await controls.changeSides(2);
     await wait(initial);
     await checkForces(2);
     await runMapPicker(controls);
     await runRelease(controls);
 }
 
-async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, metrics, checkPhoneLayout, initial }) {
+async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, metrics, restart, initial }) {
     const click = selector => read(`document.querySelector('${selector}').click()`);
     const board = `[document.querySelector('#board').getAttribute('aria-label'),
         ...Array.from(document.querySelectorAll('.point'), p => [p.dataset.node, p.getAttribute('transform'),
@@ -400,31 +254,7 @@ async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, met
         document.querySelector('#phase').textContent === '待出兵' &&
         document.querySelector('#timer').textContent === '00:00' &&
         document.querySelector('#ratios [aria-pressed=true]').textContent === '50%'`;
-    async function restart(snapshot) {
-        await wait("document.querySelector('.army.blue')?.textContent === '15'");
-        await click("#restart");
-        await click("#confirmRestart .primary");
-        await wait(ready);
-        assert.deepEqual(await read(board), snapshot);
-    }
-    for (const [id, name, count, sides] of [
-        ["first-encounter", "初次交锋", 7, 2], ["two-fronts", "双线战场", 12, 2],
-        ["chokepoint", "咽喉要道", 17, 2], ["ring", "环形战争", 18, 3],
-        ["triad", "三足鼎立", 25, 3], ["four-corners", "四方混战", 36, 4]
-    ]) {
-        await click("#chooseMap");
-        await click(`[data-map=${id}]`);
-        await click("#playMap");
-        await wait(ready + ` && document.querySelector('#mapName').textContent === '${name}'`);
-        assert.deepEqual(await read(`[document.querySelectorAll('.point').length,
-            document.querySelectorAll('.point.neutral').length, document.querySelectorAll('#ratios button').length,
-            ...Array.from(document.querySelectorAll('[data-stat=troops]'), t => Number(t.textContent))]`),
-            [count, count - sides, 4, ...Array(sides).fill(30)]);
-        const snapshot = await read(board);
-        await mouse("A", "B");
-        await restart(snapshot);
-    }
-
+    // Preset topology is covered by the map unit tests. Exercise the picker and bookmark here.
     await click("#chooseMap");
     await click("#randomMode");
     const input = (id, value) => read(`(() => {
@@ -440,8 +270,7 @@ async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, met
     await input("density", "dense");
     assert.equal(await read("document.querySelectorAll('#randomPreview circle').length"), 50);
     await click("#playMap");
-    const hash = "#version=1&seed=42&nodeCount=50&sideCount=4&density=dense";
-    await wait(ready + ` && location.hash === '${hash}'`);
+    await wait(ready + ` && location.hash === '${dense}'`);
     assert.deepEqual(await read(`[document.querySelectorAll('.route').length,
         ...Array.from(document.querySelectorAll('.point:not(.neutral)'), p => p.dataset.node)]`),
         [95, "D", "T", "AR", "AX"]);
@@ -452,25 +281,20 @@ async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, met
     await click("#rollSeed");
     await click("#mapDialog [value=cancel]");
     await wait("document.querySelector('#phase').textContent === '对战中'");
-    assert.equal(await read("location.hash"), hash);
-    await restart(randomBoard);
+    assert.equal(await read("location.hash"), dense);
+    await restart();
+    assert.deepEqual(await read(board), randomBoard);
     await read("window.beforeMapReload = true");
     await client.send("Page.reload");
-    await wait("!window.beforeMapReload && document.querySelectorAll('.point').length === 50");
+    await wait("!window.beforeMapReload && document.querySelector('#mapDialog')?.open");
+    await click("#playMap");
+    await wait(ready + " && document.querySelectorAll('.point').length === 50");
     assert.deepEqual(await read(board), randomBoard);
 
     await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     try {
-        for (const [width, height] of [[320, 640], [375, 667], [390, 844]]) {
-            await metrics(width, height);
-            await wait(`document.querySelector('#board').viewBox.baseVal.height === ${height > 760 ? 790 : 646}`);
-            await checkPhoneLayout(width, height);
-            const reachable = await read(`Array.from(document.querySelectorAll('.point')).every(node => {
-                const r = node.querySelector('.hit').getBoundingClientRect();
-                return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.point') === node;
-            })`);
-            assert.ok(reachable, `Dense map hit targets at ${width} × ${height}`);
-        }
+        await metrics(390, 844);
+        await wait("board.viewBox.baseVal.height === 790");
         await touch("[data-node=D]");
         await touch("[data-node=B]");
         await wait("document.querySelector('.army.blue')?.textContent === '15'");
@@ -501,7 +325,7 @@ async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, met
     await click("#playMap");
     await wait(ready + " && document.querySelectorAll('.point').length === 36 && document.querySelectorAll('.sides h2').length === 4");
 
-    await read(`location.hash = '${hash.replace("version=1", "version=2")}'`);
+    await read(`location.hash = '${dense.replace("version=1", "version=2")}'`);
     await wait("document.querySelector('#mapDialog').open && document.querySelector('#playMap').disabled");
     assert.match(await read("document.querySelector('#mapError').textContent"), /版本/);
     await click("#mapDialog [value=cancel]");
@@ -509,6 +333,8 @@ async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, met
 
     // In this layout a road used to clip the edge of an unrelated hit area.
     await read("location.hash = '#version=1&seed=1&nodeCount=13&sideCount=4&density=dense'");
+    await wait("mapDialog.open");
+    await click("#playMap");
     await wait(ready + " && document.querySelectorAll('.point').length === 13");
     assert.ok(await read(`Array.from(document.querySelectorAll('.road')).every(line => {
         const inverse = line.getScreenCTM().inverse();

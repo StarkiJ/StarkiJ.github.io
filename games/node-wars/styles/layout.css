@@ -1,4 +1,5 @@
 body {
+    --meadow: #eaf4d6 url("../meadow.svg") center / 100% 100% no-repeat;
     --blue: #2869dc;
     --orange: #ed762e;
     font-variant-numeric: tabular-nums;
@@ -20,11 +21,17 @@ body {
     font-size: 17px;
 }
 
-.game-heading, .map-toolbar, .objective, .order-hint, .ratio-title,
-.sides h2, .actions, dialog form, button {
+.game-heading, .map-toolbar, .ratio-title,
+.sides h2, dialog form, button {
     display: flex;
     align-items: center;
     gap: 9px;
+}
+
+body:not(.playing) :is(.game-heading, .war-layout),
+body:is(.playing, .lan) #mainMenu,
+.lan :is(#setupSettings, #inviteFriends) {
+    display: none;
 }
 
 .game-heading {
@@ -32,7 +39,7 @@ body {
     gap: 16px;
 }
 
-.game-heading h1 {
+.game-heading h2 {
     font-size: clamp(25px, 3vw, 32px);
     font-weight: 800;
 }
@@ -43,20 +50,13 @@ body {
     font-weight: 600;
 }
 
-#chooseMap, #sideCount {
-    background: white;
+#chooseMap {
     color: var(--teal-dark);
     font-size: 14px;
-    font-weight: 650;
     border: 1px solid #bed8d0;
     border-radius: 10px;
-    padding: 5px 7px;
+    padding: 5px 8px 5px 12px;
     min-height: 36px;
-    cursor: pointer;
-}
-
-#chooseMap {
-    padding-inline: 12px 8px;
     background: #e5f5ee;
 }
 
@@ -70,7 +70,6 @@ body {
     border: 0;
     background: transparent;
     opacity: 1;
-    cursor: default;
 }
 
 #chooseMap:disabled + #mapInfo {
@@ -127,33 +126,14 @@ button.primary:hover:enabled {
     background: var(--teal-dark);
 }
 
-#help, #lanEntry {
+#help, #toMenu {
     min-height: 38px;
     padding: 0 13px;
     font-size: 14px;
     color: var(--teal-dark);
 }
 
-#lanEntry { margin-left: auto; }
-.dialog-title { display: flex; align-items: center; justify-content: space-between; }
-#mapLanEntry, #lanClose { min-height: 36px; padding: 0 12px; color: var(--teal-dark); font-size: 14px; }
-#lanClose { font-size: 22px; }
-#lanJoin { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-#lanJoin label { grid-column: 1 / -1; font-size: 17px; font-weight: 700; }
-#lanAddress, #lanDownload {
-    border: 1px solid #bed8d0;
-    border-radius: 10px;
-    padding: 10px;
-    min-width: 0;
-    font: inherit;
-}
-#lanDownload {
-    display: block;
-    text-align: center;
-    background: #e5f5ee;
-    color: var(--teal-dark);
-    font-weight: 650;
-}
+#toMenu { margin-left: auto; }
 
 .icon {
     width: 19px;
@@ -185,7 +165,7 @@ button.primary:hover:enabled {
     position: relative;
     display: flex;
     flex-direction: column;
-    background: #eaf4d6 url("../meadow.svg") center / 100% 100% no-repeat;
+    background: var(--meadow);
     border-color: #c4dcb5;
 }
 
@@ -255,7 +235,7 @@ button.primary:hover:enabled {
     font-size: 16px;
 }
 
-#speed[aria-pressed=true] {
+#speed[aria-pressed=true], #guideRatios [aria-pressed=true] {
     background: var(--teal);
     color: white;
 }
@@ -292,6 +272,7 @@ button.primary:hover:enabled {
 }
 
 .order-hint {
+    gap: 9px;
     position: relative;
     overflow: hidden;
     align-self: center;
@@ -317,9 +298,9 @@ button.primary:hover:enabled {
     align-items: center;
 }
 
-.panel, dialog {
-    background: white;
+.panel {
     padding: 20px;
+    background: white;
 }
 
 .stats {
@@ -339,6 +320,11 @@ button.primary:hover:enabled {
 
 .score, .sides {
     display: contents;
+}
+
+.score {
+    color: var(--muted);
+    font-size: 14px;
 }
 
 .score[data-key=troops] { --col: 2; }
@@ -422,11 +408,6 @@ button.primary:hover:enabled {
     font-weight: 500;
 }
 
-.score {
-    color: var(--muted);
-    font-size: 14px;
-}
-
 .score [data-stat] {
     text-align: center;
     color: #314438;
@@ -442,11 +423,11 @@ button.primary:hover:enabled {
 .balance {
     display: flex;
     grid-column: 1 / -1;
-    height: 5px;
+    height: 9px;
+    margin: 4px 0 6px;
     background: var(--line);
     border-radius: 5px;
     overflow: hidden;
-    margin-top: 4px;
 }
 
 .balance div {
@@ -469,10 +450,13 @@ button.primary:hover:enabled {
     }
 }
 
-#ratios {
+#ratios, .actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
+}
+
+#ratios {
     margin: 12px 0;
 }
 
@@ -484,7 +468,8 @@ button.primary:hover:enabled {
     color: #3a5247;
 }
 
-#ratios [aria-pressed=true], .presets [aria-pressed=true], #supply[aria-pressed=true] {
+:is(#ratios, #setupStrategy, .presets, #mapList) [aria-pressed=true],
+#supply[aria-pressed=true] {
     color: var(--teal-dark);
     border-color: var(--teal);
     background: #e2f6ee;
@@ -513,9 +498,7 @@ button.primary:hover:enabled {
 }
 
 .actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    align-items: center;
 }
 
 .actions:has(#pause[hidden]) {
@@ -539,387 +522,11 @@ button.primary:hover:enabled {
     grid-column: 1 / -1;
 }
 
-#stopSupply[hidden], .actions:has(#stopSupply:not([hidden])) #supply .icon {
+.actions:has(#stopSupply:not([hidden])) #supply .icon {
     display: none;
 }
 
+
 #playIcon {
     stroke-width: 3;
-}
-
-.overlay:not([hidden]) {
-    position: absolute;
-    z-index: 1;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    background: #f3f8ed99;
-    backdrop-filter: blur(3px);
-}
-
-.overlay-panel {
-    text-align: center;
-    padding: 24px 32px;
-    border-radius: 18px;
-    background: white;
-    box-shadow: var(--shadow);
-}
-
-.overlay-panel h2 {
-    font-size: 26px;
-}
-
-.overlay-panel:has(#summary:not([hidden])) {
-    width: min(396px, 100% - 16px);
-    padding: 24px;
-}
-
-#resultDetail {
-    margin: 4px 0 0;
-    font-size: 15px;
-    color: var(--muted);
-    text-wrap: balance;
-}
-
-#summary dl {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    background: var(--surface-strong);
-    border-radius: 12px;
-    padding: 12px 0;
-    margin: 16px 0 0;
-}
-
-#summary dl div + div {
-    border-left: 1px solid var(--line);
-}
-
-#summary dt {
-    color: var(--muted);
-    font-size: 13px;
-}
-
-#summary dd {
-    margin: 2px 0 0;
-    color: var(--teal-dark);
-    font-size: 20px;
-    font-weight: 700;
-    line-height: 1.3;
-}
-
-.result-actions {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 18px;
-}
-
-.result-actions button {
-    flex: 1;
-    padding: 0 4px;
-}
-
-dialog {
-    width: min(440px, 100% - 32px);
-    max-height: 85dvh;
-    overflow-y: auto;
-    color: var(--ink);
-    padding: 24px;
-}
-
-dialog::backdrop {
-    background: #193d3855;
-    backdrop-filter: blur(2px);
-}
-
-dialog p {
-    color: var(--muted);
-    font-size: 15px;
-    margin: 10px 0 18px;
-}
-
-dialog form {
-    justify-content: flex-end;
-}
-
-dialog button {
-    padding: 0 18px;
-}
-
-body:has(dialog[open]) .overlay {
-    visibility: hidden;
-}
-
-#mapDialog {
-    width: min(610px, 100% - 20px);
-}
-
-.map-modes {
-    margin: 16px 0;
-    display: flex;
-    padding: 4px;
-    border-radius: 12px;
-    background: #edf3ef;
-}
-
-.map-modes button {
-    flex: 1;
-    min-height: 38px;
-    border: none;
-    border-radius: 9px;
-    color: var(--muted);
-    background: transparent;
-}
-
-.map-modes button[aria-pressed=true] {
-    background: white;
-    color: var(--teal-dark);
-    box-shadow: 0 1px 5px #194c3820;
-}
-
-#mapList:not([hidden]) {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-}
-
-#mapList button {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    text-align: left;
-    gap: 0;
-    padding: 8px 10px;
-}
-
-#mapList [aria-pressed=true] {
-    border-color: var(--teal);
-    box-shadow: inset 0 0 0 1px var(--teal);
-    color: var(--teal-dark);
-    background: #f0fbf5;
-}
-
-#mapDialog svg {
-    width: 100%;
-    display: block;
-    background: #edf5e0;
-    border-radius: 7px;
-    margin-bottom: 6px;
-    stroke: #92aa8b;
-    stroke-width: 2;
-}
-
-#mapDialog circle {
-    fill: var(--core);
-    stroke: var(--rim);
-    stroke-width: 1.5;
-}
-
-#mapDialog small, #mapHint, #randomSummary {
-    color: var(--muted);
-    font-weight: 500;
-    font-size: 13px;
-}
-
-#randomOptions:not([hidden]) {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    gap: 12px 20px;
-}
-
-.map-fields {
-    display: grid;
-    grid-template-columns: 1.5fr minmax(96px, 1fr);
-    align-items: end;
-    gap: 10px;
-    color: var(--muted);
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.map-fields input, .map-fields select {
-    width: 100%;
-    min-height: 42px;
-    margin-top: 4px;
-    padding: 5px 8px;
-    border: 1px solid #bed8d0;
-    border-radius: 9px;
-    background: white;
-    color: var(--ink);
-    font-size: 16px;
-}
-
-.map-fields button, #fallback {
-    min-height: 42px;
-    color: var(--teal-dark);
-    background: var(--surface-strong);
-}
-
-.map-fields label, .map-preview {
-    min-width: 0;
-}
-
-.density-field, #replayHint {
-    grid-column: 1 / -1;
-}
-
-#mapError {
-    color: #a12242;
-    margin: 0;
-}
-
-#fallback {
-    margin-top: 10px;
-    width: 100%;
-}
-
-#mapDialog circle.spawn {
-    stroke: white;
-    stroke-width: 2.5;
-    filter: drop-shadow(0 0 2px var(--rim));
-}
-
-#sidePicker {
-    margin-top: 12px;
-    font-size: 14px;
-}
-
-.side-heading, #playerSides {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-}
-
-#presetSides {
-    border: 1px solid #bed8d0;
-    border-radius: 8px;
-    background: white;
-    color: var(--ink);
-    padding: 5px 8px;
-}
-
-#playerSides {
-    margin-top: 7px;
-}
-
-#playerSides button {
-    flex: 1;
-    min-width: 0;
-    min-height: 40px;
-    padding: 0 2px;
-    gap: 5px;
-    font-size: 14px;
-    white-space: nowrap;
-    color: var(--rim);
-}
-
-#playerSides button::before {
-    content: "";
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--core);
-}
-
-#playerSides [aria-pressed=true] {
-    border-color: var(--rim);
-    box-shadow: inset 0 0 0 1px var(--rim);
-    background: color-mix(in srgb, var(--core) 12%, white);
-}
-
-#mapDialog form {
-    margin-top: 18px;
-}
-
-#mapHint {
-    margin-right: auto;
-}
-
-#mapDialog form button {
-    flex: none;
-}
-
-.presets, .timing {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: 10px;
-}
-
-.presets {
-    grid-template-columns: repeat(3, 1fr);
-    margin-top: 8px;
-}
-
-.presets button {
-    padding: 0 6px;
-}
-
-.timing {
-    margin-top: 12px;
-    align-items: center;
-    font-weight: 650;
-}
-
-.timing output, .timing span:last-child {
-    justify-self: end;
-}
-
-.timing output {
-    padding: 1px 10px;
-    background: var(--surface-strong);
-    border-radius: 8px;
-    color: var(--teal-dark);
-}
-
-.timing-slider {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    grid-column: 1 / -1;
-    margin-top: 3px;
-}
-
-.timing-slider button {
-    flex: none;
-    width: 36px;
-    min-height: 36px;
-    padding: 0;
-    font-size: 20px;
-    line-height: 1;
-    color: var(--teal-dark);
-}
-
-.timing input {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    margin: 0;
-    accent-color: var(--teal);
-    cursor: pointer;
-}
-
-.timing input:focus-visible {
-    outline-offset: -2px;
-    border-radius: 10px;
-}
-
-.timing span {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--muted);
-}
-
-#paceDialog p {
-    font-size: 14px;
-    margin: 6px 0 14px;
-}
-
-#strategyHint {
-    text-wrap: balance;
-}
-
-#commandHint {
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--line);
 }
