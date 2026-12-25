@@ -14,4 +14,4 @@
 - 显式设置 `directed: false`。[Prim](https://github.com/dagrejs/graphlib/blob/v4.0.5/lib/alg/prim.ts) 返回的图只取边集合，按两端点从原图恢复无向边和权重。
 - [Dijkstra](https://github.com/dagrejs/graphlib/blob/v4.0.5/lib/alg/dijkstra.ts) 显式用 `nodeEdges` 遍历两个方向，避免反向路径缺失。
 
-对战脚本和[依赖测试](../../../tests/helpers/node-wars-libraries.js)共用 [Node.js 加载器](../../../scripts/lib/node-wars-libraries.js)，通过 `vm` 运行同一份浏览器文件。[浏览器流程](../../../tests/browser/node-wars-flow.mjs)核对版本、三角剖分、种子序列和双向最短路。
+联机服务器、对战脚本和[地图测试](../../../tests/unit/node-wars-maps.test.js)共用 [Node.js 加载器](../src/libraries.js)，通过 `vm` 运行与浏览器相同的依赖文件。

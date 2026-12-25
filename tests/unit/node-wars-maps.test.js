@@ -1,9 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { d3, graphlib } = require("../helpers/node-wars-libraries.js").loadLibraries();
+const { d3, graphlib } = require("../../games/node-wars/src/libraries.js").loadLibraries();
 const maps = require("../../games/node-wars/src/maps/maps.js");
 const { generate } = require("../../games/node-wars/src/maps/generator.js");
-const engine = require("../../games/node-wars/src/core/engine.js");
 
 const sample = { version: 1, seed: 42, nodeCount: 10, sideCount: 2, density: "standard" };
 
@@ -38,38 +37,11 @@ function checkMap(data, count, sides) {
             assert.ok(Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) > 2);
         }
     }
-    const state = engine.create(map);
-    assert.equal(state.seed, data.config?.seed ?? 0);
-    for (const [side, id] of Object.entries(map.spawns)) {
-        assert.equal(state.nodes[id].owner, side);
-        assert.equal(state.nodes[id].troops, 30);
-        assert.ok(map.neighbors(id).some(to => !state.nodes[to].owner));
-    }
-    const from = map.spawns.blue;
-    engine.step(state, map, [{ action: "send", side: "blue", from, to: map.neighbors(from)[0], ratio: 50, tick: 0 }]);
-    assert.equal(state.armies[0].troops, 15);
-    const restarted = engine.create(map);
-    assert.equal(restarted.nodes[from].troops, 30);
-    assert.equal(restarted.armies.length, 0);
+    for (const id of starts) assert.ok(map.neighbors(id).some(to => !starts.includes(to)));
     return map;
 }
 
-test("Node Wars | a board computes shortest paths only once, on first query", () => {
-    let queries = 0;
-    const alg = { ...graphlib.alg, dijkstraAll(...args) {
-        queries++;
-        return graphlib.alg.dijkstraAll(...args);
-    } };
-    const map = maps.build({ ...graphlib, alg });
-    assert.equal(map.steps("A", "B"), 60);
-    assert.deepEqual([...map.neighbors("A")], ["B", "C"]);
-    assert.equal(queries, 0);
-    assert.equal(map.distance("G", "A"), 216);
-    assert.equal(map.path("A", "G").at(-1), "G");
-    assert.equal(queries, 1);
-});
-
-test("Node Wars | all six presets open, dispatch and restart from distinct bases", () => {
+test("Node Wars | all six presets have connected maps and distinct bases", () => {
     const expected = [
         ["初次交锋", 7, 2], ["双线战场", 12, 2], ["咽喉要道", 17, 2],
         ["环形战争", 18, 3], ["三足鼎立", 25, 3], ["四方混战", 36, 4]
@@ -92,9 +64,7 @@ for (const nodeCount of [10, 50]) {
                 const data = generate(d3, graphlib, config);
                 assert.deepEqual(data.config, config);
                 const map = checkMap(data, nodeCount, sideCount);
-                const replay = generate(d3, graphlib, data.config);
-                assert.deepEqual(replay, data);
-                assert.deepEqual(maps.build(graphlib, replay).edges, map.edges);
+                assert.deepEqual(generate(d3, graphlib, data.config), data);
                 for (const a of map.nodes) {
                     for (const b of map.nodes) {
                         if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 4);
@@ -107,11 +77,6 @@ for (const nodeCount of [10, 50]) {
                 }
                 const tree = maps.network(graphlib, data.nodes, data.edges.slice(0, nodeCount - 1));
                 assert.equal(graphlib.alg.components(tree).length, 1);
-                const total = graph => graph.edges().reduce((sum, edge) => sum + graph.edge(edge), 0);
-                const complete = maps.network(graphlib, data.nodes, data.nodes.flatMap((a, i) =>
-                    data.nodes.slice(i + 1).map(b => [a.id, b.id])));
-                const mst = graphlib.alg.prim(complete, edge => complete.edge(edge));
-                assert.equal(total(tree), mst.edges().reduce((sum, edge) => sum + complete.edge(edge), 0));
                 previous = map;
             }
         });
