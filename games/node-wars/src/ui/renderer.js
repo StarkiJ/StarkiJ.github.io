@@ -40,7 +40,7 @@
         const marches = layer.append("g").attr("class", "marches");
         let batches = marches.selectAll(".army");
         const points = layer.append("g").selectAll("g").data(map.nodes, d => d.id).join("g")
-            .attr("data-node", d => d.id).attr("role", "button").attr("tabindex", 0);
+            .attr("data-node", d => d.id);
         const shapes = points.append("g").attr("class", "shape");
         shapes.append("circle").attr("r", 60).attr("class", "hit");
         shapes.append("circle").attr("r", 51).attr("class", "impact");
@@ -146,7 +146,7 @@
             const continuous = mode === "supply";
             const locked = paused || !!state.result;
             board.attr("inert", locked ? "" : null);
-            points.attr("tabindex", locked ? -1 : 0);
+            points.attr("tabindex", locked ? -1 : 0).attr("role", state.spectator ? "img" : "button");
             d3.select(".viewport-tools").property("inert", locked);
             updateArmies(state.armies);
             updateSupplies(state);
@@ -181,7 +181,7 @@
                 .classed("combat", d => !!reports.get(d.id)?.combat)
                 .classed("target", d => targets.includes(d.id))
                 .classed("aimed", d => d.id === target)
-                .attr("aria-pressed", d => d.id === selected)
+                .attr("aria-pressed", d => state.spectator ? null : d.id === selected)
                 .attr("aria-description", d => reports.get(d.id)?.text ?? null)
                 .attr("aria-label", ({ id }) => {
                     const node = state.nodes[id];

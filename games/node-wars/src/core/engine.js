@@ -13,7 +13,16 @@
             Object.assign(nodes[id], { owner, troops: 30 });
         }
         return { tick: 0, seed, spectator, sides: Object.keys(map.spawns), nodes, armies: [], nextId: 1,
+            bluePeak: { nodes: 1, troops: nodes[map.spawns.blue].troops },
             lastCapture: 0, contests: {}, result: null };
+    }
+
+    function spectate(state) {
+        if (!rules.canSpectate(state)) return false;
+        state.defeatTick = state.tick;
+        state.spectator = true;
+        state.result = null;
+        return true;
     }
 
     function depart(state, army, events) {
@@ -142,12 +151,16 @@
         }
 
         state.tick++;
-        state.result = rules.outcome(state);
+        // Sample after all battles, including ticks skipped by the display at higher speeds.
+        const stats = rules.statistics(state);
+        state.bluePeak.nodes = Math.max(state.bluePeak.nodes, stats.blue.nodes);
+        state.bluePeak.troops = Math.max(state.bluePeak.troops, stats.blue.troops);
+        state.result = rules.outcome(state, stats);
         if (state.result) events.push({ type: "end", result: state.result });
         return events;
     }
 
-    const engine = { create, step };
+    const engine = { create, step, spectate };
     if (commonJs) module.exports = engine;
     else NodeWars.engine = engine;
 })();

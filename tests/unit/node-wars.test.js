@@ -204,6 +204,7 @@ test("Node Wars | elimination with neutrals ends play and rejects further orders
     advance(state, 1);
     assert.equal(state.result, "defeat");
     const snapshot = structuredClone(state);
+    assert.equal(engine.spectate(state), false);
     assert.deepEqual(advance(state, 1, [send("G", "F", 50, "orange", 1)]), []);
     assert.deepEqual(state, snapshot);
 });
@@ -541,7 +542,43 @@ test("Node Wars | the last player army can be eliminated on a road while a third
         const events = advance(state, 1, [], board);
         assert.deepEqual(events.map(e => e.type), survivor ? ["intercept", "produce", "end"] : ["intercept", "end"]);
         assert.equal(state.result, survivor ? "defeat" : "draw");
+        assert.equal(engine.spectate(state), false);
     }
+});
+
+test("Node Wars | spectating preserves the defeated position and counts opponents still marching", () => {
+    const board = battleMap(3);
+    const state = engine.create(board);
+    assert.equal(engine.spectate(state), false);
+    occupy(state, "D", null, 0);
+    incoming(state, "orange", "B", "A", 30);
+    incoming(state, "purple", "E", "G", 30, 2);
+    advance(state, 1, [], board);
+    assert.equal(state.result, "defeat");
+    const stopped = structuredClone(state);
+    advance(state, 5, [], board);
+    assert.deepEqual(state, stopped);
+    assert.equal(engine.spectate(state), true);
+    assert.equal(engine.spectate(state), false);
+    assert.deepEqual(state, { ...stopped, result: null, spectator: true, defeatTick: 1 });
+    const endings = advance(state, 5, [], board).filter(event => event.type === "end");
+    assert.deepEqual(endings, [{ type: "end", result: "draw" }]);
+    assert.equal(state.tick, 2);
+    assert.equal(engine.spectate(state), false);
+});
+
+test("Node Wars | player peaks include marching troops and survive elimination", () => {
+    const state = engine.create(map);
+    advance(state, 30, [send("A", "B", 100)]);
+    assert.deepEqual(state.bluePeak, { nodes: 1, troops: 31 });
+    advance(state, 30);
+    assert.deepEqual(state.bluePeak, { nodes: 2, troops: 32 });
+    incoming(state, "orange", "C", "A", 10, 61);
+    incoming(state, "orange", "D", "B", 35, 61);
+    advance(state, 1);
+    assert.equal(state.result, "defeat");
+    assert.deepEqual(state.bluePeak, { nodes: 2, troops: 32 });
+    assert.deepEqual(engine.create(map).bluePeak, { nodes: 1, troops: 30 });
 });
 
 test("Node Wars | recorded three- and four-side battles preserve supply cut and elimination timing", () => {

@@ -93,7 +93,8 @@
             svg.setPointerCapture(event.pointerId);
             if (contacts.size >= 2) return beginPinch();
             if (!event.isPrimary) return;
-            const from = nodeId(event.target);
+            // Spectators can start panning even on top of a node.
+            const from = getState().spectator ? null : nodeId(event.target);
             const picking = !ui.selected && friendly(from);
             pointer = {
                 from, picking, x: event.clientX, y: event.clientY, anchor: viewport.local(point),
@@ -170,7 +171,7 @@
         }).on("focusout", () => {
             if (!contacts.size && ui.target) preview(null);
         }).on("keydown", event => {
-            if (locked() || contacts.size || event.repeat || !["Enter", " "].includes(event.key)) return;
+            if (locked() || getState().spectator || contacts.size || event.repeat || !["Enter", " "].includes(event.key)) return;
             event.preventDefault();
             choose(nodeId(event.target));
         });
@@ -181,7 +182,9 @@
             if (id === "fitMap") viewport.reset();
             else {
                 const factor = map.id === NodeWars.maps.firstMap.id ? 1.25 : 1.5;
-                viewport.zoomAt(id === "zoomIn" ? factor : 1 / factor, view.position(ui.selected ?? map.spawns.blue));
+                const scale = id === "zoomIn" ? factor : 1 / factor;
+                if (getState().spectator) viewport.zoom(scale);
+                else viewport.zoomAt(scale, view.position(ui.selected ?? map.spawns.blue));
             }
         });
         d3.select(window).on("pointerdown.nodeWars", event => {
@@ -191,7 +194,7 @@
         });
 
         function setMode(mode) {
-            if (locked()) return;
+            if (locked() || getState().spectator) return;
             ui.mode = mode;
             if (mode !== "supply") rememberRatio(mode);
             ui.message = "";

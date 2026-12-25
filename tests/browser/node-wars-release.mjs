@@ -72,6 +72,7 @@ export async function runRelease(controls) {
     await runLayouts(tools);
     await runDenseMap(tools);
     await runBattles(tools);
+    await runSpectating(tools);
     await runOffline(tools);
 }
 
@@ -444,9 +445,57 @@ async function runBattles({ client, read, visit, mouse, restart }) {
         assert.equal(await read("objectiveText.textContent"), "全图已占，敌军在途");
         await read("frameBy(5000)");
         assert.deepEqual(await read("[game.tick, headline.textContent, document.querySelectorAll('.army').length]"), [30, "胜利", 1]);
+        assert.ok(await read("spectate.hidden && peakNodes.textContent === '7 / 7'"));
+        assert.doesNotMatch(await read("summary.textContent"), /易主|共损|拦截/);
         await restart();
     }
     await client.send("Emulation.setEmulatedMedia", { features: [] });
+}
+
+async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
+    await visit();
+    await read("sideCount.value = '3'; sideCount.dispatchEvent(new Event('change')); supply.click(); speed.click()");
+    await mouse("A", "B");
+    // Real AI with a continuous A → B route. The first frame runs past both possible endings.
+    await read("frameBy(90000); frameBy(5000)");
+    assert.deepEqual(await read("[game.tick, headline.textContent, resultTime.textContent, peakNodes.textContent, peakTroops.textContent]"),
+        [3306, "失败", "01:50", "2 / 7", "100"]);
+    assert.match(await read("resultDetail.textContent"), /橙方、紫方仍在交战/);
+    assert.doesNotMatch(await read("summary.textContent"), /易主|共损|断线/);
+    assert.ok(await read("!spectate.hidden && document.activeElement === spectate"));
+    await metrics(320, 640);
+    await wait("board.viewBox.baseVal.height === 646");
+    assert.ok(await read(`[otherMap, resume, spectate].every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth &&
+            button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })`));
+    await key("Enter");
+    assert.deepEqual(await read("[phase.textContent, timer.textContent, speed.textContent, overlay.hidden, game.tick]"),
+        ["观战中", "01:50", "2×", true, 3306]);
+    await key("4");
+    await mouse("A", "B");
+    await read("zoomIn.click(); frameBy(500)");
+    assert.ok(await read(`board.classList.contains('zoomed') && !speed.disabled && !pause.disabled && supply.disabled &&
+        !document.querySelector('#ratios button:enabled, .selected, .aim.visible, .army.blue')`));
+    await read("pause.click(); frameBy(5000)");
+    assert.deepEqual(await read("[game.tick, headline.textContent, resume.textContent, summary.hidden]"),
+        [3336, "观战已暂停", "继续观战", true]);
+    await read("resume.click(); speed.click(); frameBy(30000)");
+    assert.deepEqual(await read("[game.tick, headline.textContent, resultTime.textContent, spectate.hidden]"),
+        [3810, "橙方获胜", "02:07", true]);
+    assert.match(await read("resultDetail.textContent"), /我方于 01:50 出局/);
+    await metrics(1440, 1000);
+    await wait("board.viewBox.baseVal.height === 480");
+    await read("resume.click()");
+    await wait(clean);
+    assert.ok(await read(`!supply.disabled && document.querySelector('#ratios [aria-pressed=true]').textContent === '50%'`));
+    // With just one manual order, purple falls first. A three-way start alone is insufficient.
+    await mouse("A", "B");
+    await read("frameBy(60000)");
+    assert.deepEqual(await read("[game.spectator, headline.textContent, spectate.hidden, peakTroops.textContent]"),
+        [false, "失败", true, "53"]);
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
 }
 
 async function runOffline({ client, read, wait, mouse, key, visit, restart, initial }) {

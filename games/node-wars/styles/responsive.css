@@ -180,12 +180,30 @@
         margin-top: 0;
     }
 
-    .overlay-panel {
-        padding: 16px;
+    .overlay-panel, .overlay-panel:has(#summary:not([hidden])) {
+        padding: 16px 12px;
     }
 
-    .result-actions button {
-        padding-inline: 10px;
+    #resultDetail, .result-actions button {
+        font-size: 14px;
+    }
+
+    #summary dl {
+        padding: 10px 0;
+        margin-top: 12px;
+    }
+
+    #summary dt {
+        font-size: 12px;
+    }
+
+    #summary dd {
+        font-size: 17px;
+    }
+
+    .result-actions {
+        margin-top: 12px;
+        gap: 6px;
     }
 
     .actions {

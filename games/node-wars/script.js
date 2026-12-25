@@ -17,6 +17,7 @@
     const confirmRestart = document.getElementById("confirmRestart");
     const speed = document.getElementById("speed");
     const resume = document.getElementById("resume");
+    const spectate = document.getElementById("spectate");
     const pauseButton = document.getElementById("pause");
     const clock = NodeWars.clock.create(step, render);
     let mapData;
@@ -49,7 +50,7 @@
             action, side: "blue", from, to,
             tick: state.tick, sequence: pending.length
         };
-        if (ui.paused || state.result) return false;
+        if (ui.paused || state.result || state.spectator) return false;
         if (action === "send") {
             order.ratio = ui.mode;
             const army = rules.dispatch(state, map, order);
@@ -90,7 +91,7 @@
         if (changed) view.update(state, ui);
         changed = false;
         view.animate(state, fraction);
-        if (state.result) resume.focus();
+        if (state.result) (spectate.hidden ? resume : spectate).focus();
     }
 
     function showSpeed() {
@@ -193,10 +194,10 @@
     paceDialog.oninput = previewPace;
     aiPace.onclick = () => {
         fillPace(settings.pace);
-        document.getElementById("paceHint").textContent = state.result
+        document.getElementById("paceHint").textContent = state.result && !rules.canSpectate(state)
             ? "设置将在下一局生效。"
             : state.tick > schedule.first
-                ? "修改间隔后，从继续对战时重新计时。开局等待从下一局生效。"
+                ? "修改间隔后，从恢复对局时重新计时。开局等待从下一局生效。"
                 : "从你首次派兵或设好路线起计时。每台电脑每次最多派一批兵。";
         openDialog(paceDialog);
     };
@@ -209,6 +210,14 @@
     resume.onclick = () => {
         if (state.result) restart();
         else pause(false);
+        pauseButton.focus();
+    };
+    spectate.onclick = () => {
+        if (!engine.spectate(state)) return;
+        ui.notice = null;
+        view.viewport.reset();
+        draw();
+        clock.start();
         pauseButton.focus();
     };
     function requestRestart() {

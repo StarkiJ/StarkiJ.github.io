@@ -94,19 +94,27 @@
         return stats;
     }
 
-    function outcome(state) {
-        const stats = statistics(state);
+    function alive(side) {
+        return side.nodes > 0 || side.troops > 0;
+    }
+
+    function canSpectate(state, stats = statistics(state)) {
+        return state.result === "defeat" && Object.values(stats).filter(alive).length >= 2;
+    }
+
+    function outcome(state, stats = statistics(state)) {
         const count = Object.keys(state.nodes).length;
         const winner = state.sides.find(side => stats[side].nodes === count &&
             state.armies.every(army => army.side === side));
-        if (!Object.values(stats).some(side => side.nodes || side.troops)) return "draw";
+        if (!Object.values(stats).some(alive)) return "draw";
         // A spectator keeps watching the remaining computers after blue falls.
         if (state.spectator) return winner ?? null;
         if (winner === "blue") return "victory";
-        return stats.blue.nodes || stats.blue.troops ? null : "defeat";
+        return alive(stats.blue) ? null : "defeat";
     }
 
-    const rules = { HZ, LIMIT, RATIOS, sendCount, dispatch, supplyError, producing, production, resolve, statistics, outcome };
+    const rules = { HZ, LIMIT, RATIOS, sendCount, dispatch, supplyError, producing, production, resolve,
+        statistics, alive, canSpectate, outcome };
     if (typeof module === "object" && module.exports) module.exports = rules;
     else (globalThis.NodeWars ??= {}).rules = rules;
 })();
