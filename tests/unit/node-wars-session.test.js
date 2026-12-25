@@ -99,7 +99,7 @@ test("Node Wars | mid-frame toggles and pause preserve fractional time, supply a
     assert.deepEqual(departures, [[30, 15], [60, 16], [90, 1], [120, 1], [150, 1]]);
 });
 
-for (const [level, end] of [["normal", 7235], ["hard", 4115]]) {
+for (const [level, end] of [["normal", 9395], ["hard", 3005]]) {
     test("Node Wars | triad 1× and 2× agree at every step and end once on " + level, () => {
         const map = maps.build(libs.graphlib, maps.presets.find(m => m.id === "triad"));
         const [a, b] = [engine.create(map), engine.create(map)];

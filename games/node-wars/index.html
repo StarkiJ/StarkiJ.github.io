@@ -241,8 +241,8 @@
         <h3>电脑策略</h3>
         <div class="presets" role="group" aria-label="电脑策略" aria-describedby="strategyHint">
             <button type="button" data-pace="easy" data-hint="优先占领附近的中立节点，兵力占优时再进攻。">简单</button>
-            <button type="button" data-pace="normal" data-hint="预判援军抵达时间，优先救援即将失守的节点。">普通</button>
-            <button type="button" data-pace="hard" data-hint="出兵前先评估留守兵力，从多个节点分批集火。">困难</button>
+            <button type="button" data-pace="normal" data-hint="优先救援危急节点，留足守军后从多点集火。">普通</button>
+            <button type="button" data-pace="hard" data-hint="从后方持续派兵支援前线，遇到威胁及时停派。">困难</button>
         </div>
         <p id="strategyHint" aria-live="polite"></p>
         <div class="timing">
@@ -279,7 +279,7 @@
         <p>失去全部据点和在途部队后，你将被淘汰。如果还有至少两方电脑在交战，可点「继续观战」，用暂停、倍速和缩放查看战局。</p>
         <h3>选图与对局设置</h3>
         <p>点顶部地图名选图。「初次交锋」可切换方数。确认随机图后可收藏地址重玩。</p>
-        <p>点战况栏左上角的策略按钮，分别设置电脑策略、开局等待和决策间隔。</p>
+        <p>点战况栏左上角的策略按钮，分别设置电脑策略、开局等待和决策间隔。困难电脑会从安全的后方向前线持续派兵，补给线用对应阵营的颜色标示。</p>
         <p>开局等待为 0 秒时，电脑与你同时行动。决策间隔为 0 秒时，电脑每个游戏步都能决策（每秒 30 步），发令仍受全局指令间隔限制。</p>
         <p>手动派兵、设线和改线共用全局指令间隔，默认 0.2 游戏秒，各方独立计时。滑到最左端可关闭限制。</p>
         <p>冷却时可以选点，自动出兵和停派照常。过早发出的指令不会排队，冷却结束后再点目标即可。</p>

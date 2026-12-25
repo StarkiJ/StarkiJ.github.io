@@ -70,6 +70,7 @@ export async function runRelease(controls) {
     await runKeyboard(tools);
     await runCommandInterval(tools);
     await runTimingControls(tools);
+    await runHardSupply(tools);
     await runPreferences(tools);
     await runLayouts(tools);
     await runDenseMap(tools);
@@ -383,6 +384,33 @@ async function runTimingControls({ read, wait, mouse, visit, restart }) {
     await wait(clean);
 }
 
+async function runHardSupply({ read, wait, key, mouse, visit }) {
+    await read(`aiPace.click(); document.querySelector('[data-pace=hard]').click();
+        aiInterval.value = 0.5; paceDialog.querySelector('.primary').click()`);
+    await wait(clean + " && aiPace.textContent.includes('困难')");
+    await visit();
+    await wait(clean);
+    assert.match(await read("aiPace.title"), /困难.*决策间隔 0.5 秒/);
+    await key("5");
+    await mouse("A", "B");
+    await read("frameBy(4100)");
+    assert.ok(await read("game.nodes.A.supply && game.nodes.G.supply && !stopSupply.checkVisibility()"));
+    assert.ok(await read("!!document.querySelector('.supply-line.orange[data-from=G][data-to=E]')"));
+    assert.doesNotMatch(await read("hint.textContent"), /双击 G/);
+    await read("frameBy(1000)");
+    assert.ok(await read("game.armies.some(a => a.side === 'orange' && a.from === 'G' && a.start === 150)"));
+    await read("aiPace.click(); document.querySelector('[data-pace=normal]').click()");
+    assert.equal(await read("aiInterval.value"), "0.5");
+    await read("paceDialog.querySelector('.primary').click()");
+    await wait("phase.textContent === '对战中' && aiPace.textContent.includes('普通')");
+    await read("frameBy(100)");
+    assert.ok(await read("game.nodes.A.supply && !game.nodes.G.supply && !document.querySelector('.supply-line.orange')"));
+    assert.doesNotMatch(await read("hint.textContent"), /已停止持续派兵/);
+    await read("localStorage.removeItem(NodeWars.preferences.key)");
+    await visit();
+    await wait(clean);
+}
+
 async function runPreferences({ read, wait, key, mouse, restart, visit, url }) {
     const values = `[mapName.textContent, sideCount.value, aiPace.querySelector('span').textContent,
         document.querySelector('#ratios [aria-pressed=true]')?.textContent, speed.textContent]`;
@@ -590,7 +618,7 @@ async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
     // Real AI with a continuous A → C route. The first frame runs past both possible endings.
     await read("frameBy(90000); frameBy(5000)");
     assert.deepEqual(await read("[game.tick, headline.textContent, resultTime.textContent, peakNodes.textContent, peakTroops.textContent]"),
-        [1740, "失败", "00:58", "2 / 7", "76"]);
+        [1560, "失败", "00:52", "2 / 7", "74"]);
     assert.match(await read("resultDetail.textContent"), /橙方、紫方仍在交战/);
     assert.doesNotMatch(await read("summary.textContent"), /易主|共损|断线/);
     assert.ok(await read("!spectate.hidden && document.activeElement === spectate"));
@@ -603,7 +631,7 @@ async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
     })`));
     await key("Enter");
     assert.deepEqual(await read("[phase.textContent, timer.textContent, speed.textContent, overlay.hidden, game.tick]"),
-        ["观战中", "00:58", "2×", true, 1740]);
+        ["观战中", "00:52", "2×", true, 1560]);
     await key("4");
     await mouse("A", "B");
     await read("zoomIn.click(); frameBy(500)");
@@ -611,11 +639,11 @@ async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
         !document.querySelector('#ratios button:enabled, .selected, .aim.visible, .army.blue')`));
     await read("pause.click(); frameBy(5000)");
     assert.deepEqual(await read("[game.tick, headline.textContent, resume.textContent, summary.hidden]"),
-        [1770, "观战已暂停", "继续观战", true]);
+        [1590, "观战已暂停", "继续观战", true]);
     await read("resume.click(); speed.click(); frameBy(30000)");
     assert.deepEqual(await read("[game.tick, headline.textContent, resultTime.textContent, spectate.hidden]"),
-        [2106, "橙方获胜", "01:10", true]);
-    assert.match(await read("resultDetail.textContent"), /我方于 00:58 出局/);
+        [1830, "橙方获胜", "01:01", true]);
+    assert.match(await read("resultDetail.textContent"), /我方于 00:52 出局/);
     await metrics(1440, 1000);
     await wait("board.viewBox.baseVal.height === 480");
     await read("resume.click()");

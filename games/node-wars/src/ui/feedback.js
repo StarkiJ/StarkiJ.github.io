@@ -118,7 +118,7 @@
                     else result = `${names[owner]}增援 +${d3.sum(event.armies, a => a.troops)}`;
                     const priority = (friendly ? 3 : 0) + (losses ? 2 : previous !== owner ? 1 : 0);
                     reports.set(id, { until, loss, combat: !!losses, priority, text: `${id} ${result}${loss}` });
-                } else if (type === "cut") {
+                } else if (type === "cut" && event.side === "blue") {
                     const loss = reports.get(from).loss;
                     reports.set(from, { until: until + HZ * speed, priority: 6, combat: true,
                         text: `起点失守 ${from} → ${to} 断线${loss}` });

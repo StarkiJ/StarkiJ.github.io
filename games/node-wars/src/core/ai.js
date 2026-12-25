@@ -2,7 +2,7 @@
     "use strict";
 
     const commonJs = typeof module === "object" && module.exports;
-    const { HZ, LIMIT, commandWait, sendCount, production, resolve } = commonJs ? require("./rules.js") : NodeWars.rules;
+    const { HZ, LIMIT, commandWait, sendCount, production, resolve, supplyError } = commonJs ? require("./rules.js") : NodeWars.rules;
     const defaultPace = { first: 0, interval: HZ, level: "normal" };
     // Headless benchmarks use fixed timings independent of the game's defaults.
     const paces = {
@@ -18,6 +18,17 @@
         return { ...next, first: current.first, start };
     }
 
+    function safeRear(state, map, side, from) {
+        return map.neighbors(from).every(id => state.nodes[id].owner === side) &&
+            !state.armies.some(a => a.to === from && a.side !== side);
+    }
+
+    function stopSupplies(state, side, keep = () => false) {
+        return Object.values(state.nodes)
+            .filter(n => n.owner === side && n.supply && !keep(n.id))
+            .map(n => ({ action: "stop", tick: state.tick, sequence: -1, side, from: n.id }));
+    }
+
     function decide(state, map, schedule = defaultPace, sides) {
         const { first, start = first } = schedule;
         // Zero removes the extra delay. A simulation step is the smallest decision window.
@@ -26,6 +37,10 @@
         const computers = sides ?? state.sides.filter(side => side !== "blue");
         const orders = [];
         for (const side of computers) {
+            // Stop exposed routes before this tick's automatic departures, even during cooldown.
+            if (schedule.level === "hard") {
+                orders.push(...stopSupplies(state, side, from => safeRear(state, map, side, from)));
+            }
             if (commandWait(state, side)) continue;
             const order = decideFor(state, map, side, interval, schedule.level);
             if (order) orders.push(order);
@@ -66,7 +81,7 @@
 
     // Multi-source Dijkstra on friendly roads. Each rear post serves the closest
     // requesting front. Rebuild after every turn so captured relays cannot be used.
-    function reinforce(posts, map, offer) {
+    function reinforce(posts, map, offer, continuous) {
         const open = new Set();
         for (const post of posts.values()) {
             if (post.need > 0) {
@@ -89,21 +104,25 @@
             }
         }
         for (const post of posts.values()) {
-            if (!post.next || post.troops < 6 || post.support || !post.ratios.length) continue;
+            if (!post.next || !post.ratios.length) continue;
+            // Existing lines leave only one soldier behind. Don't wait for six to reroute them.
+            if (post.troops < 6 && !(continuous && post.supply)) continue;
+            // Continuous relays can forward troops even while the next batch is on the road.
+            if (!continuous && (post.support || post.next.support)) continue;
             let need = post.front.need;
             for (let p = post.next; p !== post.front; p = p.next) {
                 // In transit to a relay is reserved, never spendable there until arrival.
                 need -= p.support + Math.max(0, p.troops - 5);
             }
-            if (need <= 0 || post.next.support) continue;
+            if (need <= 0) continue;
             const ratio = post.ratios.findLast(r => sendCount(post.troops, r) >= need) ?? post.ratios[0];
             const useful = Math.min(need, sendCount(post.troops, ratio));
             const pressure = post.troops >= LIMIT ? 20 : 0;
-            offer(post.id, post.next.id, ratio, 60 + Math.min(80, useful) + pressure - post.distance / HZ);
+            offer(post.id, post.next.id, ratio, 60 + Math.min(80, useful) + pressure - post.distance / HZ, continuous);
         }
     }
 
-    function assessPosts(state, map, side, hard, arrivals) {
+    function assessPosts(state, map, side, easy, arrivals) {
         const { nodes } = state;
         const posts = new Map();
         for (const node of Object.values(nodes)) {
@@ -117,9 +136,9 @@
             // Try smaller legal sends if a sortie would expose the origin.
             const ratios = troops < 2 ? [] : [75, 50, 25].filter(ratio => {
                 const remaining = troops - sendCount(troops, ratio);
-                return !hard || !waves.length || predict(state, { ...node, troops: remaining }, waves).lost === Infinity;
+                return easy || !waves.length || predict(state, { ...node, troops: remaining }, waves).lost === Infinity;
             });
-            posts.set(id, { id, troops, neighbors, border, support, lost, ratios, distance: Infinity, need: 0 });
+            posts.set(id, { id, troops, supply: node.supply, neighbors, border, support, lost, ratios, distance: Infinity, need: 0 });
         }
         return posts;
     }
@@ -153,14 +172,23 @@
         const patience = preference(seed, side, Math.floor(tick / (60 * HZ)), "rally");
         let best = null;
         let bestScore = 0;
-        function offer(from, to, ratio, score) {
+        function offer(from, to, ratio, score, continuous = false) {
             score += bias(from + ":" + to) * (stalled ? 12 : 0.25);
             if (score <= bestScore) return;
+            const order = { tick, sequence: 0, side, from, to };
+            if (continuous && safeRear(state, map, side, from)) {
+                // Keep the current cadence. A redundant route must not crowd out another move.
+                order.action = "supply";
+                if (nodes[from].supply?.to === to || supplyError(state, map, order)) return;
+            } else {
+                order.action = "send";
+                order.ratio = ratio;
+            }
             bestScore = score;
-            best = { action: "send", tick, sequence: 0, side, from, to, ratio };
+            best = order;
         }
 
-        const posts = assessPosts(state, map, side, hard, arrivals);
+        const posts = assessPosts(state, map, side, easy, arrivals);
         const joint = new Map();
         for (const post of posts.values()) {
             const { id: from, troops, neighbors, ratios } = post;
@@ -202,7 +230,8 @@
                 if (!ratio) continue;
                 if (misses >= 2 && tick - record.tick < (2 + bias(to) * 6) * HZ && strength <= rival + 5) continue;
                 const regroup = volatile && strength < defenders + reserve;
-                if (regroup && !stalled && !backed && post.lost === Infinity) continue;
+                // On hard, keep contested targets as a fallback without prioritizing follow-up attacks.
+                if (regroup && !hard && !stalled && !backed && post.lost === Infinity) continue;
                 const penalty = Math.min(3, misses) * 55 + (regroup ? 190 : 0);
                 const value = (easy ? 0 : neighborsOfTarget.length * 2) - steps / HZ - penalty;
                 if (!target.owner && !backed) {
@@ -212,13 +241,14 @@
                     const risk = easy ? 0 : Math.min(80, Math.max(0, rival - strength));
                     offer(from, to, send, 300 + value - risk + Math.min(25, defenders) * 0.2);
                 } else if (strength > defenders) {
-                    offer(from, to, ratio, (backed ? 350 : 220) + Math.min(50, strength - defenders) + value);
-                } else if (hard && !backed) {
+                    const followUp = backed && !(hard && regroup);
+                    offer(from, to, ratio, (followUp ? 350 : 220) + Math.min(50, strength - defenders) + value);
+                } else if (!easy && !backed) {
                     if (!joint.has(to)) joint.set(to, []);
                     joint.get(to).push({ from, ratio, troops: strength, side, arrival });
                 }
                 // Full opposing fronts cannot break through by waiting for more production.
-                if (stalled && target.owner && !backed && !post.support && strength >= defenders * 0.6) {
+                if (stalled && target.owner && !backed && (!post.support || hard) && strength >= defenders * 0.6) {
                     offer(from, to, ratio, 160 + value + 30 * strength / (defenders + 1));
                 }
             }
@@ -240,11 +270,11 @@
                 }
             }
         }
-        reinforce(posts, map, offer);
+        reinforce(posts, map, offer, hard);
         return best;
     }
 
-    const ai = { defaultPace, paces, reschedule, decide };
+    const ai = { defaultPace, paces, reschedule, decide, stopSupplies };
     if (commonJs) module.exports = ai;
     else NodeWars.ai = ai;
 })();

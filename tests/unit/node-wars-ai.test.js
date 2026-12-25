@@ -19,8 +19,11 @@ function orders(state, map, level) {
     // Compare strategies on precisely the same decision clock.
     const result = ai.decide(state, map, { first: 30, interval: 30, level });
     assert.deepEqual(state, snapshot);
-    assert.ok(result.length <= 1);
-    for (const order of result) assert.ok(rules.dispatch(state, map, order));
+    assert.ok(result.filter(o => o.action !== "stop").length <= 1);
+    for (const order of result) {
+        if (order.action === "send") assert.ok(rules.dispatch(state, map, order));
+        else assert.equal(rules.supplyError(state, map, order), null);
+    }
     return result;
 }
 
@@ -30,15 +33,13 @@ for (const level of ["normal", "hard"]) {
         const { state, captures, departures, repeated, summary } = trace;
         assert.deepEqual(runRegression("triad", level), trace);
         assert.equal(state.result, "defeat");
-        assert.equal(summary.ticks, level === "normal" ? 7235 : 4115);
-        assert.equal(repeated, false);
+        assert.equal(summary.ticks, level === "normal" ? 9395 : 3005);
+        // Hard now finishes before the original stalemate probes at 3330 and 3450.
+        if (level === "normal") assert.equal(repeated, false);
         assert.ok(captures.some(e => e.owner && e.id === "Y"));
         assert.ok(captures.some(e => e.owner && e.owner !== "blue" && !"EY".includes(e.id) && e.tick > 398));
-        if (level === "hard") {
-            for (const [side, id] of [["orange", "O"], ["purple", "W"]]) {
-                assert.ok(departures.some(a => a.side === side && a.from === id && a.start > 398));
-                assert.ok(departures.some(a => a.side === side && a.from === id && a.to === "Y"));
-            }
+        for (const [side, id] of [["orange", "O"], ["purple", "W"]]) {
+            assert.ok(departures.some(a => a.side === side && a.from === id && a.start > 398 && a.to === "Y"));
         }
     });
 
@@ -46,14 +47,15 @@ for (const level of ["normal", "hard"]) {
         const { departures, arrivals } = runRegression("line", level);
         let ready = 0;
         for (const [from, to] of ["AB", "BC", "CD"]) {
-            const first = departures.find(a => a.from === from);
+            // A relay can send its small local garrison before the main column arrives.
+            const first = departures.find(a => a.from === from && a.troops > 20);
+            assert.ok(first);
             assert.equal(first.to, to);
             assert.ok(first.start >= ready);
             assert.equal(first.arrival, first.start + 60);
             const received = arrivals.find(a => a.id === first.id);
             assert.equal(received.previous, "orange");
             assert.equal(received.troops, first.troops);
-            assert.ok(received.troops > 20);
             ready = received.arrival;
         }
         assert.ok(ready <= 450);
@@ -154,7 +156,7 @@ test("Node Wars | early or simultaneous relief counts, a late recapture cannot p
     }
 });
 
-test("Node Wars | hard combines two legal waves, budgets production and protects a threatened origin", () => {
+test("Node Wars | normal and hard combine two waves, budget production and protect a threatened origin", () => {
     const map = board({ A: [0, 0], B: [5, 0], C: [10, 0] }, ["AB", "BC"], "B");
     function position(defenders) {
         const state = engine.create(map);
@@ -164,27 +166,34 @@ test("Node Wars | hard combines two legal waves, budgets production and protects
         state.nodes.B.troops = defenders;
         return state;
     }
-    const state = position(18);
-    for (const level of ["easy", "normal"]) assert.deepEqual(orders(state, map, level), []);
-    // Even the second wave cannot cover the 3 soldiers produced by its arrival.
-    assert.deepEqual(orders(position(23), map, "hard"), []);
-    const sent = [];
-    while (state.tick < 120) {
-        const commands = orders(state, map, "hard");
-        sent.push(...commands);
-        engine.step(state, map, commands);
+    assert.deepEqual(orders(position(18), map, "easy"), []);
+    for (const level of ["normal", "hard"]) {
+        // Even the second wave cannot cover the 3 soldiers produced by its arrival.
+        assert.deepEqual(orders(position(23), map, level), []);
+        const close = position(20);
+        assert.equal(orders(close, map, level).length, 1);
+        // A second wave delayed one turn by the command interval would only tie.
+        engine.setCommandInterval(close, 1.5);
+        assert.deepEqual(orders(close, map, level), []);
+        const state = position(18);
+        const sent = [];
+        while (state.tick < 120) {
+            const commands = orders(state, map, level);
+            sent.push(...commands);
+            engine.step(state, map, commands);
+        }
+        assert.deepEqual(sent.map(o => o.tick), [30, 60]);
+        assert.equal(new Set(sent.map(o => o.from)).size, 2);
+        assert.equal(state.nodes.B.owner, "orange");
+        assert.equal(state.nodes.B.troops, 4);
+        const risk = position(18);
+        const from = sent[0].from;
+        risk.armies.push({ side: "blue", from: "B", to: from, troops: 10, arrival: 50, start: -10 });
+        const safer = orders(risk, map, level);
+        assert.ok(!safer.some(o => o.from === from && o.ratio === 75));
+        while (risk.tick < 50) engine.step(risk, map, risk.tick === 30 ? safer : []);
+        assert.equal(risk.nodes[from].owner, "orange");
     }
-    assert.deepEqual(sent.map(o => o.tick), [30, 60]);
-    assert.equal(new Set(sent.map(o => o.from)).size, 2);
-    assert.equal(state.nodes.B.owner, "orange");
-    assert.equal(state.nodes.B.troops, 4);
-    const risk = position(18);
-    const from = sent[0].from;
-    risk.armies.push({ side: "blue", from: "B", to: from, troops: 10, arrival: 50, start: -10 });
-    const safer = orders(risk, map, "hard");
-    assert.ok(!safer.some(o => o.from === from && o.ratio === 75));
-    while (risk.tick < 50) engine.step(risk, map, risk.tick === 30 ? safer : []);
-    assert.equal(risk.nodes[from].owner, "orange");
 });
 
 test("Node Wars | the fastest friendly path changes after a relay falls, or stops when cut off", () => {
@@ -219,6 +228,79 @@ test("Node Wars | requested support excludes what is already marching and what t
     state.nodes.B.troops = 150;
     const [attack] = orders(state, map, "hard");
     assert.deepEqual([attack.from, attack.to], ["B", "C"]);
+});
+
+test("Node Wars | hard builds a supply chain, forwards arriving troops and attacks manually", () => {
+    const { orders, departures, arrivals } = runRegression("line", "hard");
+    const lines = orders.filter(o => o.action === "supply");
+    assert.deepEqual(lines.map(o => o.from + o.to), ["AB", "BC", "CD"]);
+    for (const { from, to, tick } of lines) {
+        const sent = departures.filter(a => a.from === from);
+        assert.ok(sent.length >= 2 && sent.every(a => a.to === to));
+        assert.deepEqual(sent.slice(0, 2).map(a => a.start), [tick + rules.HZ, tick + 2 * rules.HZ]);
+    }
+    assert.ok(arrivals.some(a => a.to === "D" && a.troops >= 99));
+    assert.ok(orders.some(o => o.action === "send" && o.from === "D" && o.to === "E"));
+});
+
+test("Node Wars | only hard automates safe rear transfers and a rescue cannot wait a second", () => {
+    const map = board({ A: [0, 0], B: [5, 0], C: [10, 0] }, ["AB", "BC"], "C");
+    const state = engine.create(map);
+    state.tick = 30;
+    Object.assign(state.nodes.B, { owner: "orange", troops: 5 });
+    for (const level of ["easy", "normal", "hard"]) {
+        const [order] = orders(state, map, level);
+        assert.deepEqual([order.action, order.from, order.to], [level === "hard" ? "supply" : "send", "A", "B"]);
+    }
+    state.nodes.A.supply = { to: "B", next: 60 };
+    assert.deepEqual(orders(state, map, "hard"), []);
+    delete state.nodes.A.supply;
+    state.armies.push({ side: "blue", from: "C", to: "B", troops: 15, start: 30, arrival: 90 });
+    const [rescue] = orders(state, map, "hard");
+    assert.deepEqual([rescue.action, rescue.from, rescue.to], ["send", "A", "B"]);
+});
+
+test("Node Wars | hard reroutes a small relay, never closes a cycle and stops exposed lines during cooldown", () => {
+    const map = board({ A: [0, 0], B: [5, 0], C: [10, 0], D: [15, 0] }, ["AB", "BC", "CD"], "D");
+    const state = engine.create(map, 0, false, 2);
+    state.tick = 30;
+    state.nodes.A.troops = 1;
+    Object.assign(state.nodes.B, { owner: "orange", troops: 2, supply: { to: "A", next: 30 } });
+    Object.assign(state.nodes.C, { owner: "orange", troops: 1, supply: { to: "B", next: 30 } });
+    const blocked = orders(state, map, "hard");
+    assert.deepEqual(blocked.map(o => [o.action, o.from]), [["stop", "C"]]);
+    delete state.nodes.C.supply;
+    const redirect = orders(state, map, "hard");
+    assert.deepEqual(redirect.map(o => [o.action, o.from, o.to]), [["supply", "B", "C"]]);
+    engine.step(state, map, redirect);
+    while (state.tick < 60) engine.step(state, map);
+    assert.equal(state.nodes.B.supply.next, 60);
+    assert.equal(rules.commandWait(state, "orange"), 30);
+    for (const danger of ["inbound", "border", "destination"]) {
+        const risk = structuredClone(state);
+        if (danger === "inbound") risk.armies.push({ side: "blue", from: "A", to: "B", troops: 5, start: 29, arrival: 89 });
+        else risk.nodes[danger === "border" ? "A" : "C"].owner = "blue";
+        const stop = orders(risk, map, "hard");
+        assert.deepEqual(stop.map(o => [o.action, o.from]), [["stop", "B"]]);
+        const events = engine.step(risk, map, stop);
+        assert.equal(events.find(e => e.type === "stop").side, "orange");
+        assert.ok(!events.some(e => e.type === "depart" || e.type === "reject"));
+        assert.equal(risk.lastCommand.orange, 30);
+    }
+});
+
+test("Node Wars | hard supply orders are reproducible with different decision and command intervals", () => {
+    const config = { map: "two-fronts", spectator: true, seed: 17, limit: 3000, commandInterval: 1.5,
+        bots: { blue: "hard", orange: { level: "hard", first: 30, interval: 15 } } };
+    const match = run(config, true);
+    for (const side of ["blue", "orange"]) {
+        const actions = match.orders.filter(o => o.side === side && o.action !== "stop");
+        assert.ok(actions.some(o => o.action === "supply"));
+        assert.ok(actions.every((o, i) => !i || o.tick - actions[i - 1].tick >= 45));
+    }
+    const replay = run({ ...config, bots: {}, orders: match.orders }, true);
+    assert.deepEqual(replay.state, match.state);
+    assert.deepEqual(replay.departures, match.departures);
 });
 
 test("Node Wars | live computers read one snapshot, attack one another and stop when eliminated", () => {

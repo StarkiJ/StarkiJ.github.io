@@ -96,12 +96,13 @@
         function updateSupplies(state) {
             const sources = Object.values(state.nodes).filter(node => node.supply);
             const paths = supplies.selectAll("g").data(sources, node => node.id).join(enter => {
-                const group = enter.append("g").attr("class", "supply-line");
+                const group = enter.append("g");
                 group.append("line");
                 group.append("path").attr("d", "M-16 -10L-5 0L-16 10M-2 -10L9 0L-2 10");
                 return group;
             });
-            paths.attr("data-from", node => node.id).attr("data-to", node => node.supply.to)
+            paths.attr("class", node => "supply-line " + node.owner)
+                .attr("data-from", node => node.id).attr("data-to", node => node.supply.to)
                 .classed("attacking", node => {
                     const defender = state.nodes[node.supply.to].owner;
                     return defender !== null && defender !== node.owner;

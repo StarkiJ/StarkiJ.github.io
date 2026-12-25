@@ -87,9 +87,9 @@
         const events = engine.step(state, map, orders);
         pending.length = 0;
         for (const event of events) {
-            if (event.type === "supply") notify(`${event.from} → ${event.to}　持续派兵，双击 ${event.from} 停止`, 2);
-            if (event.type === "stop") notify(`${event.from} 已停止持续派兵`);
-            if (event.type === "reject") notify(event.error);
+            if (event.type === "supply" && event.side === "blue") notify(`${event.from} → ${event.to}　持续派兵，双击 ${event.from} 停止`, 2);
+            if (event.type === "stop" && event.side === "blue") notify(`${event.from} 已停止持续派兵`);
+            if (event.type === "reject" && event.order.side === "blue") notify(event.error);
         }
         if (view.report(state, events, clock.speed)) changed = true;
         if (ui.retryAt && (ui.retryAt - state.tick) % (rules.HZ / 10) === 0) {
@@ -299,6 +299,11 @@
             if (dialog.returnValue === "apply") {
                 remember({ pace: readPace(), commandInterval: commandInterval.value });
                 engine.setCommandInterval(state, settings.commandInterval);
+                if (schedule.level === "hard" && settings.pace.level !== "hard") {
+                    for (const side of state.sides) {
+                        if (side !== "blue") pending.push(...ai.stopSupplies(state, side));
+                    }
+                }
                 schedule = ai.reschedule(schedule, settings.pace, state.tick);
                 showPace();
             }

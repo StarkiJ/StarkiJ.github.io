@@ -305,7 +305,7 @@ export async function runNodeWars(client) {
     assert.deepEqual(await read("Array.from(document.querySelectorAll('[data-pace]'), el => el.dataset.pace)"),
         ["easy", "normal", "hard"]);
     const normalHint = await read(strategyHint);
-    assert.match(normalHint, /救援/);
+    assert.match(normalHint, /救援.*集火/);
     assert.deepEqual(await read(paceValues), ["0.2 秒", "0 秒", "1 秒"]);
     const frozen = await read("document.querySelector('#board').innerHTML");
     const first = await center("#firstDelay");
@@ -328,7 +328,7 @@ export async function runNodeWars(client) {
     await read("document.querySelector('#pause').click()");
     await wait("document.querySelector('#phase').textContent === '已暂停'");
     await read("document.querySelector('#aiPace').click(); document.querySelector('[data-pace=hard]').click()");
-    assert.match(await read(strategyHint), /集火/);
+    assert.match(await read(strategyHint), /持续派兵/);
     assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
     await read("document.querySelector('#paceDialog [value=cancel]').click()");
     await wait("!document.querySelector('dialog[open]') && document.querySelector('#phase').textContent === '已暂停'");
@@ -350,7 +350,7 @@ export async function runNodeWars(client) {
         assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
         await touch("[data-pace=hard]");
         await wait("document.querySelector('[data-pace=hard]').getAttribute('aria-pressed') === 'true'");
-        assert.match(await read(strategyHint), /集火/);
+        assert.match(await read(strategyHint), /持续派兵/);
         assert.deepEqual(await read(paceValues), ["0.2 秒", "2.5 秒", "3 秒"]);
         await touch("#firstDelay + button");
         await wait("firstDelay.value === '2.6'");
@@ -390,16 +390,16 @@ export async function runNodeWars(client) {
         await touch("[data-node=C]");
         await touch("[data-node=A]");
         await wait("document.querySelector('#hint').textContent === '派兵路线会形成循环'");
-        assert.equal(await read("document.querySelectorAll('.supply-line').length"), 1);
+        assert.equal(await read("document.querySelectorAll('.supply-line.blue').length"), 1);
         await key("Escape");
         await wait(supplyArmed);
         await wait("document.querySelector('.army.blue') && document.querySelector('[data-node=A] .troops').textContent === '1'");
         await touch("[data-node=A]");
         await touch("#ratios button:first-child");
         await wait(supplyReady + " && document.querySelector('#ratios [data-ratio=\"25\"]:enabled[aria-pressed=true]')");
-        assert.equal(await read("document.querySelectorAll('.supply-line').length"), 1);
+        assert.equal(await read("document.querySelectorAll('.supply-line.blue').length"), 1);
         await touch("#stopSupply");
-        await wait("!document.querySelector('.supply-line')");
+        await wait("!document.querySelector('.supply-line.blue')");
         assert.ok(await read("!!document.querySelector('.army.blue')"));
         await restart();
         await wait("document.querySelector('#phase').textContent === '待出兵' && document.querySelector('#ratios button:first-child[aria-pressed=true]')");

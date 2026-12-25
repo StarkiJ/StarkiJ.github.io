@@ -64,7 +64,7 @@
                     if (!takeCommand(state, order, events)) continue;
                     node.supply = { to: order.to, next: state.tick + rules.HZ };
                 }
-                events.push({ type: order.action, from: order.from, to: node.supply?.to });
+                events.push({ type: order.action, side: order.side, from: order.from, to: node.supply?.to });
                 continue;
             }
             if (sent.has(order.from)) continue;
@@ -164,7 +164,7 @@
             const node = state.nodes[result.id];
             // Orders belong to the source. A change at the destination just changes who we fight.
             if (node.owner !== result.owner && node.supply) {
-                events.push({ type: "cut", from: node.id, to: node.supply.to });
+                events.push({ type: "cut", side: node.owner, from: node.id, to: node.supply.to });
                 delete node.supply;
             }
             Object.assign(node, result);

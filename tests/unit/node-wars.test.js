@@ -525,7 +525,7 @@ test("Node Wars | reject cycles and cut only the outgoing order when a relay fal
         const events = advance(state, 35, orders.reverse());
         assert.deepEqual(events.filter(e => e.type === "reject").map(e => e.error),
             ["派兵路线会形成循环", "派兵路线会形成循环"]);
-        assert.deepEqual(events.filter(e => e.type === "cut"), [{ type: "cut", from: "B", to: "D" }]);
+        assert.deepEqual(events.filter(e => e.type === "cut"), [{ type: "cut", side: "blue", from: "B", to: "D" }]);
         checkNode(state, "B", attackers === 1 ? null : "orange", attackers - 1);
         assert.deepEqual(state.nodes.A.supply, { to: "B", next: 60 });
         assert.equal(state.nodes.D.supply.to, "C");
