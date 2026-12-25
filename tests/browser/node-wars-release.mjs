@@ -413,11 +413,16 @@ async function runLayouts({ changeSides, read, wait, metrics, visit, url }) {
         // Hit testing needs native paints after resizing and scrolling. No battle is running.
         await visit(url + hash, { manual: false });
         if (!hash) await changeSides(4);
-        for (const [width, height] of [[1440, 1000], [320, 640], [375, 667], [390, 844], [640, 320], [844, 390]]) {
+        const screens = [[1440, 1000], [320, 640]];
+        // Compare the fallback font at the same viewport, after the resize has settled.
+        if (!hash) screens.push([320, 640, "monospace"]);
+        screens.push([375, 667], [390, 844], [640, 320], [844, 390]);
+        for (const [width, height, font = ""] of screens) {
             await metrics(width, height);
             await wait("board.viewBox.baseVal.height === Number(getComputedStyle(board).getPropertyValue('--board-height'))");
             // Mobile viewport restoration can undo a scroll issued in the resize frame.
             await wait(`(async () => {
+                document.body.style.fontFamily = ${JSON.stringify(font)};
                 await document.fonts.ready;
                 const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
                 const root = document.scrollingElement;
@@ -444,7 +449,7 @@ async function runLayouts({ changeSides, read, wait, metrics, visit, url }) {
             })()`);
             assert.ok(layout.width === width && layout.height === height && layout.contentWidth <= width &&
                 layout.sides === 4 && !layout.missed.length,
-                `controls and nodes at ${width} × ${height} ${hash}: ${JSON.stringify(layout)}`);
+                `controls and nodes at ${width} × ${height} ${font || "default"} ${hash}: ${JSON.stringify(layout)}`);
         }
     }
     await metrics(1440, 1000);

@@ -232,9 +232,6 @@ export async function runNodeWars(client) {
     await metrics(320, 640);
     await wait("board.viewBox.baseVal.height === 646");
     await checkForces(4);
-    await read("document.body.style.fontFamily = 'monospace'");
-    try { assert.ok(await read("document.documentElement.scrollWidth <= innerWidth && restart.getBoundingClientRect().bottom <= innerHeight")); }
-    finally { await read("document.body.style.removeProperty('font-family')"); }
     await metrics(1440, 1000);
     await controls.changeSides(2);
     await wait(initial);
