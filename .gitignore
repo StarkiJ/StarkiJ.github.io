@@ -15,3 +15,6 @@ Thumbs.db
 /notes/
 /content/notes/
 /StarkiJ.notes/
+
+/server/node-wars/node_modules/
+/server/node-wars/dist/

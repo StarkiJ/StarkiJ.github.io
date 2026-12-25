@@ -13,7 +13,8 @@
         let lastTap;
         const locked = () => ui.paused || !!getState().result;
         const nodeId = element => element?.closest("[data-node]")?.dataset.node;
-        const friendly = id => getState().nodes[id]?.owner === "blue";
+        const side = ui.side ?? "blue";
+        const friendly = id => getState().nodes[id]?.owner === side;
         const available = () => ui.selected && (ui.mode === "supply" ||
             NodeWars.rules.sendCount(getState().nodes[ui.selected].troops, ui.mode));
         const canAim = id => id && available() && map.steps(ui.selected, id);
@@ -51,7 +52,7 @@
                 clear();
             } else if (!ui.selected) {
                 if (friendly(id)) ui.selected = id;
-                else ui.message = "请先选择我方的蓝色节点";
+                else ui.message = ui.side ? "请先选择我方节点" : "请先选择我方的蓝色节点";
             } else if (!map.steps(ui.selected, id)) {
                 ui.message = "只能派往直接相连的节点";
             } else if (submit(ui.selected, id, ui.mode === "supply" ? "supply" : "send")) {
@@ -208,7 +209,7 @@
                 const factor = map.id === NodeWars.maps.firstMap.id ? 1.25 : 1.5;
                 const scale = id === "zoomIn" ? factor : 1 / factor;
                 if (getState().spectator) viewport.zoom(scale);
-                else viewport.zoomAt(scale, view.position(ui.selected ?? map.spawns.blue));
+                else viewport.zoomAt(scale, view.position(ui.selected ?? map.spawns[side]));
             }
         });
         d3.select(window).on("pointerdown.nodeWars", event => {

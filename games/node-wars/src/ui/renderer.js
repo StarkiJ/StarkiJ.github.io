@@ -2,9 +2,9 @@
     "use strict";
 
     const { HZ, sendCount, commandWait } = NodeWars.rules;
-    const { names, seconds } = NodeWars.feedback;
+    const { seconds } = NodeWars.feedback;
 
-    function create(map) {
+    function create(map, localSide = "blue") {
         const board = d3.select("#board");
         const commandProgress = document.getElementById("commandProgress");
         let narrow;
@@ -21,7 +21,8 @@
         const layer = board.append("g").attr("class", "world");
         const viewport = NodeWars.viewport.create(board, layer);
         const position = id => [x(id), y(id)];
-        const feedback = NodeWars.feedback.create(map);
+        const feedback = NodeWars.feedback.create(map, localSide);
+        const { names } = feedback;
         const line = (from, to) => {
             const dx = x(to) - x(from);
             const dy = y(to) - y(from);
@@ -157,7 +158,7 @@
             targets = source && (continuous || count) ? map.neighbors(selected) : [];
             if (continuous) {
                 targets = targets.filter(to => !NodeWars.rules.supplyError(state, map, {
-                    action: "supply", from: selected, to, tick: state.tick, side: "blue"
+                    action: "supply", from: selected, to, tick: state.tick, side: localSide
                 }));
             }
             const target = targets.includes(ui.target) ? ui.target : null;
@@ -210,11 +211,11 @@
         }
 
         function animate(state, fraction) {
-            const wait = commandWait(state, "blue");
-            commandProgress.style.transform = wait ? `scaleX(${(wait - fraction) / state.commandTicks})` : "";
+            const wait = commandWait(state, localSide);
+            commandProgress.style.transform = wait ? `scaleX(${Math.max(0, wait - fraction) / state.commandTicks})` : "";
             batches.attr("transform", d => {
                 const { dx, dy, length, angle } = line(d.from, d.to);
-                const t = (state.tick + fraction - d.start) / (d.arrival - d.start);
+                const t = Math.min(1, (state.tick + fraction - d.start) / (d.arrival - d.start));
                 // Leave room between consecutive one-second supply batches.
                 const margin = (original ? (narrow ? 82 : 66) : 54) * size / length;
                 const p = margin + t * (1 - 2 * margin);

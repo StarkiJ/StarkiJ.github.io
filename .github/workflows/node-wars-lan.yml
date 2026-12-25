@@ -1,0 +1,84 @@
+name: Node Wars LAN
+
+on:
+  push:
+    tags: [node-wars-lan]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Update the public NodeWarsServer.exe download on GitHub Releases
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - "games/node-wars/**"
+      - "server/node-wars/**"
+      - ".github/workflows/node-wars-lan.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server/node-wars
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm.cmd ci --ignore-scripts
+      - run: npm.cmd test
+      - run: npm.cmd run build
+      - run: npm.cmd run test:exe
+      - name: Record checksum
+        working-directory: server/node-wars/dist
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath NodeWarsServer.exe).Hash.ToLowerInvariant()
+          "$hash  NodeWarsServer.exe`n" | Set-Content -Encoding ascii -NoNewline NodeWarsServer.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NodeWarsServer-win-x64
+          path: |
+            server/node-wars/dist/NodeWarsServer.exe
+            server/node-wars/dist/NodeWarsServer.exe.sha256
+
+  publish:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/tags/node-wars-lan') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NodeWarsServer-win-x64
+      - name: Publish the stable LAN download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check NodeWarsServer.exe.sha256
+          cat > notes.md <<EOF
+          **节点战争 · 局域网联机版** 支持 2～4 人对战，空位可由电脑补齐。
+
+          1. 房主下载并运行 **NodeWarsServer.exe**（Windows x64，无需安装 Node.js，程序未签名）。
+          2. 在自动打开的大厅创建房间，保持服务器窗口开启。
+          3. 其他玩家连接同一局域网，打开邀请链接、输入主机地址或用相机扫码加入。
+
+          [打开游戏](https://starkij.github.io/games/node-wars/) · [使用说明](https://github.com/$GH_REPO/blob/$GITHUB_SHA/games/node-wars/README.md) · 构建提交 $GITHUB_SHA
+          EOF
+          if gh release view node-wars-lan > /dev/null 2>&1; then
+            gh release upload node-wars-lan NodeWarsServer.exe NodeWarsServer.exe.sha256 --clobber
+            gh release edit node-wars-lan --notes-file notes.md
+          else
+            gh release create node-wars-lan NodeWarsServer.exe NodeWarsServer.exe.sha256 \
+              --target "$GITHUB_SHA" --title "节点战争 · 局域网服务器 1.0.0" --notes-file notes.md
+          fi

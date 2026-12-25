@@ -2,7 +2,7 @@
     "use strict";
 
     const { HZ, statistics, alive, canSpectate, sendCount, RATIOS } = NodeWars.rules;
-    const names = { blue: "我方", orange: "橙方", purple: "紫方", rose: "红方", neutral: "中立" };
+    const colors = { blue: "蓝方", orange: "橙方", purple: "紫方", rose: "红方", neutral: "中立" };
     const outcomes = { victory: "胜利", defeat: "失败", draw: "平局" };
     const seconds = steps => Number((steps / HZ).toFixed(2)) + " 秒";
     const clock = tick => {
@@ -19,7 +19,8 @@
     const modes = d3.selectAll("#ratios button, #supply")
         .attr("aria-keyshortcuts", (_, i) => i + 1).attr("title", (_, i) => "快捷键 " + (i + 1));
 
-    function create(map) {
+    function create(map, localSide = "blue") {
+        const names = { ...colors, [localSide]: "我方" };
         const reports = new Map();
         d3.select("#mapName").text(map.name);
         const forces = d3.select("#forces");
@@ -62,7 +63,7 @@
                 return `我方于 ${clock(state.defeatTick)} 出局，${ending}`;
             }
             if (state.result === "draw") return "各方同时覆灭";
-            if (state.result === "victory") return `我方占领全图，剩余 ${totals.blue.troops} 兵`;
+            if (state.result === "victory") return `我方占领全图，剩余 ${totals[localSide].troops} 兵`;
             const remaining = state.sides.filter(side => alive(totals[side]));
             if (remaining.length > 1) return `我方已出局，${remaining.map(side => names[side]).join("、")}仍在交战`;
             const [last] = remaining;
@@ -71,7 +72,7 @@
         }
 
         function updateOverlay(state, totals, locked) {
-            const { result, spectator, bluePeak } = state;
+            const { result, spectator, peak = state.bluePeak } = state;
             const watch = canSpectate(state, totals);
             d3.select("#overlay").property("hidden", !locked);
             d3.select("#otherMap").property("hidden", !result);
@@ -87,8 +88,8 @@
             d3.select("#headline").text(outcomes[result] ?? names[result] + "获胜");
             d3.select("#resultDetail").text(resultDetail(state, totals));
             d3.select("#resultTime").text(clock(state.tick));
-            d3.select("#peakNodes").text(`${bluePeak.nodes} / ${map.nodes.length}`);
-            d3.select("#peakTroops").text(bluePeak.troops);
+            d3.select("#peakNodes").text(`${peak.nodes} / ${map.nodes.length}`);
+            d3.select("#peakTroops").text(peak.troops);
         }
 
         // Keep one short-lived result per road or node. The hint prioritizes player losses.
@@ -109,7 +110,7 @@
                     reports.set(key, { until, total, priority: 4, text: `${from} ↔ ${to} 拦截 · 各损 ${total} 兵` });
                 } else if (type === "arrive") {
                     const { owner } = state.nodes[id];
-                    const friendly = previous === "blue" || owner === "blue" || event.armies.some(a => a.side === "blue");
+                    const friendly = previous === localSide || owner === localSide || event.armies.some(a => a.side === localSide);
                     const loss = losses ? ` · 共损 ${2 * losses} 兵` : "";
                     let result;
                     if (!owner) result = "战平转中立";
@@ -118,7 +119,7 @@
                     else result = `${names[owner]}增援 +${d3.sum(event.armies, a => a.troops)}`;
                     const priority = (friendly ? 3 : 0) + (losses ? 2 : previous !== owner ? 1 : 0);
                     reports.set(id, { until, loss, combat: !!losses, priority, text: `${id} ${result}${loss}` });
-                } else if (type === "cut" && event.side === "blue") {
+                } else if (type === "cut" && event.side === localSide) {
                     const loss = reports.get(from).loss;
                     reports.set(from, { until: until + HZ * speed, priority: 6, combat: true,
                         text: `起点失守 ${from} → ${to} 断线${loss}` });
@@ -160,6 +161,7 @@
             if (notice) return notice.text;
             if (holding) return "全图已占，敌军在途";
             if (continuous) return "持续派兵 · 请选择起点";
+            if (ui.side) return `你是${colors[localSide]}，点选或拖动己方节点派兵`;
             if (state.tick) return "点选或拖动蓝方节点，向相邻节点派兵";
             if (map.id === NodeWars.maps.firstMap.id) return "点 A 再点 B 或 C，也可以直接拖动";
             const from = map.spawns.blue;
@@ -174,7 +176,7 @@
             const latest = d3.greatest(reports.values(), (a, b) => a.priority - b.priority || a.until - b.until);
             d3.select("#speed").property("disabled", locked);
             const totals = updateForces(state);
-            const holding = totals.blue.nodes === map.nodes.length && !state.result;
+            const holding = totals[localSide].nodes === map.nodes.length && !state.result;
             d3.select("#objectiveText").text(state.spectator ? "我方已出局" :
                 holding ? "全图已占，敌军在途" : "占领全图，消灭敌军");
             modes.attr("aria-pressed", d => !state.spectator && d === mode).property("disabled", locked || state.spectator);
@@ -194,8 +196,8 @@
             return reports;
         }
 
-        return { update, report };
+        return { update, report, names };
     }
 
-    NodeWars.feedback = { create, names, seconds };
+    NodeWars.feedback = { create, colors, seconds };
 })();

@@ -211,7 +211,7 @@
         font-size: 14px;
     }
 
-    #help {
+    #help, #lanEntry {
         padding: 0 8px;
         font-size: 13px;
         gap: 4px;
@@ -356,7 +356,7 @@
 }
 
 @media (max-width: 510px) {
-    #help span, #mapInfo, .actions:has(#stopSupply:not([hidden])) .icon {
+    #help span, #lanEntry span, #mapInfo, .actions:has(#stopSupply:not([hidden])) .icon {
         display: none;
     }
 
@@ -365,7 +365,14 @@
     }
 }
 
+@media (max-width: 408px) {
+    #chooseMap .icon:first-child { display: none; }
+    .game-heading h1 { font-size: 21px; white-space: nowrap; }
+}
+
 @media (max-width: 359px) {
+    #lanEntry, #help { padding-inline: 4px; }
+    .game-heading { gap: 4px; }
     /* Wider fallback fonts can otherwise wrap the title and toolbar onto two lines. */
     .game-heading h1, #chooseMap, #fitMap {
         white-space: nowrap;
@@ -392,9 +399,6 @@
         font-size: 20px;
     }
 
-    #chooseMap .icon:first-child {
-        display: none;
-    }
 }
 
 @media (max-height: 800px) {

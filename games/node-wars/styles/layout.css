@@ -106,12 +106,32 @@ button.primary:hover:enabled {
     background: var(--teal-dark);
 }
 
-#help {
-    margin-left: auto;
+#help, #lanEntry {
     min-height: 38px;
     padding: 0 13px;
     font-size: 14px;
     color: var(--teal-dark);
+}
+
+#lanEntry { margin-left: auto; }
+.dialog-title { display: flex; align-items: center; justify-content: space-between; }
+#mapLanEntry, #lanClose { min-height: 36px; padding: 0 12px; color: var(--teal-dark); font-size: 14px; }
+#lanClose { font-size: 22px; }
+#lanJoin { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+#lanJoin label { grid-column: 1 / -1; font-size: 17px; font-weight: 700; }
+#lanAddress, #lanDownload {
+    border: 1px solid #bed8d0;
+    border-radius: 10px;
+    padding: 10px;
+    min-width: 0;
+    font: inherit;
+}
+#lanDownload {
+    display: block;
+    text-align: center;
+    background: #e5f5ee;
+    color: var(--teal-dark);
+    font-weight: 650;
 }
 
 .icon {

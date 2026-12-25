@@ -1,0 +1,24 @@
+{
+  "name": "node-wars-server",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node launch.js",
+    "build": "node build.js",
+    "test": "node --test test/server.test.js",
+    "test:browser": "node test/browser.mjs",
+    "test:exe": "node test/browser.mjs --exe"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "jsqr": "1.4.0",
+    "postject": "1.0.0-alpha.6"
+  }
+}

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="节点战争是一款单机即时战略游戏。在六张预设地图或种子随机地图上沿线派兵，与电脑争夺全部节点。">
+    <meta name="description" content="节点战争支持离线单机和 2～4 人局域网对战。在六张预设地图或种子随机地图上沿线派兵，争夺全部节点。">
     <title>节点战争 | Starki</title>
     <link rel="canonical" href="https://starkij.github.io/games/node-wars/index.html">
     <link rel="icon" href="../../images/head.jpg">
@@ -63,6 +63,13 @@
                 <option value="3">三方混战</option>
                 <option value="4">四方混战</option>
             </select>
+            <button id="lanEntry" type="button" aria-haspopup="dialog" aria-controls="lanDialog" aria-label="局域网联机" title="局域网联机">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0"></path>
+                    <circle cx="12" cy="20" r="1"></circle>
+                </svg>
+                <span>联机</span>
+            </button>
             <button id="help" type="button" aria-label="玩法说明">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="12" r="9"></circle>
@@ -176,8 +183,27 @@
         </div>
     </main>
 
+    <dialog id="lanDialog" aria-labelledby="lanTitle">
+        <div class="dialog-title">
+            <h2 id="lanTitle">局域网联机</h2>
+            <button type="button" id="lanClose" aria-label="关闭">×</button>
+        </div>
+        <p>连接同一局域网。只有开服的电脑需要下载，其他人用浏览器加入。</p>
+        <form id="lanJoin">
+            <label for="lanAddress">加入游戏</label>
+            <input id="lanAddress" placeholder="主机地址或完整邀请链接" required maxlength="256" autocomplete="off" spellcheck="false">
+            <button class="primary">加入</button>
+        </form>
+        <p>例如 192.168.1.105:3000。手机也可以直接用相机扫描房主的二维码。</p>
+        <h3>在这台电脑开服</h3>
+        <p>下载后运行 NodeWarsServer.exe，在自动打开的大厅创建房间。游戏期间请保持服务器窗口开启。</p>
+        <a id="lanDownload" href="https://github.com/StarkiJ/StarkiJ.github.io/releases/download/node-wars-lan/NodeWarsServer.exe">下载房主程序 · Windows x64</a>
+    </dialog>
     <dialog id="mapDialog" aria-labelledby="mapTitle">
-        <h2 id="mapTitle">选择地图</h2>
+        <div class="dialog-title">
+            <h2 id="mapTitle">选择地图</h2>
+            <button type="button" id="mapLanEntry" aria-haspopup="dialog" aria-controls="lanDialog">局域网联机</button>
+        </div>
         <div class="map-modes" role="group" aria-label="地图类型">
             <button type="button" id="presetMode">预设地图</button>
             <button type="button" id="randomMode">随机地图</button>

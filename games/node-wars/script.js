@@ -286,6 +286,45 @@
     document.getElementById("restart").onclick = requestRestart;
     sideCount.onchange = requestRestart;
     document.getElementById("help").onclick = () => openDialog(instructions);
+    const lanDialog = document.getElementById("lanDialog");
+    const address = document.getElementById("lanAddress");
+    const download = document.getElementById("lanDownload");
+    if (document.body.hasAttribute("data-hosted")) {
+        download.href = "./";
+        download.target = "_blank";
+        download.textContent = "打开本机联机大厅";
+        download.previousElementSibling.textContent = "服务器已经运行，可以直接进入大厅。";
+    } else if (location.protocol === "file:") {
+        const local = download.cloneNode();
+        local.removeAttribute("id");
+        local.href = "../../server/node-wars/dist/NodeWarsServer.exe";
+        local.textContent = "使用本地构建的 EXE";
+        download.after(local);
+    }
+    document.getElementById("lanEntry").onclick = () => openDialog(lanDialog);
+    document.getElementById("mapLanEntry").onclick = () => lanDialog.showModal();
+    document.getElementById("lanClose").onclick = () => lanDialog.close();
+    lanDialog.onclose = () => {
+        if (!mapDialog.open && resumeAfterDialog && !document.hidden) pause(false);
+    };
+    address.oninput = () => address.setCustomValidity("");
+    document.getElementById("lanJoin").onsubmit = event => {
+        event.preventDefault();
+        // Navigate to the host's copy so an HTTPS page never opens an insecure WebSocket.
+        const text = address.value.trim();
+        try {
+            const url = new URL(/^https?:\/\//i.test(text) ? text : "http://" + text);
+            const room = url.searchParams.get("room");
+            if (!/^(localhost|(?:\d{1,3}\.){3}\d{1,3})$/.test(url.hostname) ||
+                url.username || url.password || !["/", "/games/node-wars/"].includes(url.pathname) ||
+                url.port === "0" || (room && !/^\d{6}$/.test(room))) throw Error();
+            if (!url.port && !/^https?:\/\//i.test(text)) url.port = "3000";
+            window.open(url.origin + "/" + (room ? "?room=" + room : ""), "_blank", "noopener,noreferrer");
+        } catch {
+            address.setCustomValidity("请输入房主提供的 IPv4 地址和端口，或完整邀请链接");
+            address.reportValidity();
+        }
+    };
     function relayout() {
         controls.clear();
         view.layout();

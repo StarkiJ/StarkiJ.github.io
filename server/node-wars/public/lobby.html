@@ -1,0 +1,69 @@
+<header id="lanBar">
+    <div class="lan-row">
+        <strong>节点战争</strong>
+        <span id="connection" role="status">正在连接…</span>
+        <a href="?solo=1" target="_blank" rel="noopener">单机模式</a>
+    </div>
+</header>
+<div id="lanMessage" hidden role="alert"></div>
+<main id="lobby">
+    <div class="lan-row lan-heading">
+        <h1 id="lobbyTitle">局域网大厅</h1>
+        <button id="leaveRoom" hidden>离开房间</button>
+    </div>
+    <div class="lan-grid">
+        <section id="rooms" class="panel">
+            <label for="nickname">你的昵称</label>
+            <div class="lan-row">
+                <input id="nickname" maxlength="16" autocomplete="nickname" placeholder="输入昵称">
+                <button class="primary" id="createRoom">创建房间</button>
+            </div>
+            <h2>加入房间</h2>
+            <form class="lan-row" id="joinRoom">
+                <input id="roomNumber" placeholder="输入 6 位房间号" inputmode="numeric" required maxlength="6"
+                    pattern="[0-9]{6}" aria-label="房间号">
+                <button>加入房间</button>
+            </form>
+            <div id="roomList"></div>
+        </section>
+        <section id="room" class="panel" hidden>
+            <h2>对局设置</h2>
+            <div class="lan-row" id="mapOptions">
+                <button id="roomMap" aria-haspopup="dialog">选择地图</button>
+                <select id="roomSides" aria-label="势力数">
+                    <option value="2">两方对战</option><option value="3">三方混战</option><option value="4">四方混战</option>
+                </select>
+            </div>
+            <div class="lan-row">
+                <label>电脑策略
+                    <select id="roomAI">
+                        <option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option>
+                    </select>
+                </label>
+                <label>指令间隔
+                    <select id="roomInterval"></select>
+                </label>
+            </div>
+            <h2>参战阵营</h2>
+            <ul id="roster"></ul>
+            <p id="roomHint"></p>
+            <button id="ready" class="primary"></button>
+        </section>
+        <aside class="panel" id="invite">
+            <h2 id="inviteTitle">邀请朋友</h2>
+            <label id="chooseNetwork" hidden>选择与朋友同网段的地址<select id="network"></select></label>
+            <div class="lan-row">
+                <input id="inviteAddress" readonly aria-label="邀请链接">
+                <button id="copyInvite">复制链接</button>
+            </div>
+            <canvas id="inviteQR" aria-label="邀请二维码"></canvas>
+            <p id="inviteHint">电脑浏览器打开链接，或用手机相机扫码。所有设备需连接同一局域网。</p>
+        </aside>
+    </div>
+    <footer>服务器窗口关闭后，所有房间和对局都会结束。<span id="licenses"></span></footer>
+</main>
+<dialog id="exitPrompt">
+    <h2>离开对局？</h2>
+    <p>你的阵营将由电脑接管。主动退出后，本局无法重新加入。</p>
+    <form method="dialog"><button value="cancel">继续对局</button><button value="leave" class="primary">离开</button></form>
+</dialog>
