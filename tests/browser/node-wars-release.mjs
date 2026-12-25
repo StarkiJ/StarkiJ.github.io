@@ -649,9 +649,25 @@ async function runSpectating({ read, wait, visit, mouse, key, metrics }) {
     await read("resume.click()");
     await wait(clean);
     assert.ok(await read(`!supply.disabled && document.querySelector('#ratios [aria-pressed=true]').textContent === '50%'`));
+    // Edge can report the desktop viewBox before the resized board accepts pointer input.
+    // Restore native paints and discard the previous match captured by manualFrames.
+    await read("window.finishSimulation()");
+    await wait(`(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return ["A", "B"].every(id => {
+            const node = document.querySelector('[data-node="' + id + '"]');
+            const r = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+    })()`);
+    await read(`(${manualFrames})()`);
     // With just one manual order, purple falls first. A three-way start alone is insufficient.
     await mouse("A", "B");
-    await read("frameBy(90000)");
+    await read("frameBy(100)");
+    assert.ok(await read("window.game?.armies.some(a => a.side === 'blue' && a.from === 'A' && a.to === 'B')"),
+        "Expected a new A → B dispatch after leaving spectator mode");
+    await read("frameBy(89900)");
     assert.deepEqual(await read("[game.spectator, headline.textContent, spectate.hidden, peakTroops.textContent]"),
         [false, "失败", true, "128"]);
     await read("localStorage.removeItem(NodeWars.preferences.key)");
