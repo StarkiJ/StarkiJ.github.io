@@ -25,7 +25,7 @@ npm.cmd --prefix server/node-wars run test:exe
 
 单文件产物是 `server/node-wars/dist/NodeWarsServer.exe`。首次构建会从 Node.js 官方仓库获取对应运行时的 LICENSE。构建器将服务端代码打包进 Node 单文件应用，并按 [assets.js](assets.js) 的清单嵌入游戏网页、二维码库和许可文件。分发时只需复制 EXE。目标电脑无需安装运行时。程序未签名。双击启动会打开本机大厅，命令行可传 `--no-open` 跳过自动打开。
 
-游戏页面始终从 [node-wars-lan](https://github.com/StarkiJ/StarkiJ.github.io/releases/tag/node-wars-lan) 下载。发布新版时同步更新本目录的 `package.json` 和 `package-lock.json`，推送 main 后，在同一提交上推送对应的版本标签，例如 `node-wars-lan-v1.2.0`。**Node Wars LAN** 工作流会核对版本、构建和测试 EXE，随后更新固定 Release 的标题、构建提交、EXE 和 SHA-256 校验文件。无需移动原标签。
+游戏页面始终从 [node-wars-lan](https://github.com/StarkiJ/StarkiJ.github.io/releases/tag/node-wars-lan) 下载。发布新版时同步更新本目录的 `package.json`、`package-lock.json` 和工作流中的发布说明。推送 main 后，在同一提交上推送对应的版本标签，例如 `node-wars-lan-v1.2.1`。**Node Wars LAN** 工作流会核对版本、构建和测试 EXE，随后更新固定 Release 的标题、构建提交、EXE 和 SHA-256 校验文件。无需移动原标签。
 
 也可在 GitHub Actions 选择 main 手动运行，默认仅生成构建产物，勾选 `publish` 可更新公开下载。升级时房主重新下载并启动程序，访客刷新即可。
 
