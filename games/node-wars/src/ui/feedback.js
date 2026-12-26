@@ -19,6 +19,12 @@
     const modes = d3.selectAll("#ratios button, #supply")
         .attr("aria-keyshortcuts", (_, i) => i + 1).attr("title", (_, i) => "快捷键 " + (i + 1));
 
+    function setAttr(element, name, value) {
+        if (element.getAttribute(name) === value) return;
+        if (value === null) element.removeAttribute(name);
+        else element.setAttribute(name, value);
+    }
+
     function create(map, ui) {
         const localSide = ui.side;
         const names = { ...colors, [localSide]: "我方" };
@@ -35,14 +41,15 @@
         // Put the local row first without changing the simulation or spawn order.
         const sides = [localSide, ...Object.keys(map.spawns).filter(s => s !== localSide)];
         const row = (_, i) => i + 2;
-        forces.select(".sides").selectAll("h2").data(sides).join("h2")
+        const headings = forces.select(".sides").selectAll("h2").data(sides).join("h2")
             .style("grid-row", row).attr("class", side => side).text(side => names[side]);
         forces.selectAll(".score").each(function () {
             const key = this.dataset.key;
             d3.select(this).selectAll("[data-stat]").data(sides).join(key === "troops" ? "strong" : "b")
                 .style("grid-row", row).attr("data-stat", key).attr("class", side => side);
         });
-        forces.select(".balance").selectAll("div").data(sides).join("div")
+        const stats = forces.selectAll("[data-stat]");
+        const balance = forces.select(".balance").selectAll("div").data(sides).join("div")
             .attr("class", side => side);
         const positions = sides.map(side => `${names[side]}从 ${map.spawns[side]} 出发`);
         d3.select("#board").attr("aria-label", [map.name, ...positions].join("，"));
@@ -50,15 +57,18 @@
         function updateForces(state) {
             const totals = statistics(state);
             const sum = d3.sum(state.sides, side => totals[side].troops);
-            forces.selectAll("[data-stat]").each(function (side) {
+            stats.each(function (side) {
                 const key = this.dataset.stat;
-                const value = totals[side][key];
-                this.textContent = key === "income" ? "+" + value : value;
-                this.setAttribute("aria-label", names[side] + " " + this.textContent);
+                const text = (key === "income" ? "+" : "") + totals[side][key];
+                if (this.textContent !== text) this.textContent = text;
+                setAttr(this, "aria-label", names[side] + " " + text);
             });
-            forces.selectAll(".sides h2").classed("eliminated", side => !alive(totals[side]))
-                .attr("aria-label", side => names[side] + (alive(totals[side]) ? "" : "已淘汰"));
-            forces.selectAll(".balance div").style("width", side => (sum ? totals[side].troops / sum * 100 : 0) + "%");
+            headings.each(function (side) {
+                const eliminated = !alive(totals[side]);
+                this.classList.toggle("eliminated", eliminated);
+                setAttr(this, "aria-label", names[side] + (eliminated ? "已淘汰" : ""));
+            });
+            balance.style("width", side => (sum ? totals[side].troops / sum * 100 : 0) + "%");
             return totals;
         }
 
@@ -274,5 +284,5 @@
         return { update, report, names };
     }
 
-    NodeWars.feedback = { create, colors, seconds };
+    NodeWars.feedback = { create, colors, seconds, setAttr };
 })();
