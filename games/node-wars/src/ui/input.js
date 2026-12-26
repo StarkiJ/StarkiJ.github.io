@@ -8,6 +8,7 @@
         const svg = board.node();
         const { viewport } = view;
         const contacts = new Map();
+        const nodeKeys = ui.canManage ? ["Enter"] : ["Enter", " "];
         let pointer;
         let pinch;
         let lastTap;
@@ -205,7 +206,7 @@
         }).on("focusout", () => {
             if (!contacts.size && ui.target) preview(null);
         }).on("keydown", event => {
-            if (locked() || ui.spectator || contacts.size || event.repeat || !["Enter", " "].includes(event.key)) return;
+            if (locked() || ui.spectator || contacts.size || event.repeat || !nodeKeys.includes(event.key)) return;
             event.preventDefault();
             choose(nodeId(event.target));
         });
@@ -229,23 +230,25 @@
             if (contacts.size || ui.selected || lastTap) cancel();
         });
 
-        function setMode(mode) {
-            if (locked() || ui.spectator) return;
+        const modeButtons = d3.selectAll("#ratios button, #supply").on("click", (_, mode) => {
             ui.mode = mode;
             if (mode !== "supply") rememberRatio?.(mode);
             ui.message = "";
             ui.notice = null;
             if (!available()) ui.target = ui.drag = null;
             redraw();
-        }
+        }).nodes();
 
-        const modes = d3.selectAll("#ratios button, #supply").on("click", (_, mode) => setMode(mode)).data();
         d3.select(window).on("keydown.nodeWars", event => {
             lastTap = null;
-            if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.repeat ||
-                event.target.closest?.("input, select, textarea, dialog")) return;
-            if (event.key === "Escape") cancel();
-            if (/^[1-5]$/.test(event.key)) setMode(modes[Number(event.key) - 1]);
+            if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing ||
+                event.target.closest?.("input, select, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return;
+            const togglePause = event.key === " " && ui.canManage && !event.shiftKey;
+            if (togglePause) event.preventDefault();
+            if (event.repeat || ui.result) return;
+            if (togglePause) document.getElementById(ui.paused ? "resume" : "pause").click();
+            else if (event.key === "Escape" && !ui.paused) cancel();
+            else if (/^[1-5]$/.test(event.key)) modeButtons[Number(event.key) - 1].click();
         });
         d3.select("#stopSupply").on("click", () => {
             if (locked() || !ui.selected || contacts.size) return;

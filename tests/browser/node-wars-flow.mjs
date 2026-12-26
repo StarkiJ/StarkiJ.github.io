@@ -58,10 +58,9 @@ export async function runNodeWars(client) {
     await key("Escape");
     await wait(supplyArmed + " && !document.querySelector('.selected, .army, .supply-line')");
     await read("document.querySelector('#pause').click()");
-    assert.ok(await read("document.querySelector('#supply:disabled[aria-pressed=true]')"));
+    await read(`document.querySelector('[data-ratio="50"]').click()`);
+    await wait(supplyReady + " && phase.textContent === '已暂停'");
     await read("document.querySelector('#resume').click()");
-    await wait(supplyArmed);
-    await key("2");
     await wait(supplyReady + " && " + initial);
 
     // Start from a continuous order. Keep the mode through three links, including

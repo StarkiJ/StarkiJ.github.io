@@ -249,7 +249,7 @@
             const holding = totals[localSide].nodes === map.nodes.length && !ui.result;
             d3.select("#objectiveText").text(ui.spectator ? "我方已出局" :
                 holding ? "全图已占，敌军在途" : "占领全图，消灭敌军");
-            modes.attr("aria-pressed", d => !ui.spectator && d === mode).property("disabled", locked || ui.spectator);
+            modes.attr("aria-pressed", d => !ui.spectator && d === mode).property("disabled", !!ui.result || ui.spectator);
             d3.select("#stopSupply").property("hidden", !source?.supply).property("disabled", locked);
             ratios.select("small").text(d => source ? sendCount(source.troops, d) + "兵" : "");
             d3.select("#preview").text(ui.result ? "本局已结算" : ui.spectator ? "观战中，无法派兵" :

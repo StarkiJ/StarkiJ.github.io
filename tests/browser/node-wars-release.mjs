@@ -181,9 +181,9 @@ async function runKeyboard({ read, wait, key, visit }) {
         }
         assert.fail("Could not focus " + selector);
     }
-    async function activate(selector, back, command = "Enter") {
+    async function activate(selector, back) {
         await tabTo(selector, back);
-        await key(command);
+        await key("Enter");
     }
     await activate("#zoomIn");
     await key("Enter");
@@ -195,7 +195,7 @@ async function runKeyboard({ read, wait, key, visit }) {
     })()`));
     await activate("[data-node=A]", true);
     await key("Escape");
-    await activate("[data-node=A]", false, " ");
+    await activate("[data-node=A]");
     await key("2");
     await activate("[data-node=B]");
     await read("frameBy(100)");
@@ -214,10 +214,13 @@ async function runKeyboard({ read, wait, key, visit }) {
     await activate("#stopSupply");
     await read("frameBy(50)");
     assert.equal(await read("document.querySelectorAll('.supply-line').length"), 0);
-    await activate("#pause");
+    await tabTo("[data-node=A]", true);
+    await key(" ");
     await key("1");
-    assert.ok(await read("document.activeElement === resume && supply.getAttribute('aria-pressed') === 'true'"));
-    await activate("#resume");
+    assert.ok(await read(`document.activeElement === resume && document.querySelector('[data-ratio="25"][aria-pressed=true]')`));
+    await key(" ");
+    assert.equal(await read("phase.textContent"), "对战中");
+    await key("2");
     await activate("#restart");
     await activate("#confirmRestart .primary");
     await wait(clean);
