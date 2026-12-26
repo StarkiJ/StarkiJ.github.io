@@ -123,6 +123,7 @@ form.dialog-title button {
     display: flex;
     flex-direction: column;
     width: min(534px, 100% - 20px);
+    max-width: none;
     max-height: 92dvh;
     padding: 0;
     overflow: hidden;
@@ -134,125 +135,41 @@ form.dialog-title button {
 }
 
 .guide-body {
+    --label-width: 7.5em;
     padding: 14px clamp(12px, 4vw, 22px) 20px;
     overflow-y: auto;
     overscroll-behavior: contain;
-}
-
-.guide-body p {
-    margin: 6px 0 14px;
+    font-size: clamp(14px, 3.8vw, 15px);
+    line-height: 1.5;
     color: #40574d;
 }
 
-.guide-body .guide-goal {
-    margin: 0;
+.guide-body table {
+    width: 100%;
+    border-spacing: 0;
+    text-align: left;
+    margin-bottom: 16px;
+}
+
+.guide-body th:first-child { width: var(--label-width); }
+.guide-body :is(th, td, dt, dd) { margin: 0; padding: 5px 8px; vertical-align: top; }
+.guide-body :is(td, dd) { word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.guide-body :is(tbody th, dt) { color: var(--ink); font-weight: 650; }
+.guide-body tbody tr + tr > * { border-top: 1px solid var(--line); }
+
+.guide-body :is(thead th, h3) {
+    background: var(--surface-strong);
     color: var(--teal-dark);
-    font-weight: 700;
-    font-size: 16px;
+    font-size: inherit;
+    padding: 8px;
 }
 
-.guide-example {
-    margin: 0 0 12px;
-    padding: 12px;
-    border-radius: 16px;
-    background: linear-gradient(#f3fae64d, #f3fae680), #eaf4d6 url("../meadow.svg") center / cover;
-    text-align: center;
-}
-
-.guide-example figcaption {
-    color: #314d37;
-    font-weight: 700;
-    font-size: 14px;
-}
-
-.guide-road, .guide-chain {
-    display: flex;
-    align-items: center;
-    margin: 12px auto;
-    max-width: 298px;
-}
-
-.guide-point, .guide-chain span {
+.guide-body dl {
     display: grid;
-    place-content: center;
-    flex: none;
-    width: 58px;
-    height: 58px;
-    border-radius: 50%;
-    border: 3px solid white;
-    box-shadow: 0 3px var(--rim);
-    background: var(--core, var(--blue));
-    color: white;
-    font: 750 21px/1.06 "Segoe UI", sans-serif;
+    grid-template-columns: var(--label-width) 1fr;
+    margin: 0;
 }
 
-.guide-point small {
-    font-size: 13px;
-}
-
-.guide-point.neutral {
-    border-color: #c3cfb9;
-    color: #33483f;
-}
-
-.guide-link, .guide-chain i {
-    position: relative;
-    flex: 1;
-    border-top: 3px solid var(--blue);
-    color: #174caa;
-}
-
-.guide-link::after, .guide-chain i::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    top: -7px;
-    border: 6px solid transparent;
-    border-right: none;
-    border-left: 9px solid var(--blue);
-}
-
-.guide-link > * {
-    position: absolute;
-    left: 0;
-    right: 0;
-    font-size: 14px;
-}
-
-.guide-link b { bottom: 4px; }
-.guide-link small { top: 2px; }
-
-#guideRatios {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
-    margin-top: 18px;
-}
-
-#guideRatios button { padding: 0; font-size: 14px; }
-#guideResult {
-    margin: 10px 0 0;
-    color: #253f32;
-    font-size: 14px;
-    text-wrap: balance;
-    white-space: pre-line;
-}
-
-.guide-chain {
-    max-width: 240px;
-    text-align: center;
-}
-
-.guide-chain span {
-    width: 36px;
-    height: 36px;
-    font-size: 15px;
-    --rim: #174caa;
-}
-
-.guide-chain i { border-top-style: dashed; }
-.guide-body details { border-top: 1px solid var(--line); }
-.guide-body summary { padding: 12px 0; color: var(--teal-dark); font-weight: 600; cursor: pointer; }
 .guide-body form { margin-top: 12px; }
 
 #mapDialog {

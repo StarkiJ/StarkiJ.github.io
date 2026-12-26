@@ -499,14 +499,12 @@ async function runFeedback({ read, wait, visit, mouse, metrics, restart }) {
     await mouse("A", "B");
     await read("frameBy(6000); help.click()");
     await wait("instructions.open");
-    assert.match(await read("guideResult.textContent"), /留守 15.*A 有 17 兵，B 有 15/s);
+    await read("frameBy(1000)");
+    assert.ok(await read("game.tick === 180 && supply.getAttribute('aria-pressed') === 'true'"));
     for (const [width, height] of [[320, 640], [640, 320], [1440, 1000]]) {
         await metrics(width, height);
-        await read("guideRatios.lastChild.click(); instructions.querySelector('details').open = true; frameBy(1000)");
-        assert.match(await read("guideResult.textContent"), /留守 0.*A 有 2 兵，B 有 30/s);
         assert.ok(await read(`instructions.scrollWidth <= instructions.clientWidth &&
-            instructions.querySelector('.guide-body').scrollWidth <= instructions.querySelector('.guide-body').clientWidth &&
-            game.tick === 180 && supply.getAttribute('aria-pressed') === 'true'`));
+            instructions.querySelector('.guide-body').scrollWidth <= instructions.querySelector('.guide-body').clientWidth`));
     }
     await read("instructions.querySelector('.primary').click()");
     await wait("!instructions.open && phase.textContent === '对战中'");

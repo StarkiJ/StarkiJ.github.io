@@ -235,7 +235,7 @@ button.primary:hover:enabled {
     font-size: 16px;
 }
 
-#speed[aria-pressed=true], #guideRatios [aria-pressed=true] {
+#speed[aria-pressed=true] {
     background: var(--teal);
     color: white;
 }

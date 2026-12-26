@@ -338,52 +338,29 @@
             <button aria-label="关闭玩法说明" autofocus>×</button>
         </form>
         <div class="guide-body">
-            <p class="guide-goal">占领所有节点，消灭在途敌军即可获胜。</p>
-            <p>点自己的节点，再点直接相连的目标，也可以从起点拖到目标。首次派兵或设线后才开始计时。</p>
-            <figure class="guide-example" aria-label="初次交锋的派兵示例">
-                <figcaption>从蓝方 A 派兵到中立点 B</figcaption>
-                <div class="guide-road" aria-hidden="true">
-                    <span class="guide-point blue"><small>A</small>30</span>
-                    <span class="guide-link"><b id="guideSend">15 兵</b><small>2 秒</small></span>
-                    <span class="guide-point neutral"><small>B</small>0</span>
-                </div>
-                <div id="guideRatios" role="group" aria-label="试算派兵比例，不影响对局"></div>
-                <p id="guideResult" role="status"></p>
-            </figure>
-            <p>每个己方节点每秒产 1 兵，满 100 停产。中立点不产兵。选 100% 可以派空驻军，节点仍归你。</p>
-
-            <h3>持续派兵</h3>
-            <div class="guide-chain" aria-label="分两次设线，从 A 到 B，再从 B 到 D">
-                <span>A</span><i></i><span>B</span><i></i><span>D</span>
-            </div>
-            <p>选「持续派兵」，先设 A → B，占领 B 后再设 B → D。设线满 1 秒后，每秒留 1 兵，派出其余兵力。</p>
-            <p><strong>双击起点即可停派</strong>，也可选中起点后点「停止派兵」。切回手动比例不会停派。</p>
-
-            <details>
-                <summary>如何改线？为什么路线会中断？</summary>
-                <p>每个起点只能有一条路线，不能形成循环。重新选择起点和目标可改线。阵营色虚线表示增援或扩张，亮红色虚线表示我方进攻。手动派兵优先。</p>
-                <p>目标易主后继续派兵，起点失守时停派。比如 B 失守后，A → B 仍在进攻，B → D 已停派。已出发的部队继续行军。</p>
-            </details>
-            <details>
-                <summary>交战怎么结算？没有据点还能反攻吗？</summary>
-                <p>相向的敌军在途中一比一抵消。友军抵达后增援，允许超过 100 兵。多方抵达时先按阵营合并，再反复从兵力最多的两方各减 1 兵。全部耗尽时转为中立。</p>
-                <p>总兵力包含在途部队。失去最后一个节点后仍可反攻，节点和在途部队都没了才会出局。如果还有至少两方电脑存活，可继续观战。</p>
-            </details>
-            <details>
-                <summary>为什么有时无法连续派兵？</summary>
-                <p>手动派兵、设线和改线共用指令间隔。默认每方独立冷却 0.2 游戏秒。可先选起点，冷却结束后再点目标。提前发令不会排队，自动出兵和停派不受限。</p>
-            </details>
-            <details>
-                <summary>如何选图、换阵营和调整电脑？</summary>
-                <p>从主菜单点「开始对战」，或在战场点顶部地图名，选择地图、阵营和电脑策略。「初次交锋」可切换方数。收藏随机图地址可以重建开局。本机记住已确认的地图、阵营、对局设置和手动比例。书签优先，不覆盖偏好。</p>
-                <p>在主菜单点「游戏设置」，或点战况栏左上角的策略名，调整指令间隔、电脑策略、开局等待和决策间隔。简单优先扩张，普通会救援和集火，困难还会建立补给线。点「恢复默认」可预览默认设置，点「应用」确认。</p>
-                <p>等待为 0 秒时电脑与你同时行动。决策间隔为 0 秒时电脑每步都能决策，每秒 30 步，仍受指令冷却限制。</p>
-            </details>
-            <details>
-                <summary>视图、倍速与键盘操作</summary>
-                <p>滚轮、双指或 ＋ / − 缩放，拖动空白处平移，点「全图」复位。拖兵时加入第二指可转为缩放。点时钟旁的倍速切换 1× / 2×。切到后台自动暂停，返回后手动继续。</p>
-                <p>数字键 1～4 对应四档比例，5 对应持续派兵。Tab 或 Shift+Tab 移动焦点，Enter 或空格选点。点空白或按 Esc 取消。新局恢复全图和 1×，清空路线。</p>
-            </details>
+            <table>
+                <thead>
+                    <tr><th scope="col">操作项</th><th scope="col">操作方式</th></tr>
+                </thead>
+                <tbody>
+                    <tr><th scope="row">派兵</th><td>依次点击起点和目标，或直接拖动</td></tr>
+                    <tr><th scope="row">切换派兵方式</th><td>点击对应按钮，或按数字键 1～5</td></tr>
+                    <tr><th scope="row">停止持续派兵</th><td>双击起点，或选中后点击「停止派兵」</td></tr>
+                    <tr><th scope="row">取消选择</th><td>点击空白处或按 Esc</td></tr>
+                    <tr><th scope="row">暂停 / 继续</th><td>按空格键</td></tr>
+                    <tr><th scope="row">缩放地图</th><td>滚轮或双指捏合</td></tr>
+                    <tr><th scope="row">移动地图</th><td>拖动空白处</td></tr>
+                </tbody>
+            </table>
+            <h3>游戏规则</h3>
+            <dl>
+                <dt>胜利条件</dt><dd>占领全部节点，消灭所有敌军。</dd>
+                <dt>兵力生产</dt><dd>每个己方节点每秒产 1 兵，满 100 停产。</dd>
+                <dt>派兵限制</dt><dd>只能向直接相连的节点派兵。</dd>
+                <dt>持续派兵</dt><dd>每秒留守 1 兵，派出其余兵力。路线不能形成循环。</dd>
+                <dt>战斗结算</dt><dd>敌我兵力等量抵消，攻守双方战平则节点转为中立。</dd>
+                <dt>阵营淘汰</dt><dd>失去全部节点和部队。</dd>
+            </dl>
             <form method="dialog"><button class="primary">知道了</button></form>
         </div>
     </dialog>

@@ -8,7 +8,7 @@
 | --- | --- |
 | [presets.js](maps/presets.js) · [generator.js](maps/generator.js) | 固定地图与出生点、按种子生成随机地图 |
 | [maps.js](maps/maps.js) | 无向图校验、邻接关系与行军步数 |
-| [menu.js](ui/menu.js) | 主菜单、对局准备、说明示例、书签和联机邀请 |
+| [menu.js](ui/menu.js) | 主菜单、对局准备、玩法说明、书签和联机邀请 |
 | [map-picker.js](ui/map-picker.js) · [pace-picker.js](ui/pace-picker.js) | 单机和联机共用地图预览、策略和时间设置 |
 | [rules.js](core/rules.js) | 派兵校验、产兵、战斗、统计与胜负判定 |
 | [engine.js](core/engine.js) | 创建和推进对局，统一修改状态并返回事件 |

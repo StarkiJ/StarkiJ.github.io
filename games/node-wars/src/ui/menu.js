@@ -1,7 +1,7 @@
 (() => {
     "use strict";
 
-    const { mapPicker, pacePicker, rules } = NodeWars;
+    const { mapPicker, pacePicker } = NodeWars;
     const $ = id => document.getElementById(id);
     const mapDialog = $("mapDialog");
     const paceDialog = $("paceDialog");
@@ -15,23 +15,6 @@
     function setSetup({ pace, commandInterval }) {
         setup = { pace: { ...pace }, commandInterval };
         selectStrategy(pace.level);
-    }
-
-    // The illustrated example always uses the first map and never edits the live orders.
-    const guideRatios = d3.select("#guideRatios").selectAll("button").data(rules.RATIOS).join("button")
-        .attr("type", "button").text(ratio => ratio + "%").on("click", (_, ratio) => previewOrder(ratio));
-    function previewOrder(ratio) {
-        const count = rules.sendCount(30, ratio);
-        guideRatios.attr("aria-pressed", value => value === ratio);
-        $("guideSend").textContent = count + " 兵";
-        $("guideResult").textContent = `A 派出 ${count} 兵，留守 ${30 - count} 兵。\n2 秒后，A 有 ${32 - count} 兵，B 有 ${count} 兵。`;
-    }
-    function showGuide(openDialog) {
-        const guide = $("instructions");
-        previewOrder(50);
-        guide.querySelectorAll("details").forEach(item => { item.open = false; });
-        openDialog(guide);
-        guide.querySelector(".guide-body").scrollTop = 0;
     }
 
     const address = $("lanAddress");
@@ -71,7 +54,10 @@
     };
 
     function connect({ settings, current, openDialog, start }) {
-        $("menuHelp").onclick = $("help").onclick = () => showGuide(openDialog);
+        $("menuHelp").onclick = $("help").onclick = () => {
+            openDialog($("instructions"));
+            $("instructions").querySelector(".guide-body").scrollTop = 0;
+        };
         $("setupSettings").onclick = () => {
             pacePicker.prepare(setup, "开始对战才会保存这些设置。邀请朋友时也会带入房间。");
             openDialog(paceDialog, action => {
