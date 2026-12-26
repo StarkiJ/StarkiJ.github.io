@@ -224,11 +224,7 @@ async function runKeyboard({ read, wait, key, visit }) {
     await activate("#chooseMap", true);
     await activate("#randomMode");
     await tabTo("#mapSeed");
-    await key("1");
-    await key("2");
-    await key("3");
-    await key("4");
-    await key("5");
+    for (const digit of "12345") await key(digit);
     assert.equal(await read("mapSeed.value"), "12345");
     await key("Escape");
     await wait(clean + " && document.activeElement === chooseMap");

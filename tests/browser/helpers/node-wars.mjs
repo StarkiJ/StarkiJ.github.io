@@ -47,13 +47,11 @@ export function manualFrames(bots = true) {
 export function gameControls(client) {
     const read = expression => evaluate(client, expression);
     const wait = condition => waitFor(client, condition, "Node Wars timed out: " + condition);
-    const initial = `document.querySelector('#phase').textContent === '待出兵' &&
-        document.querySelector('#timer').textContent === '00:00' &&
+    const ready = `${clean} && document.querySelector('#ratios [aria-pressed=true]')?.textContent === '50%'`;
+    const initial = `${ready} &&
         document.querySelectorAll('.point.neutral').length === 5 &&
         document.querySelector('[data-node=A].blue .troops')?.textContent === '30' &&
-        document.querySelector('[data-node=G].orange .troops')?.textContent === '30' &&
-        document.querySelector('#ratios [aria-pressed=true]').textContent === '50%' &&
-        !document.querySelector('.army, .supply-line, .point.selected, dialog[open]')`;
+        document.querySelector('[data-node=G].orange .troops')?.textContent === '30'`;
 
     const metrics = (width, height) => client.send("Emulation.setDeviceMetricsOverride", {
         width, height, deviceScaleFactor: 1, mobile: width < 1000
@@ -123,5 +121,5 @@ export function gameControls(client) {
         await wait(clean);
     }
 
-    return { client, read, wait, initial, changeSides, restart, center, dispatchMouse, mouse, touch, touchDialog, metrics, key };
+    return { client, read, wait, ready, initial, changeSides, restart, center, dispatchMouse, mouse, touch, touchDialog, metrics, key };
 }

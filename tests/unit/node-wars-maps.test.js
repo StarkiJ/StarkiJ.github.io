@@ -14,13 +14,14 @@ function checkMap(data, count, sides) {
     assert.deepEqual(Object.keys(map.spawns), ["blue", "orange", "purple", "rose"].slice(0, sides));
     assert.equal(new Set(starts).size, sides);
     const orient = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-    for (const { from, to, steps } of map.edges) {
+    for (const [i, { from, to, steps }] of map.edges.entries()) {
         const a = map.point(from);
         const b = map.point(to);
         assert.ok(from < to);
         assert.equal(steps, Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) * 30 / 2.5));
+        assert.equal(map.steps(from, to), steps);
         assert.equal(map.steps(to, from), steps);
-        for (const edge of map.edges) {
+        for (const edge of map.edges.slice(0, i)) {
             const c = map.point(edge.from);
             const d = map.point(edge.to);
             assert.ok(orient(a, b, c) * orient(a, b, d) >= 0 || orient(c, d, a) * orient(c, d, b) >= 0);
@@ -61,18 +62,17 @@ for (const nodeCount of [10, 50]) {
                 assert.deepEqual(data.config, config);
                 const map = checkMap(data, nodeCount, sideCount);
                 assert.deepEqual(generate(d3, graphlib, data.config), data);
-                for (const a of map.nodes) {
-                    for (const b of map.nodes) {
-                        if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 4);
-                    }
-                }
                 if (previous) {
                     assert.deepEqual(map.nodes, previous.nodes);
                     assert.ok(map.edges.length > previous.edges.length);
                     assert.deepEqual(map.edges.slice(0, previous.edges.length), previous.edges);
+                } else {
+                    for (const [i, a] of map.nodes.entries()) {
+                        for (const b of map.nodes.slice(0, i)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 4);
+                    }
+                    const tree = maps.network(graphlib, data.nodes, data.edges.slice(0, nodeCount - 1));
+                    assert.equal(graphlib.alg.components(tree).length, 1);
                 }
-                const tree = maps.network(graphlib, data.nodes, data.edges.slice(0, nodeCount - 1));
-                assert.equal(graphlib.alg.components(tree).length, 1);
                 previous = map;
             }
         });

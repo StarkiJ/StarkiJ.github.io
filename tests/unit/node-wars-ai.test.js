@@ -157,12 +157,16 @@ test("Node Wars | the fastest friendly path changes after a relay falls, or stop
     assert.deepEqual(orders(state, map, "hard"), []);
 });
 
-test("Node Wars | requested support excludes what is already marching and what the front can supply", () => {
+function supportPosition() {
     const map = board({ A: [0, 0], B: [5, 0], C: [10, 0] }, ["AB", "BC"], "C");
     const state = engine.create(map);
     state.tick = 30;
     Object.assign(state.nodes.B, { owner: "orange", troops: 5 });
-    assert.equal(orders(state, map, "hard")[0].to, "B");
+    return { map, state };
+}
+
+test("Node Wars | requested support excludes what is already marching and what the front can supply", () => {
+    const { map, state } = supportPosition();
     state.armies.push({ side: "orange", from: "A", to: "B", troops: 50, arrival: 60, start: 0 });
     assert.deepEqual(orders(state, map, "hard"), []);
     state.armies = [];
@@ -189,18 +193,15 @@ test("Node Wars | hard builds a supply chain, forwards arriving troops and attac
     assert.deepEqual(lines.map(o => o.from + o.to), ["AB", "BC", "CD"]);
     for (const { from, to, tick } of lines) {
         const sent = departures.filter(a => a.from === from);
-        assert.ok(sent.length >= 2 && sent.every(a => a.to === to));
         assert.deepEqual(sent.slice(0, 2).map(a => a.start), [tick + rules.HZ, tick + 2 * rules.HZ]);
+        assert.ok(sent.every(a => a.to === to));
     }
     assert.ok(arrivals.some(a => a.to === "D" && a.troops >= 99));
     assert.ok(orders.some(o => o.action === "send" && o.from === "D" && o.to === "E"));
 });
 
 test("Node Wars | only hard automates safe rear transfers and a rescue cannot wait a second", () => {
-    const map = board({ A: [0, 0], B: [5, 0], C: [10, 0] }, ["AB", "BC"], "C");
-    const state = engine.create(map);
-    state.tick = 30;
-    Object.assign(state.nodes.B, { owner: "orange", troops: 5 });
+    const { map, state } = supportPosition();
     for (const level of ["easy", "normal", "hard"]) {
         const [order] = orders(state, map, level);
         assert.deepEqual([order.action, order.from, order.to], [level === "hard" ? "supply" : "send", "A", "B"]);

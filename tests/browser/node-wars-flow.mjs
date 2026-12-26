@@ -240,17 +240,13 @@ export async function runNodeWars(client) {
     await runRelease(controls);
 }
 
-async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, metrics, restart, initial }) {
+async function runMapPicker({ client, read, wait, mouse, touch, touchDialog, metrics, restart, ready, initial }) {
     const click = selector => read(`document.querySelector('${selector}').click()`);
     const board = `[document.querySelector('#board').getAttribute('aria-label'),
         ...Array.from(document.querySelectorAll('.point'), p => [p.dataset.node, p.getAttribute('transform'),
             p.getAttribute('aria-label')]),
         ...Array.from(document.querySelectorAll('.route'), r => [r.getAttribute('transform'),
             r.querySelector('line').getAttribute('x2')])]`;
-    const ready = `!document.querySelector('dialog[open], .army, .supply-line, .selected') &&
-        document.querySelector('#phase').textContent === '待出兵' &&
-        document.querySelector('#timer').textContent === '00:00' &&
-        document.querySelector('#ratios [aria-pressed=true]').textContent === '50%'`;
     // Preset topology is covered by the map unit tests. Exercise the picker and bookmark here.
     await click("#chooseMap");
     await click("#randomMode");
