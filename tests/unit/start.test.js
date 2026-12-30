@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initialSettings, missingPresets, readSettings, site, engine, engineChoices, destination, resolveQuery, iconUrls,
-    gridMetrics, exportBackup, importBackup, replaceEngine } =
+    gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
     require("../../start/core.js");
 
 test("new tab targets keep URL parameters and treat pasted filenames literally", async () => {
@@ -27,9 +27,10 @@ test("start page seeds editable shortcuts once and preserves saved lists, includ
     assert.equal(settings.sites[1].address, "https://cseban.whu.edu.cn/eban/");
     assert.equal(settings.sites.at(-1).address, "https://online-go.com/");
     assert.equal(resolveQuery(settings, "gh test").provider.name, "GitHub");
+    const original = settings.sites.slice();
     settings.sites.length = 0;
     assert.deepEqual(readSettings(JSON.stringify(settings)).sites, []);
-    assert.equal(initialSettings().sites.length, 11);
+    assert.deepEqual(initialSettings().sites, original);
 });
 
 test("adding missing presets supplies only icon names and addresses", () => {
@@ -38,31 +39,20 @@ test("adding missing presets supplies only icon names and addresses", () => {
         site({ name: "YouTube", address: "www.youtube.com/feed/subscriptions" })
     ];
     const additions = missingPresets(existing);
-    assert.equal(additions.length, 9);
+    assert.equal(additions.length, initialSettings().sites.length - existing.length);
     assert.ok(additions.every(item => Object.keys(item).sort().join() === "address,name"));
     assert.deepEqual(missingPresets([...existing, ...additions]), []);
     assert.ok(!("alias" in existing[0]));
 });
 
-test("start page derives icon candidates from the origin only", () => {
+test("presets and custom sites use the same icon paths without exposing page details", () => {
     const entry = site({ address: "www.example.org:8443/path?private=1#part" });
     assert.equal(entry.name, "example.org");
-    assert.deepEqual(iconUrls(entry.address), [
-        "https://www.example.org:8443/favicon.ico",
-        "https://www.example.org:8443/apple-touch-icon.png",
-        "https://www.example.org:8443/favicon.svg",
-        "https://www.example.org:8443/favicon.png"
-    ]);
     assert.equal(destination(entry, "  "), entry.address);
-});
-
-test("Youdao and YouTube prefer larger icons and retain their root favicons as fallbacks", () => {
-    for (const [name, host] of [["有道翻译", "ydlunacommon-cdn.nosdn.127.net"], ["YouTube", "www.gstatic.com"]]) {
-        const { address } = initialSettings().sites.find(item => item.name === name);
-        const [preferred, fallback] = iconUrls(address);
-        assert.equal(new URL(preferred).hostname, host);
-        assert.ok(preferred.endsWith(".png"));
-        assert.equal(fallback, new URL("/favicon.ico", address).href);
+    for (const { address } of [entry, ...initialSettings().sites]) {
+        const { origin } = new URL(address);
+        assert.deepEqual(iconUrls(address), ["/favicon.ico", "/apple-touch-icon.png", "/favicon.svg", "/favicon.png"]
+            .map(path => origin + path));
     }
 });
 
@@ -118,15 +108,6 @@ test("adding or editing an engine detects duplicate endpoints, names and shortcu
     assert.equal(resolveQuery(settings, "bi test").provider.name, "Bing");
 });
 
-test("only the current format is accepted for stored profiles and JSON backups", () => {
-    const current = JSON.parse(exportBackup(initialSettings()));
-    for (const version of [undefined, 1, 2, 4]) {
-        const raw = JSON.stringify({ ...current, version });
-        assert.throws(() => readSettings(raw), /版本/);
-        assert.throws(() => importBackup(raw), /版本/);
-    }
-});
-
 test("start page validates both edited and restored URLs", () => {
     for (const address of ["", "javascript:alert(1)", "file:///secret", "data:text/html,hello", "https://a:b@host"]) {
         assert.throws(() => site({ address }));
@@ -139,19 +120,26 @@ test("start page validates both edited and restored URLs", () => {
     assert.throws(() => readSettings(JSON.stringify({ ...initialSettings(), sites: [{ address: "file:///data" }] })));
 });
 
-test("backups preserve site order, the selected engine and both layouts without the query", () => {
+test("backups and local storage preserve both layout preferences regardless of grid capacity", () => {
     const profile = initialSettings();
     profile.sites.reverse();
     profile.engine = profile.engines[1];
     Object.assign(profile.layout, {
-        columns: 1, mobileColumns: 6, width: 800, size: 46, mobileSize: 58,
-        labelSize: 20, mobileLabelSize: 10, showNames: false, showTitle: false
+        columns: 22, mobileColumns: 11, width: 1440, height: 120, mobileHeight: 76, size: 80, mobileSize: 72,
+        labelSize: 32, mobileLabelSize: 22, showNames: false, showTitle: false
     });
+    assert.equal(profile.version, 3);
+    assert.deepEqual(readSettings(JSON.stringify(profile)), profile);
     const backup = exportBackup({ ...profile, query: "private search" });
     assert.ok(!backup.includes("private search"));
     const restored = importBackup(backup);
     assert.deepEqual(restored, profile);
     assert.equal(restored.engine, restored.engines[1]);
+
+    const previous = JSON.parse(backup);
+    delete previous.layout.height;
+    delete previous.layout.mobileHeight;
+    assert.deepEqual(importBackup(JSON.stringify(previous)).layout, { ...profile.layout, height: 70, mobileHeight: 60 });
 });
 
 test("grid capacity reserves the icon, pencil target and gap at each size", () => {
@@ -160,26 +148,28 @@ test("grid capacity reserves the icon, pencil target and gap at each size", () =
         { capacity: 8, pencil: 20, button: 24 },
         { capacity: 7, pencil: 24, button: 29 }
     ]);
-    const settings = initialSettings();
-    Object.assign(settings.layout, { columns: 17, mobileColumns: 10, mobileSize: 64 });
-    const { layout } = readSettings(JSON.stringify(settings));
-    assert.deepEqual([layout.columns, layout.mobileColumns], [8, 5]);
+    for (const width of [294.375, 360, 690, 1400]) {
+        const max = maxIconSize(width);
+        assert.equal(gridMetrics(width, max).capacity, 1);
+        assert.equal(gridMetrics(width, max + 1).capacity, 0);
+    }
 });
 
 test("start page rejects malformed, unrelated, incompatible and unsafe backups", () => {
     const good = JSON.parse(exportBackup(initialSettings()));
     const first = good.sites[0];
     for (const invalid of [
-        null, {}, { type: "other" }, { engine: null }, { sites: {} },
+        null, {}, { type: "other" }, { version: good.version + 1 }, { engine: null }, { sites: {} },
         { engines: [] }, { engines: {} }, { engines: [null] }, { engines: [good.engine, good.engine] },
         { engines: [{ name: "x", pattern: "javascript:{q}" }] },
         { sites: [first, first] }, { sites: [{ address: "javascript:alert(1)" }] },
         { engines: [{ ...good.engine, alias: "GH" }, good.engines[3]] },
         { engines: [good.engine, { ...good.engine, name: "Another" }] },
         { engines: [{ ...good.engine, alias: 1 }] },
-        { layout: { size: 0 } }, { layout: { mobileSize: 65 } }, { layout: { width: 685 } },
-        { layout: { labelSize: 9 } }, { layout: { mobileLabelSize: 21 } },
-        { layout: { columns: 5.5 } }, { layout: { mobileColumns: 11 } }, { layout: { showNames: "false" } }
+        { layout: { size: 35 } }, { layout: { mobileSize: "65" } }, { layout: { width: 350 } }, { layout: { width: 685 } },
+        { layout: { height: 46 } }, { layout: { mobileHeight: 61 } },
+        { layout: { labelSize: 9 } }, { layout: { mobileLabelSize: 1e20 } },
+        { layout: { columns: 5.5 } }, { layout: { mobileColumns: 0 } }, { layout: { showNames: "false" } }
     ]) {
         const data = invalid && Object.keys(invalid).length ? { ...good, ...invalid } : invalid;
         assert.throws(() => importBackup(JSON.stringify(data)));

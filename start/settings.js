@@ -3,15 +3,15 @@ function setupStartSettings(renderSites, positionSiteEditor) {
     "use strict";
     const core = window.StartCore;
     const byId = id => document.getElementById(id);
-    const storageKey = "starki.start.v1";
+    const storageKey = core.storageKeys.settings;
+    const main = document.querySelector("main");
+    const title = main.querySelector("h1");
+    const search = byId("search");
     const shortcuts = byId("shortcuts");
     const manager = byId("manager");
     const layout = byId("layout");
-    const layoutInputs = layout.querySelectorAll("input");
-    const columnCount = byId("column-count");
-    const labelSize = byId("label-size");
-    const iconSize = byId("icon-size");
-    const columnHint = byId("column-hint");
+    // Keep stable references when the controls switch to their mobile preference names.
+    const fields = Object.fromEntries(Array.from(layout.querySelectorAll("input"), input => [input.name, input]));
     const status = byId("status");
     const extensionHelp = byId("extension-help");
     const extensionGuide = byId("extension-guide");
@@ -36,63 +36,109 @@ function setupStartSettings(renderSites, positionSiteEditor) {
         }
     }
 
-    function showLayoutMode() {
-        byId("layout-mode").textContent = mobile.matches ? "当前为手机布局设置" : "当前为电脑布局设置";
-        columnCount.name = mobile.matches ? "mobileColumns" : "columns";
-        labelSize.name = mobile.matches ? "mobileLabelSize" : "labelSize";
-        iconSize.name = mobile.matches ? "mobileSize" : "size";
-        for (const input of layoutInputs) {
-            if (input.type !== "checkbox") Object.assign(input, core.layoutRanges[input.name]);
+    function selectMode() {
+        for (const [key, input] of Object.entries(fields)) {
+            if (input.type === "checkbox") continue;
+            const separate = mobile.matches && input !== fields.width;
+            input.name = separate ? "mobile" + key[0].toUpperCase() + key.slice(1) : key;
+            Object.assign(input, core.layoutRanges[input.name]);
         }
-        byId("label-hint").textContent = labelSize.min + "–" + labelSize.max + " px";
-        syncControls((draft || settings).layout);
     }
-    mobile.addEventListener("change", showLayoutMode);
-    showLayoutMode();
-    new ResizeObserver(fitGrid).observe(shortcuts);
 
-    function fitGrid() {
-        const current = (draft || settings).layout;
-        const { capacity, button, pencil } = core.gridMetrics(shortcuts.getBoundingClientRect().width, current[iconSize.name]);
-        const count = Math.min(current[columnCount.name], capacity);
-        columnCount.max = capacity;
-        columnCount.value = count;
-        const hint = columnCount.min + "–" + capacity + " 个";
-        if (columnHint.textContent !== hint) columnHint.textContent = hint;
+    let space;
+    function measureLayout({ showTitle, showNames }) {
+        title.hidden = !showTitle;
+        const page = main.getBoundingClientRect();
+        const viewport = document.documentElement.clientHeight;
+        const bar = search.getBoundingClientRect();
+        const center = bar.top + bar.height / 2;
+        const above = (showTitle ? title : byId("settings")).getBoundingClientRect().bottom;
+        const gap = parseFloat(getComputedStyle(shortcuts).marginTop);
+        const tile = getComputedStyle(byId("add"));
+        return {
+            width: page.width,
+            // Leave the same clearance on both sides of the waterline.
+            height: 2 * (Math.min(center - above, page.top + viewport - center) - gap),
+            padding: parseFloat(tile.paddingLeft) + parseFloat(tile.paddingRight),
+            lineHeight: parseFloat(tile.lineHeight) / parseFloat(tile.fontSize),
+            room: viewport - parseFloat(tile.paddingTop) - parseFloat(tile.paddingBottom)
+                - (showNames ? parseFloat(tile.rowGap) : 0)
+        };
+    }
+
+    function updateField(input, max, value, editing) {
+        if (input.type === "number" && Number(input.max) !== max) {
+            const unit = input === fields.columns ? " 个" : " px";
+            byId(input.getAttribute("aria-describedby")).textContent = input.min + "–" + max + unit;
+        }
+        input.max = max;
+        if (input !== editing && input.valueAsNumber !== value) input.value = value;
+        if (input.type === "range") input.nextElementSibling.value = value + " px";
+        if (input !== fields.columns) document.documentElement.style.setProperty("--" + input.id, value + "px");
+    }
+
+    function applyLayout(editing) {
+        const options = (draft || settings).layout;
+        if (!editing || editing.type === "checkbox") {
+            space = measureLayout(options);
+            fields.showNames.checked = options.showNames;
+            fields.showTitle.checked = options.showTitle;
+            shortcuts.classList.toggle("icons-only", !options.showNames);
+        }
+
+        // Only user input writes to the draft. Always fit the original preference.
+        let adjusted = false;
+        function fit(input, limit) {
+            const { min, step = 1 } = core.layoutRanges[input.name];
+            const max = Math.max(min, Math.floor(limit / step) * step);
+            const preferred = options[input.name];
+            const value = Math.min(preferred, max);
+            if (value !== preferred) adjusted = true;
+            updateField(input, max, value, editing);
+            return value;
+        }
+
+        const width = mobile.matches ? space.width : fit(fields.width, space.width);
+        fit(fields.height, space.height);
+        if (space.gridWidth !== width) {
+            space.gridWidth = width;
+            const caption = options.showNames ? core.layoutRanges.labelSize.min * space.lineHeight : 0;
+            space.maxIcon = Math.min(core.maxIconSize(width), space.room - caption);
+        }
+        const size = fit(fields.size, space.maxIcon);
+        const { capacity, button, pencil } = core.gridMetrics(width, size);
+        const count = fit(fields.columns, capacity);
+        // Leave room for one full-width character and the ellipsis.
+        fit(fields.labelSize, Math.min((width / count - space.padding) / 2, (space.room - size) / space.lineHeight));
+
+        const mode = mobile.matches ? "手机布局" : "电脑布局";
+        byId("layout-mode").textContent = adjusted ? mode + " · 当前显示值已临时调整" : "当前为" + mode + "设置";
         shortcuts.style.setProperty("--count", count);
         shortcuts.style.setProperty("--edit-size", button + "px");
         shortcuts.style.setProperty("--pencil-size", pencil + "px");
         positionSiteEditor();
     }
 
-    function applyLayout(options) {
-        const { width, showNames, showTitle } = options;
-        const size = options[iconSize.name];
-        const style = document.documentElement.style;
-        style.setProperty("--bar-width", width + "px");
-        style.setProperty("--icon-size", size + "px");
-        style.setProperty("--label-size", options[labelSize.name] + "px");
-        shortcuts.classList.toggle("icons-only", !showNames);
-        document.querySelector("h1").hidden = !showTitle;
-        byId("width-value").textContent = width + " px";
-        byId("size-value").textContent = size + " px";
-        fitGrid();
-    }
+    selectMode();
+    mobile.addEventListener("change", selectMode);
+    applyLayout();
 
-    function syncControls(options = draft.layout) {
-        for (const input of layoutInputs) {
-            if (input === columnCount) continue;
-            const value = options[input.name];
-            if (input.type === "checkbox") input.checked = value;
-            else input.value = value;
-        }
-        applyLayout(options);
+    let pending;
+    function scheduleLayout() {
+        pending ??= requestAnimationFrame(() => {
+            pending = null;
+            applyLayout();
+        });
     }
+    window.addEventListener("resize", scheduleLayout);
+    new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width !== space.width) scheduleLayout();
+    }).observe(main);
 
     function beginDraft(imported) {
         draft = imported || { ...settings, layout: { ...settings.layout } };
         if (imported) renderSites(draft);
-        syncControls();
+        applyLayout();
         const saveLabel = imported ? "保存并替换" : "保存";
         byId("save-settings").textContent = saveLabel;
         byId("confirm-save").textContent = saveLabel;
@@ -116,20 +162,18 @@ function setupStartSettings(renderSites, positionSiteEditor) {
             value = bounded;
         }
         draft.layout[input.name] = value;
-        applyLayout(draft.layout);
-        // Preserve the preferred count on window resize, but clamp it after a slider edit.
-        if (input.name === "width" || input === iconSize) draft.layout[columnCount.name] = columnCount.valueAsNumber;
+        applyLayout(input);
     };
     layout.addEventListener("focusout", event => {
         const input = event.target;
         if (draft && input.type === "number") input.value = Math.min(draft.layout[input.name], Number(input.max));
     });
     byId("reset-layout").onclick = () => {
-        for (const input of layoutInputs) {
+        for (const input of Object.values(fields)) {
             if (mobile.matches && input.name === "width") continue;
             draft.layout[input.name] = core.defaultLayout[input.name];
         }
-        syncControls();
+        applyLayout();
     };
     layout.onsubmit = event => {
         event.preventDefault();
@@ -143,9 +187,10 @@ function setupStartSettings(renderSites, positionSiteEditor) {
             persist();
         }
         draft = null;
+        confirmation.close();
         manager.close();
         if (importing) renderSites();
-        if (!save) applyLayout(settings.layout);
+        if (!save) applyLayout();
     }
 
     function requestClose() {
@@ -169,15 +214,8 @@ function setupStartSettings(renderSites, positionSiteEditor) {
         if (event.clientX < rect.left || event.clientX > rect.right ||
             event.clientY < rect.top || event.clientY > rect.bottom) requestClose();
     };
-    byId("confirm-save").onclick = () => {
-        confirmation.close();
-        layout.requestSubmit();
-    };
-    byId("discard-settings").onclick = () => {
-        confirmation.close();
-        finishSettings(false);
-    };
-    byId("cancel-settings").onclick = () => finishSettings(false);
+    byId("confirm-save").onclick = () => layout.requestSubmit();
+    byId("discard-settings").onclick = byId("cancel-settings").onclick = () => finishSettings(false);
 
     byId("export").onclick = () => {
         try {

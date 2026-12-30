@@ -39,6 +39,7 @@ function contentType(filePath) {
         ".js": "text/javascript; charset=utf-8",
         ".mjs": "text/javascript; charset=utf-8",
         ".json": "application/json; charset=utf-8",
+        ".jpg": "image/jpeg",
         ".svg": "image/svg+xml"
     }[extension] || "application/octet-stream";
 }
@@ -327,7 +328,7 @@ async function stopBrowser(browserProcess) {
     }
 }
 
-async function startSiteBrowser(entryPath = "/tools/offer-compare/") {
+async function startSiteBrowser(entryPath = "/tools/offer-compare/", { startExtension = false } = {}) {
     const runtimeErrors = [];
     let browserErrors = "";
     let browserProcess;
@@ -380,7 +381,7 @@ async function startSiteBrowser(entryPath = "/tools/offer-compare/") {
             "--disable-background-networking",
             "--disable-component-update",
             "--disable-default-apps",
-            "--disable-extensions",
+            startExtension ? `--load-extension=${path.join(workspace, "start/extension")}` : "--disable-extensions",
             "--disable-sync",
             "--no-first-run",
             "--remote-debugging-port=0",

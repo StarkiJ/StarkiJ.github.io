@@ -6,6 +6,7 @@
     --line: #dbe5de;
     --height: clamp(500px, 100svh, 1100px);
     --water: calc(var(--height) * .47);
+    --bar-height: 70px;
     font: 16px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     color: var(--ink);
     background: #faf9f2;
@@ -35,7 +36,8 @@ svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width:
 }
 #settings { position: absolute; top: 18px; right: 22px; border-radius: 50%; }
 #settings:hover { background: #ffffff80; }
-main { width: min(92%, var(--bar-width, 690px)); margin: auto; padding: calc(var(--water) - 35px) 0 60px; }
+main { width: 92%; margin: auto; padding: calc(var(--water) - var(--bar-height) / 2) 0 60px; }
+#search, #shortcuts, #notice { max-width: var(--bar-width, 690px); margin-inline: auto; }
 h1 {
     position: absolute;
     top: calc(var(--height) * .245);
@@ -46,12 +48,14 @@ h1 {
 }
 h1 span { color: #db8d57; }
 #search {
+    --action-radius: clamp(9px, var(--bar-height) * .18, 20px);
     display: flex;
     gap: 9px;
     align-items: center;
-    height: 70px;
-    border-radius: 19px;
-    padding: 10px 11px 10px 23px;
+    height: var(--bar-height);
+    border-radius: calc(var(--action-radius) + 6px);
+    padding-block: clamp(4px, var(--bar-height) * .3 - 11px, 16px);
+    padding-inline: 23px 11px;
     background: white;
     box-shadow: 0 0 0 1px #18463914, 0 7px 26px #1a49381b;
 }
@@ -65,13 +69,13 @@ h1 span { color: #db8d57; }
     max-width: 44%;
     background: var(--jade);
     color: white;
-    border-radius: 12px;
+    border-radius: var(--action-radius);
 }
-.search-actions button { font-size: 15px; font-weight: 500; border-radius: 12px 0 0 12px; }
+.search-actions button { font-size: 15px; font-weight: 500; border-radius: var(--action-radius) 0 0 var(--action-radius); }
 .search-actions button:hover { background: #114c40; }
 #submit { padding: 0 15px 0 19px; }
-#edit-engine { position: relative; flex: none; width: 41px; border-radius: 0 12px 12px 0; }
-#edit-engine::before { content: ""; position: absolute; left: 0; height: 45%; border-left: 1px solid #ffffff61; }
+#edit-engine { position: relative; flex: none; width: 41px; border-radius: 0 var(--action-radius) var(--action-radius) 0; }
+#edit-engine::before { content: ""; position: absolute; left: 0; height: min(45%, 2em); border-left: 1px solid #ffffff61; }
 #edit-engine svg { width: 17px; }
 body:has(#engine-menu:popover-open) #edit-engine svg { transform: rotate(180deg); }
 #engine-name, .caption { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -104,15 +108,17 @@ body:has(#engine-menu:popover-open) #edit-engine svg { transform: rotate(180deg)
     -webkit-user-select: none;
 }
 .site-link, #add {
+    --inset: 4px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 11px;
-    padding: var(--top) 4px 6px;
+    padding: var(--top) var(--inset) 6px;
     border-radius: 15px;
 }
-.icon, .caption { position: relative; left: var(--shift); }
 .icon {
+    position: relative;
+    left: var(--shift);
     flex: none;
     width: var(--icon-size);
     height: var(--icon-size);
@@ -129,7 +135,12 @@ body:has(#engine-menu:popover-open) #edit-engine svg { transform: rotate(180deg)
 .tile.dragging .icon { box-shadow: 0 9px 20px #153e3633; }
 .tile.dragging .edit-site { display: none; }
 .icons-only .caption, #move-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.caption { max-width: 100%; font-size: var(--label-size, inherit); }
+.caption {
+    max-width: 100%;
+    font-size: var(--label-size, inherit);
+    /* Follow the icon until the text reaches the left padding of its cell. */
+    transform: translateX(max(var(--shift), 50% - 50cqw / var(--count) + var(--inset)));
+}
 #add { color: var(--jade); }
 #add .icon { background: #ffffffe6; border: 1px dashed #6c9586; box-shadow: none; }
 #add .icon svg { width: 44%; height: 44%; }
@@ -312,31 +323,31 @@ body:has(#manager[open]) #settings { visibility: hidden; }
 #extension-guide div { display: grid; grid-template-columns: 60px auto; justify-items: start; margin-top: 4px; }
 #extension-guide div code { user-select: all; }
 .number-field { display: grid; grid-template-columns: auto 1fr 84px; align-items: center; gap: 10px; margin-top: 8px; }
-.number-field label { margin: 0; }
+.number-field label, .slider label { margin: 0; }
 .number-field span { text-align: right; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.slider output { float: right; color: var(--jade); font-variant-numeric: tabular-nums; }
-.slider input { width: 100%; height: 26px; margin: 3px 0 0; cursor: pointer; }
+.slider { display: grid; grid-template-columns: 5em 1fr 4em; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+.slider output { text-align: right; color: var(--jade); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slider input { width: 100%; height: 36px; margin: 0; cursor: pointer; }
 .switch { display: flex; justify-content: space-between; align-items: center; margin: 0; min-height: 43px; cursor: pointer; }
 .switch input { width: 19px; height: 19px; cursor: pointer; }
 @media (min-width: 820px) {
     #manager { margin: auto 20px auto auto; }
 }
 @media (max-height: 800px) {
-    #manager { padding-top: 10px; }
-    #manager section, #manager .slider, #manager .backup-actions, #manager .actions, #backup-title { margin-top: 6px; }
+    #manager { max-height: calc(100dvh - 24px); padding-top: 10px; }
+    #manager section, #manager .backup-actions, #manager .actions, #backup-title { margin-top: 6px; }
     #manager section, #manager .actions { padding-top: 6px; }
     #manager .actions { padding-bottom: 10px; }
     #manager .switch { min-height: 36px; }
 }
 
 @media (max-width: 620px) {
-    :root { --water: calc(var(--height) * .44); }
+    :root { --water: calc(var(--height) * .44); --bar-height: 60px; }
     #layout .desktop { display: none; }
-    main { width: 92%; }
+    main { --bar-width: 100%; padding-bottom: 16px; }
     h1 { font-size: 50px; top: calc(var(--height) * .25); }
     #settings { top: 9px; right: 9px; }
-    main { padding: calc(var(--water) - 30px) 0 16px; }
-    #search { height: 60px; gap: 3px; padding: 7px 8px 7px 13px; border-radius: 17px; }
+    #search { gap: 3px; padding-inline: 13px 8px; }
     #query { font-size: 16px; }
     .lens { display: none; }
     .search-actions button { font-size: 14px; }

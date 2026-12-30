@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import core from "../../start/core.js";
 import { evaluate, waitFor } from "./helpers/harness.mjs";
 import { captureDownload } from "./helpers/probes.mjs";
 
@@ -8,7 +9,9 @@ async function checkShortcutGrid(client, columns, size) {
         const tiles = rects("#shortcuts .tile");
         const icons = rects("#shortcuts .icon");
         const buttons = rects(".edit-site");
+        const count = document.querySelector("#column-count");
         return {
+            controls: count.valueAsNumber === ${columns} && document.querySelector("#column-hint").textContent === "1–" + count.max + " 个",
             firstRow: icons.filter(icon => icon.top === icons[0].top).length,
             fullSize: icons.every(icon => icon.width === ${size} && icon.height === ${size}),
             aligned: icons.every((icon, i) => Math.abs(icon.left - icons[i % ${columns}].left) < 1),
@@ -16,10 +19,12 @@ async function checkShortcutGrid(client, columns, size) {
                 button.width >= 24 && button.height >= 24 &&
                 button.left >= icons[i].right - 1 && button.right <= tiles[i].right + 1 &&
                 Math.abs(button.top - icons[i].top) < 1),
-            fits: document.documentElement.scrollWidth <= innerWidth
+            fits: document.documentElement.scrollWidth <= innerWidth && tiles.every(tile => tile.height <= innerHeight + 1)
+                && rects("#shortcuts .caption").every((label, i) => label.width <= 1 ||
+                    label.left >= tiles[i].left && label.right <= tiles[i].right)
         };
     })()`);
-    assert.deepEqual(grid, { firstRow: columns, fullSize: true, aligned: true, beside: true, fits: true });
+    assert.deepEqual(grid, { controls: true, firstRow: columns, fullSize: true, aligned: true, beside: true, fits: true });
 }
 
 async function dragItem(client, from, to, touch = false, selector = ".site-link .icon") {
@@ -123,7 +128,7 @@ async function checkEnginePicker(client, js) {
     `);
     assert.equal(await js("window.opened[0]"), "https://www.bing.com/search?q=hello");
     await js("document.querySelector('#clear').click()");
-    assert.deepEqual(await js("JSON.parse(localStorage.getItem('starki.start.v1')).engines.map(item => item.name)"),
+    assert.deepEqual(await js("JSON.parse(localStorage.getItem(StartCore.storageKeys.settings)).engines.map(item => item.name)"),
         ["测试", "Bing", "Google", "文献"]);
 }
 
@@ -149,17 +154,40 @@ async function setNumber(js, id, value) {
     })()`);
 }
 
+async function checkSearchHeight(js, expected) {
+    const bar = await js(`(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const search = rect('#search');
+        const water = rect('#landscape').height * (matchMedia('(max-width: 620px)').matches ? .44 : .47);
+        const header = document.querySelector('h1').hidden ? '#settings' : 'h1';
+        return {
+            height: search.height,
+            output: document.querySelector('#height-value').textContent,
+            aligned: Math.abs(search.top + scrollY + search.height / 2 - water) < 1,
+            fits: search.top > rect(header).bottom && ['#query', '#submit', '#edit-engine'].map(rect).every(r =>
+                r.top >= search.top && r.bottom <= search.bottom && r.height >= 40)
+        };
+    })()`);
+    assert.deepEqual(bar, { height: expected ?? bar.height, output: bar.height + " px", aligned: true, fits: true });
+    return bar.height;
+}
+
+function settingsActions(js) {
+    return {
+        click: (...selectors) => js(`${JSON.stringify(selectors)}.forEach(selector => document.querySelector(selector).click())`),
+        saved: () => js("JSON.parse(localStorage.getItem(StartCore.storageKeys.settings))"),
+        restore: text => js(`(${importConfig})(${JSON.stringify(text)})`),
+        download: () => js(`(${captureDownload})('#export')`)
+    };
+}
+
 async function checkSettings(client, js, names) {
-    const saved = () => js("JSON.parse(localStorage.getItem('starki.start.v1'))");
-    const click = selector => js(`document.querySelector('${selector}').click()`);
-    const restore = text => js(`(${importConfig})(${JSON.stringify(text)})`);
-    const download = () => js(`(${captureDownload})('#export')`);
+    const { click, saved, restore, download } = settingsActions(js);
     const visibleFields = () => js(`Array.from(document.querySelectorAll('#layout input'))
         .filter(input => input.type !== "checkbox" && input.getClientRects().length)
         .map(input => [input.name, input.valueAsNumber])`);
     const original = await saved();
-    await click("#settings");
-    await click("#extension-help");
+    await click("#settings", "#extension-help");
     assert.equal(await js(`(() => {
         const manager = document.querySelector("#manager");
         const guide = document.querySelector("#extension-guide").getBoundingClientRect();
@@ -170,43 +198,45 @@ async function checkSettings(client, js, names) {
     assert.equal(await js("document.querySelector('dialog[open]')"), null);
     await click("#settings");
     assert.equal(await js("document.querySelector('#extension-guide').hidden"), true);
-    assert.deepEqual(await visibleFields(), [["mobileSize", 50], ["mobileColumns", 3], ["mobileLabelSize", 13]]);
+    assert.deepEqual(await visibleFields(), [["mobileHeight", 60], ["mobileSize", 50], ["mobileColumns", 3], ["mobileLabelSize", 13]]);
+    await setNumber(js, "bar-height", 48);
+    await checkSearchHeight(js, 48);
     await setNumber(js, "icon-size", 44);
     await setNumber(js, "label-size", 15);
 
     // Changing screen size switches controls without discarding the other layout's draft.
     await resize(client, 1024, 768);
-    const desktopDefaults = [["width", 690], ["size", 50], ["columns", 8], ["labelSize", 14]];
+    const desktopDefaults = [["width", 690], ["height", 70], ["size", 50], ["columns", 8], ["labelSize", 14]];
     assert.deepEqual(await visibleFields(), desktopDefaults);
     const positions = () => js("['column-count', 'label-size', 'save-settings'].map(id => document.getElementById(id).getBoundingClientRect().top)");
     const before = await positions();
     for (const [id, value, expected] of [
         ["column-count", "", 8], ["column-count", 0, 1], ["column-count", 99, 8],
-        ["label-size", 1, 10], ["label-size", 99, 20], ["label-size", 15.6, 16]
+        ["label-size", 1, 10], ["label-size", 999, await js("Number(document.querySelector('#label-size').max)")],
+        ["label-size", 15.6, 16]
     ]) {
         assert.equal(await setNumber(js, id, value), expected);
         assert.deepEqual(await positions(), before, "Clamping a value moved other fields");
     }
     await click("#reset-layout");
     assert.deepEqual(await visibleFields(), desktopDefaults);
+    await setNumber(js, "bar-height", 86);
+    await checkSearchHeight(js, 86);
     await setNumber(js, "icon-size", 56);
     await setNumber(js, "label-size", 18);
-    assert.equal(await js("document.querySelector('.site-link .icon').offsetWidth"), 56);
 
     await resize(client, 320, 650, 4);
-    assert.deepEqual(await visibleFields(), [["mobileSize", 44], ["mobileColumns", 4], ["mobileLabelSize", 15]]);
+    assert.deepEqual(await visibleFields(), [["mobileHeight", 48], ["mobileSize", 44], ["mobileColumns", 4], ["mobileLabelSize", 15]]);
     assert.equal(await js("getComputedStyle(document.querySelector('.site-link .caption')).fontSize"), "15px");
     await setNumber(js, "column-count", 2);
     await js(`document.querySelector("#query").value = "don't export"`);
-    await click("[name=showNames]");
-    await click("[name=showTitle]");
+    await click("[name=showNames]", "[name=showTitle]");
     assert.equal(await js("document.querySelector('h1').hidden"), true);
     assert.deepEqual(await saved(), original);
     assert.deepEqual(JSON.parse((await download()).text).layout, original.layout);
     await click("#preview");
     assert.equal(await js("document.querySelector('#layout').getClientRects().length"), 0);
-    await click("#preview");
-    await click("#save-settings");
+    await click("#preview", "#save-settings");
 
     const afterSave = await saved();
     await click("#settings");
@@ -214,7 +244,7 @@ async function checkSettings(client, js, names) {
     assert.match(backup.name, /^起始页-\d{4}-\d{2}-\d{2}\.json$/);
     assert.ok(!backup.text.includes("don't export"));
     const data = JSON.parse(backup.text);
-    assert.deepEqual(data.layout, { ...original.layout, mobileColumns: 2, size: 56, mobileSize: 44,
+    assert.deepEqual(data.layout, { ...original.layout, height: 86, mobileHeight: 48, mobileColumns: 2, size: 56, mobileSize: 44,
         labelSize: 18, mobileLabelSize: 15, showNames: false, showTitle: false });
     assert.deepEqual(data.engines.map(item => item.alias), ["ex", "bi", "", ""]);
 
@@ -225,12 +255,10 @@ async function checkSettings(client, js, names) {
     await click("#settings");
 
     // Exercise each dismissal path once, including continuing an unsaved edit.
-    await click("#reset-layout");
-    await click("#cancel-settings");
+    await click("#reset-layout", "#cancel-settings");
+    await checkSearchHeight(js, 48);
     assert.equal(await js("document.querySelector('h1').hidden && !document.querySelector('dialog[open]')"), true);
-    await click("#settings");
-    await click("#reset-layout");
-    await click("#manager .close");
+    await click("#settings", "#reset-layout", "#manager .close");
     assert.equal(await js("document.querySelector('#confirm-settings').open"), true);
     await click("#confirm-settings .close");
     assert.equal(await js("document.querySelector('#manager').open && !document.querySelector('h1').hidden"), true);
@@ -251,17 +279,13 @@ async function checkSettings(client, js, names) {
     assert.deepEqual(await names(), ["无图", "测试"]);
     assert.equal(await js("document.querySelector('#engine-name').textContent"), "Google");
     assert.deepEqual(await saved(), afterSave);
-    await click("#manager .close");
-    await click("#discard-settings");
+    await click("#manager .close", "#discard-settings");
     assert.equal(await js("document.querySelector('#engine-name').textContent"), "测试");
     assert.deepEqual(await names(), ["测试", "无图"]);
 
-    await click("#settings");
-    await click("#reset-layout");
-    await click("#manager .close");
-    await click("#confirm-save");
+    await click("#settings", "#reset-layout", "#manager .close", "#confirm-save");
     const reset = await saved();
-    assert.deepEqual(reset.layout, { ...original.layout, size: 56, labelSize: 18 });
+    assert.deepEqual(reset.layout, { ...original.layout, height: 86, size: 56, labelSize: 18 });
     await click("#settings");
     assert.match(await restore(backup.text), /预览/);
     assert.deepEqual(await saved(), reset);
@@ -318,68 +342,118 @@ async function checkShortcutEditor(client, js) {
     await resize(client, 1440, 1000);
 }
 
-async function checkResponsiveGrid(client, js) {
-    const click = id => js(`document.getElementById('${id}').click()`);
-    const checkRange = async (max, value) => {
-        const fields = await js(`[document.querySelector('#column-hint').textContent,
-            document.querySelector('#column-count').max, document.querySelector('#column-count').valueAsNumber]`);
-        assert.deepEqual(fields, [`1–${max} 个`, String(max), value]);
-    };
-    await click("settings");
-    assert.equal(await setNumber(js, "column-count", 10), 4);
+async function checkResponsiveGrid(client, js, reload) {
+    const { click, restore, download } = settingsActions(js);
+    await click("#settings");
+    await setNumber(js, "column-count", 10);
+    const largest = await setNumber(js, "icon-size", 9999);
+    await checkShortcutGrid(client, 1, largest);
     await setNumber(js, "icon-size", 64);
-    await checkRange(3, 3);
-    await click("save-settings");
+    await click("#save-settings");
     await checkShortcutGrid(client, 3, 64);
+    await resize(client, 615, 720, 4);
+    await checkShortcutGrid(client, 4, 64);
 
-    // A wider window raises the limit without restoring rejected input.
-    await resize(client, 615, 720);
-    await click("settings");
-    await checkRange(5, 3);
-    await click("cancel-settings");
+    // Reducing space affects the preview but preserves the chosen column count.
     await resize(client, 1200, 800);
-    await click("settings");
-    await checkRange(8, 8);
+    await click("#settings");
     await setNumber(js, "icon-size", 36);
-    await checkRange(10, 8);
-    assert.equal(await setNumber(js, "column-count", 17), 10);
-    await checkShortcutGrid(client, 10, 36);
+    const dense = await setNumber(js, "column-count", 99);
+    assert.ok(dense > core.defaultLayout.columns);
+    await checkShortcutGrid(client, dense, 36);
     await setNumber(js, "icon-size", 50);
-    await checkRange(8, 8);
     await setNumber(js, "bar-width", 960);
-    await checkRange(12, 8);
     await setNumber(js, "column-count", 12);
     await checkShortcutGrid(client, 12, 50);
     await resize(client, 800, 720, 9);
-    await checkRange(9, 9);
     await resize(client, 1200, 800, 12);
-    await setNumber(js, "bar-width", 480);
-    await checkRange(6, 6);
+    assert.equal(await setNumber(js, "bar-width", 360), 360);
     await setNumber(js, "icon-size", 64);
-    await checkRange(4, 4);
-    await click("save-settings");
-    assert.equal(await js("JSON.parse(localStorage.getItem('starki.start.v1')).layout.columns"), 4);
-    await checkShortcutGrid(client, 4, 64);
+    await click("#save-settings");
+    await checkShortcutGrid(client, 3, 64);
+
+    // Import a large layout on a phone, then reload and restore each preference.
+    await resize(client, 320, 650, 3);
+    await click("#settings");
+    const backup = JSON.parse((await download()).text);
+    assert.equal(backup.layout.columns, 12);
+    Object.assign(backup.layout, {
+        width: 1500, height: 168, mobileHeight: 144, size: 400, columns: 3, labelSize: 60,
+        mobileSize: 96, mobileColumns: 3, mobileLabelSize: 46, showNames: true, showTitle: true
+    });
+    assert.match(await restore(JSON.stringify(backup)), /预览/);
+    await checkShortcutGrid(client, 2, 96);
+    await click("#save-settings");
+    await reload();
+    assert.ok(await checkSearchHeight(js) < backup.layout.mobileHeight);
+    await resize(client, 615, 720, 3);
+    await checkSearchHeight(js, backup.layout.mobileHeight);
+    await checkShortcutGrid(client, 3, 96);
+
+    // The controls should match the rendered limits, independent of CSS spacing.
+    await resize(client, 800, 400, 1);
+    await click("#settings");
+    assert.ok(await checkSearchHeight(js) < backup.layout.height);
+    const size = await js("document.querySelector('.site-link .icon').offsetWidth");
+    assert.ok(size < backup.layout.size);
+    await checkShortcutGrid(client, 1, size);
+    assert.ok(await js(`(() => {
+        const bar = document.querySelector('#search');
+        const sizes = [bar.offsetWidth, bar.offsetHeight, document.querySelector('.site-link .icon').offsetWidth,
+            parseFloat(getComputedStyle(document.querySelector('.caption')).fontSize)];
+        return ['bar-width', 'bar-height', 'icon-size', 'label-size'].every((id, i) => {
+            const field = document.getElementById(id);
+            return field.valueAsNumber === sizes[i] && Number(field.max) === sizes[i];
+        });
+    })()`));
+    await click("[name=showTitle]");
+    await checkSearchHeight(js, backup.layout.height);
+    await click("#save-settings", "#settings");
+    assert.deepEqual(JSON.parse((await download()).text).layout, { ...backup.layout, showTitle: false });
+    await resize(client, 800, 800);
+    await waitFor(client, "document.querySelector('.site-link .icon').offsetWidth === 400", "Height-only resize did not restore icons");
+    await resize(client, 1800, 1000, 3);
+    await checkShortcutGrid(client, 3, 400);
+    assert.deepEqual(await js(`[document.querySelector('#search').offsetWidth,
+        getComputedStyle(document.querySelector('.caption')).fontSize]`), [1500, "60px"]);
+    await click("#manager .close");
+    assert.equal(await js("document.querySelector('dialog[open]')"), null);
 }
 
 export async function runStartPage(client, visit) {
     // Exercise image decoding, fallback paths and failure without contacting external sites.
     const requests = [];
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15"/></svg>';
+    const defaults = core.initialSettings().sites;
+    const sample = new URL(defaults[0].address).origin;
+    const origins = new Set(defaults.map(site => new URL(site.address).origin));
+    const svg = width => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="32"><circle cx="16" cy="16" r="15"/></svg>`;
+    let refresh;
     client.on("Fetch.requestPaused", async ({ request, requestId }) => {
-        const { hostname, pathname } = new URL(request.url);
+        const { origin, hostname, pathname } = new URL(request.url);
         requests.push({ url: request.url, referrer: request.headers.Referer });
-        const ok = !hostname.endsWith(".example") || hostname === "first.example" ||
-            (hostname === "second.example" && pathname === "/favicon.svg");
+        let width = 32;
+        if (refresh && origin === sample) width = await refresh;
+        if (hostname === "missing.example" || (hostname === "second.example" && pathname !== "/favicon.svg")) width = 0;
         await client.send("Fetch.fulfillRequest", {
             requestId, responseCode: 200,
-            responseHeaders: [{ name: "Content-Type", value: ok ? "image/svg+xml" : "text/plain" }],
-            body: Buffer.from(ok ? svg : "no icon").toString("base64")
+            responseHeaders: [
+                { name: "Content-Type", value: width ? "image/svg+xml" : "text/plain" },
+                { name: "Access-Control-Allow-Origin", value: "*" },
+                { name: "Cache-Control", value: "no-store" }
+            ],
+            body: Buffer.from(width ? svg(width) : "no icon").toString("base64")
         });
     });
-    await client.send("Fetch.enable", { patterns: [{ urlPattern: "https://*/*", resourceType: "Image" }] });
+    await client.send("Fetch.enable", { patterns: [{ urlPattern: "https://*/*" }] });
     const js = expression => evaluate(client, expression);
     const names = () => js("Array.from(document.querySelectorAll('.site-link .caption'), el => el.textContent)");
+    const loaded = count => `document.querySelectorAll('#shortcuts img').length === ${count} &&
+        [...document.querySelectorAll('#shortcuts img')].every(img => img.naturalWidth > 0)`;
+    const reload = async (ready = loaded(defaults.length)) => {
+        await js("window.beforeStartReload = true");
+        await client.send("Page.reload");
+        await waitFor(client, "!window.beforeStartReload && " + ready, "Start page reload failed: " + ready);
+    };
     const add = (address, name) => js(`(() => {
         document.querySelector('#add').click();
         document.querySelector('#address').value = ${JSON.stringify(address)};
@@ -391,8 +465,30 @@ export async function runStartPage(client, visit) {
         await js("document.querySelector('#about .start-link').click()");
         await waitFor(client, "document.querySelector('#engine-name')?.textContent === 'Google'", "Start link failed");
         const presets = await names();
-        assert.equal(presets.length, 11);
-        await waitFor(client, "document.querySelectorAll('#shortcuts img').length === 11", "Preset icons did not load");
+        await waitFor(client, loaded(defaults.length), "Presets did not use the ordinary web fallback");
+        assert.equal(requests.length, origins.size);
+        requests.length = 0;
+        await reload();
+        assert.deepEqual(requests, [], "Fresh cached icons contacted external servers");
+        // Age one icon. A failed background refresh must leave the old image usable.
+        const sampleKey = core.storageKeys.icon + sample;
+        const cached = `JSON.parse(localStorage.getItem("${sampleKey}"))`;
+        const expire = async () => {
+            await js(`localStorage.setItem("${sampleKey}", JSON.stringify({ ...${cached}, next: Date.now() - 1 }))`);
+            await reload();
+        };
+        const oldIcon = await js(cached + ".src");
+        const blocked = Promise.withResolvers();
+        refresh = blocked.promise;
+        await expire();
+        assert.equal(await js("document.querySelector('.site-link img').naturalWidth"), 32);
+        blocked.resolve(0);
+        await waitFor(client, cached + ".next > Date.now()", "Missing retry cooldown");
+        assert.equal(await js(cached + ".src"), oldIcon);
+        refresh = Promise.resolve(48);
+        await expire();
+        await waitFor(client, "document.querySelector('.site-link img').naturalWidth === 48", "Stale icon did not update");
+        refresh = null;
         await checkShortcutGrid(client, 8, 50);
         await checkShortcutEditor(client, js);
         // Simulate an existing profile that deliberately has no sites.
@@ -400,12 +496,9 @@ export async function runStartPage(client, visit) {
             const empty = StartCore.initialSettings();
             empty.sites = [];
             empty.engines.length = 3;
-            localStorage.setItem("starki.start.v1", JSON.stringify(empty));
-            window.beforeStartReload = true;
+            localStorage.setItem(StartCore.storageKeys.settings, JSON.stringify(empty));
         `);
-        await client.send("Page.reload");
-        await waitFor(client, "!window.beforeStartReload && document.querySelector('#engine-name')?.textContent === 'Google'",
-            "Saved profile did not reload");
+        await reload("document.querySelector('#engine-name')?.textContent === 'Google'");
         assert.deepEqual(await names(), []);
         await add("first.example/page?x=1", "测试");
         await add("second.example", "备选");
@@ -428,6 +521,7 @@ export async function runStartPage(client, visit) {
         assert.ok(requests.some(({ url }) => url === "https://first.example/favicon.ico"));
         assert.ok(requests.some(({ url }) => url === "https://second.example/favicon.svg"));
         assert.ok(requests.every(({ url, referrer }) => !referrer && !url.includes("?")));
+        assert.equal(await js("Object.keys(localStorage).some(key => key.startsWith(StartCore.storageKeys.icon) && key.includes('?'))"), false);
         assert.equal(await js("document.querySelector('#shortcuts a').href"), "https://first.example/page?x=1");
         await js(`
             window.open = (...args) => { window.opened = args; };
@@ -452,11 +546,12 @@ export async function runStartPage(client, visit) {
             document.querySelector("#site-name").value = "已改名";
             document.querySelector("#address").value = "second.example/new";
             document.querySelector("#site-editor").requestSubmit();
-            window.beforeStartReload = true;
         `);
         assert.equal(requests.filter(({ url }) => url === "https://missing.example/favicon.ico").length, 1);
-        await client.send("Page.reload");
-        await waitFor(client, "!window.beforeStartReload && document.querySelector('#engine-name')?.textContent === '测试'", "Search settings did not persist");
+        const beforeReload = requests.length;
+        await reload(loaded(2));
+        assert.equal(await js("document.querySelector('#engine-name').textContent"), "测试");
+        assert.deepEqual(requests.slice(beforeReload), [], "Reload should use cached images and skip recent misses");
         assert.deepEqual(await names(), ["已改名", "测试", "无图"]);
         assert.equal(await js("document.querySelector('#shortcuts a').href"), "https://second.example/new");
         await js(`
@@ -467,6 +562,7 @@ export async function runStartPage(client, visit) {
         assert.equal(await js("!document.querySelector('#site-editor').hidden && !document.querySelector('#remove').hidden"), true);
         assert.deepEqual(await names(), ["已改名", "测试", "无图"]);
         await js("window.confirm = () => true; document.querySelector('#remove').click()");
+        assert.equal(await js("localStorage.getItem(StartCore.storageKeys.icon + 'https://second.example')"), null);
         assert.equal(await js("document.querySelector('#site-editor').hidden"), true);
         assert.deepEqual(await names(), ["测试", "无图"]);
         await resize(client, 320, 650, 3);
@@ -482,12 +578,19 @@ export async function runStartPage(client, visit) {
         assert.equal(await js('!document.querySelector("#site-editor").hidden && !!document.querySelector("#site-error").textContent'), true);
         assert.equal(await js("document.querySelector('#site-editor').scrollWidth <= document.querySelector('#site-editor').clientWidth"), true);
         await js("document.querySelector('#cancel-site').click()");
-        await js("document.querySelector('h1 a').click()");
+        // An expired miss should be retried. A stored URL outside the candidate list must be ignored.
+        await js(`
+            localStorage.setItem(StartCore.storageKeys.icon + "https://missing.example", JSON.stringify({ next: Date.now() - 1 }));
+            localStorage.setItem(StartCore.storageKeys.icon + "https://first.example",
+                JSON.stringify({ src: "https://unexpected.example/", next: Date.now() + 50000 }));
+            document.querySelector('h1 a').click();
+        `);
         await waitFor(client, "location.pathname === '/index.html' && document.querySelector('.home-shell')", "Home link failed");
         await visit("/start/", "document.querySelector('#engine-name')?.textContent === '测试'");
         assert.deepEqual(await names(), ["测试", "无图"]);
         await waitFor(client, "document.querySelector('#shortcuts img') && performance.getEntriesByName('https://missing.example/favicon.png').length > 0",
             "Direct start page did not finish loading icons");
+        assert.ok(!requests.some(({ url }) => url.startsWith("https://unexpected.example/")));
         await checkSettings(client, js, names);
         assert.ok(!requests.some(({ url }) => url.startsWith("https://preview-only.example/")));
         await js(`
@@ -495,13 +598,24 @@ export async function runStartPage(client, visit) {
             document.querySelector("#add-presets").click();
         `);
         assert.deepEqual(await names(), ["测试", "无图", ...presets]);
-        assert.equal(await js("JSON.parse(localStorage.getItem('starki.start.v1')).engines.length"), 4);
+        assert.equal(await js("JSON.parse(localStorage.getItem(StartCore.storageKeys.settings)).engines.length"), 4);
         await js("document.querySelector('#add').click()");
         assert.equal(await js("document.querySelector('#add-presets').hidden"), true);
         await js("document.querySelector('#cancel-site').click()");
-        await waitFor(client, "document.querySelectorAll('#shortcuts img').length === 12",
-            "Restored icons did not load");
-        await checkResponsiveGrid(client, js);
+        await waitFor(client, loaded(presets.length + 1), "Restored icons did not load");
+        await checkResponsiveGrid(client, js, () => reload(loaded(presets.length + 1)));
+
+        // file: has no service worker. CORS-enabled icons persist as small PNGs.
+        const beforeFile = requests.length;
+        await visit(new URL("../../start/index.html", import.meta.url).href, "location.protocol === 'file:' && " + loaded(defaults.length));
+        await reload();
+        assert.equal(requests.length, beforeFile + origins.size);
+        assert.equal(await js("[...document.querySelectorAll('#shortcuts img')].every(img => img.src.startsWith('data:image/png;'))"), true);
+        const beforeMiss = requests.length;
+        await add("missing.example", "无图");
+        await waitFor(client, "localStorage.getItem(StartCore.storageKeys.icon + 'https://missing.example')", "Missing file: fallback");
+        assert.equal(requests.length - beforeMiss, core.iconUrls("missing.example").length, "Repeated a failed candidate");
+        assert.equal(await js("[...document.querySelectorAll('.site-link .icon')].at(-1).textContent"), "无");
     } finally {
         await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
         await client.send("Fetch.disable");

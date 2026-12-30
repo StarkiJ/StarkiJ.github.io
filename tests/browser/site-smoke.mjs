@@ -3,6 +3,7 @@ import { evaluate, startSiteBrowser, waitFor } from "./helpers/harness.mjs";
 import { captureDownload } from "./helpers/probes.mjs";
 import { runNodeWars } from "./node-wars-flow.mjs";
 import { runStartPage } from "./start-flow.mjs";
+import { checkStartExtension } from "./start-extension.mjs";
 
 const browser = await startSiteBrowser("/index.html");
 const { client, pageUrl, runtimeErrors } = browser;
@@ -193,7 +194,9 @@ try {
 
     await runStartPage(client, visit);
     assert.deepEqual(runtimeErrors, []);
-    console.log("Site browser smoke tests passed");
 } finally {
     await browser.close();
 }
+
+await checkStartExtension();
+console.log("Site browser smoke tests passed");

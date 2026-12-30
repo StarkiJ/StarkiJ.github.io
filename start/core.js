@@ -2,8 +2,10 @@
     "use strict";
 
     const configVersion = 3;
+    const storageKeys = Object.freeze({ settings: "starki.start.settings", icon: "starki.start.icon:" });
     const defaultLayout = Object.freeze({
-        columns: 8, mobileColumns: 4, width: 690, size: 50, mobileSize: 50,
+        width: 690, height: 70, mobileHeight: 60,
+        columns: 8, mobileColumns: 4, size: 50, mobileSize: 50,
         labelSize: 14, mobileLabelSize: 13, showNames: true, showTitle: true
     });
     // Each column fits the full icon, the pencil's hit area and a gap before the next icon.
@@ -11,16 +13,28 @@
         const pencil = Math.max(16, Math.min(24, Math.round(size * .4)));
         const gap = Math.round(size * .08);
         const button = Math.max(24, pencil + gap);
-        const capacity = Math.max(1, Math.floor(width / (size + button + gap)));
+        const capacity = Math.floor(width / (size + button + gap));
         return { capacity, button, pencil };
     }
-    const iconSize = { min: 36, max: 64 };
-    const labelSize = { min: 10, max: 20 };
-    const barWidth = { min: 480, max: 960, step: 10 };
+    // The edit target and gaps grow in discrete steps. Find the largest icon that
+    // still fits a single column using the same calculation as the rendered grid.
+    function maxIconSize(width) {
+        let low = 0, high = Math.floor(width);
+        while (low < high) {
+            const size = Math.ceil((low + high) / 2);
+            if (gridMetrics(width, size).capacity) low = size;
+            else high = size - 1;
+        }
+        return low;
+    }
+    // Stored preferences are independent of the window used to open a backup.
+    const barHeight = { min: 48, step: 2 };
+    const iconSize = { min: 36 };
+    const labelSize = { min: 10 };
     const layoutRanges = Object.freeze({
-        // Bounds for v3 files. The controls use the actual grid capacity.
-        columns: { min: 1, max: 17 }, mobileColumns: { min: 1, max: 10 },
-        width: barWidth, size: iconSize, mobileSize: iconSize, labelSize, mobileLabelSize: labelSize
+        width: { min: 360, step: 10 }, height: barHeight, mobileHeight: barHeight,
+        columns: { min: 1 }, mobileColumns: { min: 1 },
+        size: iconSize, mobileSize: iconSize, labelSize, mobileLabelSize: labelSize
     });
 
     // The built-in site search URLs stay available when a user removes an engine.
@@ -170,13 +184,11 @@
         if (!layout || typeof layout !== "object" || Array.isArray(layout)) throw new Error("布局配置无效。");
         const values = { ...defaultLayout, ...layout };
         const result = {};
-        for (const [key, { min, max, step = 1 }] of Object.entries(layoutRanges)) {
+        for (const [key, { min, step = 1 }] of Object.entries(layoutRanges)) {
             const n = values[key];
-            if (!Number.isInteger(n) || n < min || n > max || n % step) throw new Error("布局尺寸或列数无效。");
+            if (!Number.isSafeInteger(n) || n < min || n % step) throw new Error("布局尺寸或列数无效。");
             result[key] = n;
         }
-        result.columns = Math.min(result.columns, gridMetrics(result.width, result.size).capacity);
-        result.mobileColumns = Math.min(result.mobileColumns, gridMetrics(620 * .92, result.mobileSize).capacity);
         for (const key of ["showNames", "showTitle"]) {
             if (typeof values[key] !== "boolean") throw new Error("布局显示选项无效。");
             result[key] = values[key];
@@ -247,27 +259,15 @@
         return target ? { provider: target, text: match[2] } : { provider: engine, text };
     }
 
-    // Some sites publish their icons outside the root. Keep the generic paths as fallbacks.
-    const publishedIcons = new Map([
-        ["https://zhlj.whu.edu.cn", "https://zhlj.whu.edu.cn/welcome/images/favicon.png"],
-        ["https://cseban.whu.edu.cn", "https://www.whu.edu.cn/new2024/images/favicon.png"],
-        ["https://fanyi.youdao.com", "https://ydlunacommon-cdn.nosdn.127.net/31cf4b56e6c0b3af668aa079de1a898c.png"],
-        ["https://chatgpt.com", "https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon.6a33781f61.svg"],
-        ["https://chat.deepseek.com", "https://fe-static.deepseek.com/chat/favicon.svg"],
-        ["https://www.youtube.com", "https://www.gstatic.com/youtube/img/branding/favicon/favicon_144x144.png"]
-    ]);
-
     function iconUrls(address) {
         const origin = webUrl(address).origin;
-        const urls = ["/favicon.ico", "/apple-touch-icon.png", "/favicon.svg", "/favicon.png"]
+        return ["/favicon.ico", "/apple-touch-icon.png", "/favicon.svg", "/favicon.png"]
             .map(path => origin + path);
-        if (publishedIcons.has(origin)) urls.unshift(publishedIcons.get(origin));
-        return urls;
     }
 
     const api = {
-        initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
-        defaultLayout, gridMetrics, layoutRanges, engineChoices, replaceEngine, exportBackup, importBackup
+        storageKeys, initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
+        defaultLayout, gridMetrics, maxIconSize, layoutRanges, engineChoices, replaceEngine, exportBackup, importBackup
     };
     if (typeof module === "object" && module.exports) module.exports = api;
     else root.StartCore = api;

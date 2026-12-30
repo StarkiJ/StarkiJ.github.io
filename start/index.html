@@ -12,6 +12,7 @@
     <script defer src="../shared/download.js"></script>
     <script defer src="landscape.js"></script>
     <script defer src="core.js"></script>
+    <script defer src="icons.js"></script>
     <script defer src="reorder.js"></script>
     <script defer src="settings.js"></script>
     <script defer src="app.js"></script>
@@ -107,12 +108,21 @@
                 <button id="reset-layout" class="link-button" type="button">恢复默认布局</button>
             </div>
             <form id="layout" autocomplete="off" novalidate>
-                <label class="slider desktop" for="bar-width">搜索栏宽度 <output id="width-value"></output>
+                <div class="slider desktop">
+                    <label for="bar-width">搜索栏宽度</label>
                     <input id="bar-width" type="range" name="width">
-                </label>
-                <label class="slider" for="icon-size">图标大小 <output id="size-value"></output>
+                    <output id="width-value" for="bar-width"></output>
+                </div>
+                <div class="slider">
+                    <label for="bar-height">搜索栏高度</label>
+                    <input id="bar-height" type="range" name="height">
+                    <output id="height-value" for="bar-height"></output>
+                </div>
+                <div class="slider">
+                    <label for="icon-size">图标大小</label>
                     <input id="icon-size" type="range" name="size">
-                </label>
+                    <output id="size-value" for="icon-size"></output>
+                </div>
                 <div class="number-field">
                     <label for="column-count">每行数量</label>
                     <span id="column-hint" role="status"></span>
@@ -154,9 +164,10 @@
                     <div>Chrome <code>chrome://extensions/</code></div>
                     <div>Edge <code>edge://extensions/</code></div>
                 </li>
-                <li>点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的文件夹。</li>
+                <li>点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的文件夹。更新旧版时，覆盖原目录后点击「重新加载」，按提示确认图标权限。</li>
                 <li>新建标签页，默认打开本网页。若浏览器询问，选择保留更改。</li>
                 <li>要更换页面，在扩展菜单中点击「Starki · 新标签页」，填入网址或本地文件的绝对路径，点击「保存」。若提示权限不足，在扩展详情中开启「允许访问文件网址」。</li>
+                <li>扩展优先从浏览器读取快捷方式图标。直接打开起始页也可使用，找不到图标时显示名称首字。</li>
             </ol>
         </section>
         <div class="actions">

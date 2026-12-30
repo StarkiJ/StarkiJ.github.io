@@ -16,32 +16,12 @@
     const pattern = byId("pattern");
     const alias = byId("alias");
     const error = byId("error");
-    const unavailableIcons = new Set();
+    const renderIcons = setupStartIcons();
     const tiles = new WeakMap();
     let editingEngine;
     let editingSite;
 
     const { settings, persist } = setupStartSettings(renderSites, positionSiteEditor);
-
-    // Keep the initial visible until a site icon loads.
-    function loadIcon(badge, site, preview) {
-        badge.textContent = Array.from(site.name)[0].toUpperCase();
-        // Do not contact websites from an imported file until the user saves it.
-        if (preview) return;
-        const candidates = core.iconUrls(site.address).filter(url => !unavailableIcons.has(url));
-        if (!candidates.length) return;
-        const img = new Image();
-        img.alt = "";
-        img.draggable = false;
-        img.referrerPolicy = "no-referrer";
-        img.decoding = "async";
-        img.onload = () => badge.replaceChildren(img);
-        img.onerror = () => {
-            unavailableIcons.add(img.src);
-            if (candidates.length && badge.isConnected) img.src = candidates.shift();
-        };
-        img.src = candidates.shift();
-    }
 
     function refreshLinks(config = settings) {
         const { provider, text } = core.resolveQuery(config, query.value);
@@ -99,7 +79,7 @@
         const link = wrapper.querySelector(".site-link");
         const actions = wrapper.querySelector(".edit-site");
         link.querySelector(".caption").textContent = site.name;
-        loadIcon(link.querySelector(".icon"), site, preview);
+        link.querySelector(".icon").textContent = Array.from(site.name)[0].toUpperCase();
         actions.title = "编辑 " + site.name;
         actions.setAttribute("aria-label", actions.title);
         actions.onclick = () => toggleSiteEditor(actions, site);
@@ -115,6 +95,8 @@
         closeSiteEditor();
         shortcuts.replaceChildren(...config.sites.map(site => tile(site, config !== settings)), add, siteEditor);
         refreshLinks(config);
+        // Only saved shortcuts may access the network or the browser icon cache.
+        if (config === settings) renderIcons(config.sites, shortcuts);
     }
 
     function saveSites() {
@@ -290,7 +272,6 @@
     });
     window.addEventListener("resize", () => {
         if (engineMenu.matches(":popover-open")) positionEngines();
-        positionSiteEditor();
     });
     window.addEventListener("scroll", () => engineMenu.hidePopover());
     byId("add-engine").onclick = () => editEngine();
