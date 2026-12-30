@@ -4,9 +4,9 @@
     const configVersion = 3;
     const storageKeys = Object.freeze({ settings: "starki.start.settings", icon: "starki.start.icon:" });
     const defaultLayout = Object.freeze({
-        width: 690, height: 70, mobileHeight: 60,
-        columns: 8, mobileColumns: 4, size: 50, mobileSize: 50,
-        labelSize: 14, mobileLabelSize: 13, showNames: true, showTitle: true
+        width: 700, height: 60, mobileHeight: 60,
+        columns: 8, mobileColumns: 5, size: 50, mobileSize: 44,
+        labelSize: 14, mobileLabelSize: 12, showNames: true, showTitle: true
     });
     // Each column fits the full icon, the pencil's hit area and a gap before the next icon.
     function gridMetrics(width, size) {
@@ -46,17 +46,19 @@
         ["www.bilibili.com", "https://search.bilibili.com/all?keyword={q}"]
     ]);
     const engines = [
+        { name: "Bing", pattern: "https://www.bing.com/search?q={q}" },
         { name: "Google", pattern: "https://www.google.com/search?q={q}" },
-        { name: "必应", pattern: "https://www.bing.com/search?q={q}" },
         { name: "百度", pattern: "https://www.baidu.com/s?wd={q}" },
-        { name: "GitHub", pattern: nativeSearch.get("github.com"), alias: "gh" },
-        { name: "力扣", pattern: nativeSearch.get("leetcode.cn"), alias: "lc" },
         { name: "YouTube", pattern: nativeSearch.get("www.youtube.com"), alias: "yt" },
-        { name: "bilibili", pattern: nativeSearch.get("www.bilibili.com"), alias: "b" }
+        { name: "bilibili", pattern: nativeSearch.get("www.bilibili.com"), alias: "b" },
+        { name: "GitHub", pattern: nativeSearch.get("github.com"), alias: "gh" },
+        { name: "力扣", pattern: nativeSearch.get("leetcode.cn"), alias: "lc" }
     ].map(engine);
 
     function presetSites() {
         return [
+            { name: "Comsoft", address: "https://comsoftwhu.github.io/" },
+            { name: "Li Qingan", address: "http://liqingan.cn/liqingan/" },
             { name: "智慧珞珈", address: "https://zhlj.whu.edu.cn/" },
             { name: "CS易办", address: "https://cseban.whu.edu.cn/eban/" },
             { name: "GitHub", address: "https://github.com/" },

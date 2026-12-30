@@ -19,14 +19,8 @@ test("new tab targets keep URL parameters and treat pasted filenames literally",
 
 test("start page seeds editable shortcuts once and preserves saved lists, including an empty one", () => {
     const settings = readSettings(null);
-    assert.deepEqual(settings.sites.map(item => item.name), [
-        "智慧珞珈", "CS易办", "GitHub", "力扣", "QQ邮箱", "有道翻译",
-        "ChatGPT", "DeepSeek", "YouTube", "bilibili", "OGS"
-    ]);
-    assert.equal(settings.sites[0].address, "https://zhlj.whu.edu.cn/");
-    assert.equal(settings.sites[1].address, "https://cseban.whu.edu.cn/eban/");
-    assert.equal(settings.sites.at(-1).address, "https://online-go.com/");
-    assert.equal(resolveQuery(settings, "gh test").provider.name, "GitHub");
+    assert.ok(settings.engines.includes(settings.engine));
+    assert.deepEqual(readSettings(JSON.stringify(settings)), settings);
     const original = settings.sites.slice();
     settings.sites.length = 0;
     assert.deepEqual(readSettings(JSON.stringify(settings)).sites, []);
@@ -34,12 +28,13 @@ test("start page seeds editable shortcuts once and preserves saved lists, includ
 });
 
 test("adding missing presets supplies only icon names and addresses", () => {
+    const [first, second, ...rest] = initialSettings().sites;
     const existing = [
-        site({ name: "My GitHub", address: "github.com", alias: "b" }),
-        site({ name: "YouTube", address: "www.youtube.com/feed/subscriptions" })
+        site({ name: "Renamed", address: first.address, alias: "b" }),
+        site({ name: second.name, address: "other.example" })
     ];
     const additions = missingPresets(existing);
-    assert.equal(additions.length, initialSettings().sites.length - existing.length);
+    assert.deepEqual(additions, rest);
     assert.ok(additions.every(item => Object.keys(item).sort().join() === "address,name"));
     assert.deepEqual(missingPresets([...existing, ...additions]), []);
     assert.ok(!("alias" in existing[0]));
@@ -73,35 +68,37 @@ test("start page supports site filters, optional native search, and shortcut pre
     assert.equal(resolveQuery(settings, text).provider.name, "Web");
 });
 
+function searchSettings() {
+    const bing = engine({ name: "必应", pattern: "www.bing.com/search?q={q}" });
+    const gitHub = engine({ name: "GitHub", pattern: "github.com/search?q={q}", alias: "gh" });
+    return { engine: bing, engines: [bing, gitHub], sites: [site({ address: "github.com" })] };
+}
+
 test("all engines accept optional aliases independently of website icons", () => {
-    const settings = initialSettings();
-    const links = structuredClone(settings.sites);
-    const google = engine({ ...settings.engines[0], alias: " G " });
-    replaceEngine(settings, settings.engines[0], google);
+    const settings = searchSettings();
     const gitHub = engineChoices(settings).get("GitHub");
+    const web = engine({ ...settings.engine, alias: " BI " });
+    replaceEngine(settings, settings.engine, web);
+    settings.engine = gitHub;
+    assert.equal(resolveQuery(settings, "BI hello").provider, web);
     replaceEngine(settings, gitHub, null);
-    assert.deepEqual(settings.sites, links);
-    assert.match(destination(links[2], "hello", google), /^https:\/\/github.com\/search/);
-    assert.deepEqual(resolveQuery(settings, "gh hello"), { provider: google, text: "gh hello" });
-    settings.sites.length = 0;
-    settings.engine = settings.engines[1];
-    assert.equal(resolveQuery(settings, "G hello").provider.name, "Google");
-    const youtube = engineChoices(settings).get("YouTube");
-    replaceEngine(settings, youtube, engine({ ...youtube, alias: "" }));
-    assert.equal(resolveQuery(settings, "yt hello").text, "yt hello");
+    assert.match(destination(settings.sites[0], "hello", web), /^https:\/\/github.com\/search/);
+    assert.deepEqual(resolveQuery(settings, "gh hello"), { provider: web, text: "gh hello" });
+    replaceEngine(settings, web, engine({ ...web, alias: "" }));
+    assert.equal(resolveQuery(settings, "bi hello").text, "bi hello");
 });
 
 test("adding or editing an engine detects duplicate endpoints, names and shortcut commands", () => {
-    const settings = initialSettings();
-    const bing = settings.engines[1];
+    const settings = searchSettings();
+    const [bing, gitHub] = settings.engines;
     for (const pattern of ["http://bing.com/search/?q=%s", "https://cn.bing.com/search?form=QBLH&q={q}",
         "www.bing.com/search?q={q}&setlang=en", "global.bing.com/search?q=%s", "www.bing.com/?q={q}"]) {
         const copy = engine({ name: "Bing", pattern });
         assert.throws(() => replaceEngine(settings, null, copy), /必应/);
     }
-    assert.throws(() => replaceEngine(settings, settings.engines[2], bing), /必应/);
+    assert.throws(() => replaceEngine(settings, gitHub, bing), /必应/);
     const other = engine({ name: "图片", pattern: "www.bing.com/images/search?q={q}" });
-    assert.throws(() => replaceEngine(settings, null, { ...other, name: "GOOGLE" }), /同名/);
+    assert.throws(() => replaceEngine(settings, null, { ...other, name: "GITHUB" }), /同名/);
     assert.throws(() => replaceEngine(settings, null, engine({ ...other, alias: "GH" })), /GitHub/);
     replaceEngine(settings, null, other);
     replaceEngine(settings, bing, engine({ ...bing, name: "Bing", alias: "bi" }));
@@ -139,7 +136,7 @@ test("backups and local storage preserve both layout preferences regardless of g
     const previous = JSON.parse(backup);
     delete previous.layout.height;
     delete previous.layout.mobileHeight;
-    assert.deepEqual(importBackup(JSON.stringify(previous)).layout, { ...profile.layout, height: 70, mobileHeight: 60 });
+    assert.deepEqual(importBackup(JSON.stringify(previous)).layout, { ...defaultLayout, ...previous.layout });
 });
 
 test("grid capacity reserves the icon, pencil target and gap at each size", () => {
@@ -163,7 +160,7 @@ test("start page rejects malformed, unrelated, incompatible and unsafe backups",
         { engines: [] }, { engines: {} }, { engines: [null] }, { engines: [good.engine, good.engine] },
         { engines: [{ name: "x", pattern: "javascript:{q}" }] },
         { sites: [first, first] }, { sites: [{ address: "javascript:alert(1)" }] },
-        { engines: [{ ...good.engine, alias: "GH" }, good.engines[3]] },
+        { engines: [{ ...good.engine, alias: "GH" }, engine({ name: "Other", pattern: "other.example/?q={q}", alias: "gh" })] },
         { engines: [good.engine, { ...good.engine, name: "Another" }] },
         { engines: [{ ...good.engine, alias: 1 }] },
         { layout: { size: 35 } }, { layout: { mobileSize: "65" } }, { layout: { width: 350 } }, { layout: { width: 685 } },

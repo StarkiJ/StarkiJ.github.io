@@ -125,6 +125,8 @@
     function positionSiteEditor() {
         if (!editingSite) return;
         const { trigger } = editingSite;
+        // Measuring a wider form at its old left offset can expand the mobile viewport and reset scrolling.
+        siteEditor.style.left = "0px";
         const grid = shortcuts.getBoundingClientRect();
         const rect = trigger.getBoundingClientRect();
         const anchor = trigger === add ? add.querySelector(".icon").getBoundingClientRect() : rect;

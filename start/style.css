@@ -6,12 +6,14 @@
     --line: #dbe5de;
     --height: clamp(500px, 100svh, 1100px);
     --water: calc(var(--height) * .47);
-    --bar-height: 70px;
+    --bar-height: 60px;
     --icon-size: 50px;
     font: 16px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     color: var(--ink);
     background: #faf9f2;
+    scrollbar-width: none;
 }
+:root::-webkit-scrollbar { display: none; }
 
 * { box-sizing: border-box; }
 body, h1, h2, h3, p { margin: 0; }
@@ -40,8 +42,8 @@ svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width:
 #finish-shortcuts { position: fixed; z-index: 2; }
 #finish-shortcuts:not([hidden]) + #settings { visibility: hidden; }
 #settings:hover { background: #ffffff80; }
-main { width: 92%; margin: auto; padding: calc(var(--water) - var(--bar-height) / 2) 0 60px; }
-#search, #shortcuts, #notice { max-width: var(--bar-width, 690px); margin-inline: auto; }
+main { width: 92%; margin: auto; padding: calc(var(--water) - var(--bar-height) / 2) 0 16px; }
+#search, #shortcuts, #notice { max-width: var(--bar-width, 700px); margin-inline: auto; }
 h1 {
     position: absolute;
     top: calc(var(--height) * .245);
@@ -369,9 +371,9 @@ body:has(#manager[open]) #settings { visibility: hidden; }
 }
 
 @media (max-width: 620px) {
-    :root { --water: calc(var(--height) * .44); --bar-height: 60px; }
+    :root { --water: calc(var(--height) * .44); }
     #layout .desktop { display: none; }
-    main { --bar-width: 100%; padding-bottom: 16px; }
+    main { --bar-width: 100%; }
     h1 { font-size: 50px; top: calc(var(--height) * .25); }
     #settings, #finish-shortcuts { top: 9px; right: 9px; }
     #search { gap: 3px; padding-inline: 13px 8px; }

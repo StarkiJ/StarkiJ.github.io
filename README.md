@@ -1,63 +1,51 @@
 # StarkiJ.github.io
 
-个人 GitHub Pages 静态主页，包含独立的浏览器起始页、工具和小游戏。页面使用原生 HTML、CSS 和 JavaScript。
+[个人主页](https://starkij.github.io/)，包含浏览器起始页、工具和小游戏。
 
 ## 本地预览
 
-双击 [index.html](index.html) 即可浏览。通过 `file://` 打开时，共享导航会尝试加载相邻目录的 `../StarkiJ.notes/entry.js`。本地笔记和搜索索引由独立仓库维护。没有该目录时，主页仍可正常使用。
+直接打开 [index.html](index.html) 即可浏览。若 `StarkiJ.notes` 与本仓库位于同一目录，页面还会加载本地笔记。
 
-若要让 Offer 对比自动加载 JSON，在项目根目录启动静态服务器并打开[本地主页](http://127.0.0.1:8000/index.html)。通过 HTTP 或 HTTPS 访问时不会请求本地笔记。静态服务器会提供目录内的本机文件，包括已被 Git 忽略的 `private.json`。
+如需让 Offer 对比自动加载 JSON，在项目根目录运行以下命令，然后打开[本地主页](http://127.0.0.1:8000/index.html)。
 
-```text
+```sh
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
+预览服务会提供 `private.json` 等 Git 忽略的文件，请保留 `--bind 127.0.0.1`。
+
+## 浏览器起始页
+
+打开[在线起始页](https://starkij.github.io/start/)或本地的 [start/index.html](start/index.html)。点击搜索框旁的箭头可管理搜索引擎和快捷指令。输入关键词后点击网站图标，可在该网站内搜索。
+
+右键点击图标可编辑快捷方式，拖动图标可排序。触屏设备上先长按图标进入管理模式。
+
+在右上角的「设置」中调整布局。在线版和本地版的配置分别保存在浏览器中，可通过「配置备份」导出和导入 JSON 文件。
+
+### 自定义 Chrome 和 Edge 的新标签页
+
+1. [下载扩展](start/Starki-NewTab.zip)并解压，或直接使用项目中的 [start/extension/](start/extension/) 目录。
+2. 打开 `chrome://extensions/` 或 `edge://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
+3. 按 `Ctrl+T` 验证。要更换页面，在扩展选项中填写网址或本地文件的绝对路径并保存。
+
+扩展使用 `favicon` 权限读取网站图标。使用本地文件时，可能还需在扩展详情中开启「允许访问文件网址」。
+
 ## 维护公开站点
 
-1. 工具和游戏分别放在 `tools/<名称>/index.html` 和 `games/<名称>/index.html`。新增页面时，在[首页](index.html)手工添加卡片，为可索引页面设置指向完整页面地址的 `canonical`。
-2. 使用统一页头的页面需引用 [styles.css](styles.css) 和 [site-navigation.js](site-navigation.js)，在正文开头预留 `<header class="site-header"></header>`。在 [site-content.json](site-content.json) 修改导航链接。
-3. 运行 `npm run generate` 更新完整页头、站点地图和 Offer 脚本及样式的资源版本。浏览器起始页、开导弹、小恐龙和电子木鱼自行维护页面布局。站点地图跳过 `404.html` 和标记了 `noindex` 的页面。
+- 新增工具或游戏时，在 `tools/<名称>/` 或 `games/<名称>/` 下创建 `index.html`，并在[首页](index.html)添加卡片。为可索引页面设置完整的 `canonical` 网址。
+- 在 [site-content.json](site-content.json) 中修改导航。使用统一页头的页面需引用 [styles.css](styles.css)，并在正文开头预留 `<header class="site-header"></header>`。
 
-### 浏览器起始页
+在项目根目录运行维护命令，需 Node.js 22 或更高版本。
 
-从主页个人介绍区进入[浏览器起始页](start/index.html)，也可以直接打开 `start/index.html`。首次使用时显示 11 个预设网站。预设和自己添加的网站使用相同的图标加载方式。
+```sh
+npm run generate   # 更新页头、站点地图和资源版本
+npm run check      # 运行单元测试和站点检查
+npm run check:all  # 包含上述检查和浏览器测试，需 Windows 和 Edge
+```
 
-- **图标来源**　起始页先显示本地缓存的图片。首次获取或更新时，优先通过扩展查询浏览器已保存的网站图标。没有安装扩展或浏览器没有相应图标时，依次尝试网站根目录的 `favicon.ico`、`apple-touch-icon.png`、`favicon.svg` 和 `favicon.png`。只用网址的协议、域名和端口查询图标。找不到图标且没有缓存时显示名称首字。
-- **后台更新**　图片保存 24 小时后，在下次打开或使用起始页时后台检查。扩展读取的是浏览器最近记录的图标，网站换图后可能需要重新访问该网站。更新失败会保留旧图，15 分钟后可以重试。删除同一来源的最后一个快捷方式时清理对应缓存。JSON 备份不含图片。
-- **直接打开**　HTTPS 页面和本机预览服务器可以用 Service Worker 缓存跨域图片。直接打开本地文件或浏览器不支持此功能时，允许跨域读取的图片会保存为 PNG，其余图片仍可尝试显示，能否复用取决于浏览器的 HTTP 缓存。
+### 打包新标签页扩展
 
-- **搜索引擎**　点击搜索按钮旁的箭头展开列表，点击名称切换默认引擎。拖动左侧手柄排序，用右侧铅笔和垃圾桶修改或删除。添加引擎时，把搜索结果网址中的关键词替换为 `{q}` 或 `%s`，填入「搜索模板」。相同的搜索地址不能重复添加。
-- **快捷指令**　每个引擎均可选填指令。输入「指令 空格 关键词」按回车即可临时切换引擎，例如 `gh rust`。指令不区分大小写，不能重复。删除引擎时一并移除它的指令，首页图标不受影响。
-- **站内搜索**　快捷图标仅配置网址和名称。搜索框留空时点击图标直达网站，输入关键词后点击图标搜索该网站。GitHub、力扣、YouTube 和 bilibili 使用站内搜索，其他网站通过默认引擎的 `site:` 限定域名。
-- **网站**　电脑上将鼠标移到图标上，点击右侧的铅笔或直接右键点击图标，可编辑昵称和网址。按回车保存，再次点击铅笔、点击外部或按 Esc 可放弃修改。点击「添加网站」可在原位新增或补齐预设。用鼠标拖动图标可排序，图标和引擎列表也支持 Alt 加方向键排序。
-- **触屏操作**　长按图标约 0.45 秒，或从设置进入「管理快捷方式」。长按后可直接拖动排序，也可松手后点图标或铅笔编辑。点击空白处或「完成」退出管理。
-- **布局**　电脑和手机分别保存搜索栏高度、图标列数、图标大小和名称字号，共用标题和网站名称的显示设置。电脑默认 8 列、字号 14 px，手机默认 4 列、字号 13 px。图标默认 50 px。可拖动滑块或点击右侧数值直接输入。关闭「显示网站名称」后，名称字号暂停调整。
-- **搜索栏**　电脑默认高 70 px，手机默认高 60 px。高度从 48 px 起，每次调整 2 px。搜索栏以水面为中心向上下延伸，上限取决于上方标题和窗口底边之间的可用空间，隐藏标题时改用设置按钮下沿作为上方边界。电脑宽度从 360 px 起，每次调整 10 px，最宽可用页面宽度的 92%。手机宽度自动占页面宽度的 92%。
-- **快捷方式尺寸**　图标最小为 36 px。空间不足时先减少列数，减至 2 列仍放不下图标、编辑按钮和间距时才缩小图标。名称字号从 10 px 起，按每列扣除内边距后的宽度为一个汉字和省略号留出空间。整行高度受窗口高度限制，更多行可滚动查看。
-- **窗口缩放**　空间不足时，设置面板显示临时调整后的实际值。窗口放大后会恢复原设置，保存其他选项不会覆盖这些偏好。
-- **设置**　调整时实时预览，点击「查看效果」可收起面板。「取消」直接放弃修改。存在未保存的修改时，点 ×、按 Esc 或点击面板外会询问是否保存。
-- **备份**　直接打开文件与访问线上页面的配置相互独立，可用「导出 JSON」和「导入 JSON」迁移。导出使用已保存的引擎列表、默认引擎、网站、顺序、快捷指令和布局。配置版本为 3，布局校验与当前窗口大小无关，导出保留原始偏好值。起始页不会保存或导出搜索框中的关键词。导入时先校验文件并预览，点击「保存并替换」后才会替换当前配置并加载网站图标。
-
-#### 自定义 Chrome 和 Edge 的新标签页
-
-在起始页右上角打开「设置」，找到「新标签页扩展」，点击「下载 ZIP」并解压。旁边的「使用说明」可随时展开。也可以[直接下载扩展](start/Starki-NewTab.zip)，已有项目源码时可直接使用 [start/extension/](start/extension/) 目录。
-
-1. 在桌面版 Chrome 打开 `chrome://extensions/`，或在 Edge 打开 `edge://extensions/`，开启「开发者模式」。
-2. 选择「加载已解压的扩展程序」，选中包含 `manifest.json` 的目录。加载后请保留该目录。若已安装旧版新标签页扩展，先停用旧版。
-3. 按 `Ctrl+T` 测试。默认打开 [Starki 起始页](https://starkij.github.io/start/)。若浏览器询问是否保留更改，选择保留。
-4. 点击浏览器扩展菜单里的「Starki · 新标签页」，或进入其「扩展选项」。在「打开地址」中填写目标，点击「试打开」可先检查效果。点击「保存」后，下次新建标签页时生效。「恢复默认」也需保存。
-
-目标可以是完整的 HTTP 或 HTTPS 网址，也可以是本机文件。使用本地起始页时，复制本机 `start/index.html` 的绝对路径，或用浏览器打开该文件后复制地址栏里的 `file:///` 网址。例如 `D:\Sites\StarkiJ.github.io\start\index.html` 和 `file:///D:/Sites/StarkiJ.github.io/start/index.html` 指向同一文件。若浏览器提示权限不足，在扩展详情中开启「允许访问文件网址」。
-
-升级扩展时，解压新版 ZIP 并覆盖原扩展目录。直接使用项目源码的用户可以跳过解压。更新后在扩展管理页点击「重新加载」，按浏览器提示确认新增权限。
-
-单独更新扩展不会改动起始页配置。本次起始页更换了本地存储键，不会自动读取旧键下的设置。若升级后显示预设网站，可在「配置备份」中导入原来的 v3 JSON 备份。
-
-扩展在当前浏览器配置中保存目标地址。`favicon` 权限用于在扩展内部查询图标。仅为设置为打开目标的 Starki 起始页提供图标，支持本站 `/start/`、本机 HTTP 预览的 `localhost` 或 `127.0.0.1` 下的 `/start/`，以及已授权的本地 `…/start/index.html`。其他目标仍可正常跳转。要恢复浏览器原有的新标签页，停用或移除此扩展即可。
-
-### 共享代码和维护说明
-
-修改新标签页扩展后，在项目根目录运行以下命令，确保下载包与暂存的扩展源码一致。
+修改扩展后，用暂存的源码更新下载包。
 
 ```sh
 git add start/extension
@@ -65,19 +53,6 @@ git -c core.autocrlf=false archive --format=zip -o start/Starki-NewTab.zip "$(gi
 git add start/Starki-NewTab.zip
 ```
 
-跨页面共用的随机函数和文件下载功能放在 [shared](shared/)。[tools/shared](tools/shared/) 提供工具的结果展示功能。[games/shared](games/shared/) 供贪吃蛇和俄罗斯方块共用计分、暂停和输入控制。
+### 相关文档
 
-各功能的维护说明见[起始页备份](start/data/README.md)、[节点战争](games/node-wars/README.md)、[家谱备份](tools/family-atlas/data/README.md)和 [Offer 对比数据](tools/offer-compare/data/README.md)。
-
-## 检查
-
-检查需要 Node.js 22 或更高版本。生成和检查公开站点无需本地笔记仓库或私有数据。
-
-```text
-npm run check          # 测试、生成内容、页面、链接与资源检查
-npm run test:browser   # 浏览器冒烟测试，需要 Windows 和 Microsoft Edge
-npm run check:all      # 运行上述全部检查
-npm run check:private  # 可选，单独校验本机的 Offer private.json
-```
-
-若只需更新 Offer 资源版本，可运行 `npm run version:offer-assets`。PowerShell 无法运行 `npm.ps1` 时可使用 `npm.cmd`。
+[起始页备份](start/data/README.md) · [节点战争](games/node-wars/README.md) · [家谱备份](tools/family-atlas/data/README.md) · [Offer 对比数据](tools/offer-compare/data/README.md)
