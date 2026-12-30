@@ -5,8 +5,8 @@
 可在页面设置中修改税务年份。
 
 如需在本机使用真实 Offer，请创建同目录下的
-`private.json`。该路径已写入仓库根目录的 `.gitignore`，
-不会作为新文件加入 Git。它与公开示例都采用页面“导出 JSON”得到的
+`private.json`。Git 忽略本目录中除 `README.md` 和 `examples.json` 外的所有文件和子目录。
+私有数据与公开示例都采用页面“导出 JSON”得到的
 完整规范化结构：顶层固定包含 `version`、`settings` 和 `offers`，
 可继承的 Offer 字段使用 `null` 表示采用默认设置。
 为便于阅读和维护，`schedule.days` 中的每个工作日对象固定写在一行；

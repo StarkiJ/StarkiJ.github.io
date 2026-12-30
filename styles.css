@@ -215,6 +215,14 @@ textarea {
     min-width: 0;
 }
 
+.start-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin-top: 8px;
+}
+
 .tool-panel {
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -278,12 +286,15 @@ textarea {
     text-transform: uppercase;
 }
 
+.start-link,
 .recommend-line a {
     color: var(--teal);
     font-weight: 700;
     text-underline-offset: 4px;
 }
 
+.start-link:hover,
+.start-link:focus-visible,
 .recommend-line a:hover,
 .recommend-line a:focus-visible {
     color: var(--teal-dark);

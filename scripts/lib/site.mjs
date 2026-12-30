@@ -4,16 +4,16 @@ import { fileURLToPath } from "node:url";
 
 export const workspace = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 export const content = JSON.parse(await readFile(new URL("../../site-content.json", import.meta.url), "utf8"));
-const excludedGames = ["games/missile-game/", "games/t-rex-runner/", "games/cyber-woodenfish/"];
+const standalonePages = ["start/", "games/missile-game/", "games/t-rex-runner/", "games/cyber-woodenfish/"];
 
 export function relative(file) { return path.relative(workspace, file).split(path.sep).join("/"); }
 export function isSitePage(file) {
-    return /^(?:index|404|(?:tools|games)\/[^/]+\/index)\.html$/.test(relative(file));
+    return /^(?:index|404|start\/index|(?:tools|games)\/[^/]+\/index)\.html$/.test(relative(file));
 }
 
 export function isOwnedPage(file) {
     const name = relative(file);
-    return isSitePage(file) && name !== "404.html" && !excludedGames.some(prefix => name.startsWith(prefix));
+    return isSitePage(file) && name !== "404.html" && !standalonePages.some(prefix => name.startsWith(prefix));
 }
 
 export function publicUrl(file, nodes) {
@@ -29,10 +29,12 @@ export function escapeHtml(value) {
 export function escapeAttribute(value) { return escapeHtml(value).replaceAll('"', "&quot;"); }
 
 // Keep local material out of both site generation and repository checks.
+const dataFolders = ["start/data/", "tools/family-atlas/data/", "tools/offer-compare/data/"];
+
 export function isLocalFile(name) {
+    if (name === "tools/offer-compare/data/examples.json") return false;
     return /^(?:notes|content\/notes|StarkiJ\.notes|docs\/Interview)(?:\/|$)/.test(name) ||
-        name === "tools/offer-compare/data/private.json" ||
-        (name.startsWith("tools/family-atlas/data/") && name !== "tools/family-atlas/data/README.md");
+        dataFolders.some(folder => name.startsWith(folder) && name !== folder + "README.md");
 }
 
 export async function walk(directory = workspace) {

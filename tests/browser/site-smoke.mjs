@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { evaluate, startSiteBrowser, waitFor } from "./helpers/harness.mjs";
 import { captureDownload } from "./helpers/probes.mjs";
 import { runNodeWars } from "./node-wars-flow.mjs";
+import { runStartPage } from "./start-flow.mjs";
 
 const browser = await startSiteBrowser("/index.html");
 const { client, pageUrl, runtimeErrors } = browser;
@@ -190,6 +191,7 @@ try {
         assert.equal(await evaluate(client, "score"), 0);
     }
 
+    await runStartPage(client, visit);
     assert.deepEqual(runtimeErrors, []);
     console.log("Site browser smoke tests passed");
 } finally {

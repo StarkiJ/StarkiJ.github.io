@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>新标签页设置 · Starki</title>
+    <link rel="stylesheet" href="options.css">
+    <script type="module" src="options.mjs"></script>
+</head>
+<body>
+    <main>
+        <header>
+            <svg aria-hidden="true" viewBox="0 0 204 100">
+                <circle cx="139" cy="30" r="14" fill="#eda575"/>
+                <path fill="#c6dcd1" d="M0 100 47 68 70 73 115 33 144 51 182 18 204 31V100Z"/>
+                <path fill="#8fb9aa" d="M31 100 102 57 133 70 177 45 204 50V100Z"/>
+                <path fill="#417e73" d="M65 100 109 80 124 85 163 68 181 71 204 56V100Z"/>
+            </svg>
+            <div>Starki<span>.</span></div>
+            <h1>新标签页设置</h1>
+        </header>
+        <form>
+            <label for="target">打开地址</label>
+            <input id="target" name="target" type="text" autocomplete="off" spellcheck="false"
+                placeholder="网址或本地文件路径" aria-describedby="hint status" disabled>
+            <p id="hint">支持 HTTP、HTTPS、file:/// 和本地文件的绝对路径。</p>
+            <p id="status" role="status"></p>
+            <footer>
+                <button type="button" id="reset">恢复默认</button>
+                <button type="button" id="test">试打开</button>
+                <button type="submit">保存</button>
+            </footer>
+        </form>
+    </main>
+</body>
+</html>

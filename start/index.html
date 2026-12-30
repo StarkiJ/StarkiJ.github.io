@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#dae9e4">
+    <meta name="description" content="Starki 的浏览器起始页，支持自定义常用网站、快捷指令和搜索引擎。">
+    <title>起始页 · Starki</title>
+    <link rel="canonical" href="https://starkij.github.io/start/index.html">
+    <link rel="icon" href="../images/head.jpg">
+    <link rel="stylesheet" href="style.css">
+    <script defer src="../shared/download.js"></script>
+    <script defer src="landscape.js"></script>
+    <script defer src="core.js"></script>
+    <script defer src="reorder.js"></script>
+    <script defer src="settings.js"></script>
+    <script defer src="app.js"></script>
+</head>
+<body>
+    <canvas id="landscape" aria-hidden="true"></canvas>
+    <button id="settings" class="icon-button" aria-label="起始页设置" title="起始页设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"></path><circle cx="8.5" cy="7" r="2.5"></circle><circle cx="15.5" cy="17" r="2.5"></circle></svg>
+    </button>
+    <main>
+        <h1><a href="../index.html" aria-label="返回 Starki 主页">Starki<span>.</span></a></h1>
+        <form id="search" role="search" autocomplete="off">
+            <svg class="lens" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"></circle><path d="m16 16 5 5"></path></svg>
+            <input id="query" type="text" aria-label="搜索关键词" placeholder="输入关键词" enterkeyhint="search" spellcheck="false">
+            <button class="icon-button" id="clear" type="button" aria-label="清空关键词" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"></path></svg>
+            </button>
+            <div class="search-actions">
+                <button type="submit" id="submit"><span id="engine-name">搜索</span></button>
+                <button type="button" id="edit-engine" aria-label="选择搜索引擎" title="选择搜索引擎" popovertarget="engine-menu">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+            </div>
+        </form>
+        <nav aria-label="我的网站" id="shortcuts">
+            <button id="add" class="tile" aria-label="添加网站" aria-controls="site-editor" aria-expanded="false">
+                <span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"></path></svg></span>
+                <span class="caption">添加网站</span>
+            </button>
+            <form id="site-editor" autocomplete="off" aria-label="编辑快捷方式" hidden>
+                <label>昵称<input id="site-name" maxlength="40" placeholder="留空使用域名"></label>
+                <label>网址<input id="address" type="text" inputmode="url" maxlength="2048" placeholder="example.com" spellcheck="false" required></label>
+                <p id="site-error" role="alert"></p>
+                <div class="actions">
+                    <button id="remove" class="link-button" type="button" hidden>删除</button>
+                    <button id="add-presets" class="link-button" type="button" hidden>补齐预设</button>
+                    <button id="cancel-site" class="secondary" type="button">取消</button>
+                    <button class="primary" type="submit">保存</button>
+                </div>
+            </form>
+        </nav>
+        <p role="status" id="notice"></p>
+        <span id="move-status" role="status"></span>
+        <noscript>请启用 JavaScript 使用起始页。</noscript>
+    </main>
+
+    <div id="engine-menu" popover="auto" role="group" aria-label="搜索引擎">
+        <div id="engine-list"></div>
+        <button id="add-engine" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            添加搜索引擎
+        </button>
+    </div>
+    <template id="engine-row">
+        <div class="engine-row">
+            <button type="button" class="grip" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1"></path></svg>
+            </button>
+            <button type="button" class="choose-engine">
+                <span></span>
+                <kbd hidden></kbd>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>
+            </button>
+            <button type="button" class="modify-engine">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"></path></svg>
+            </button>
+            <button type="button" class="remove-engine">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V4h6v2M6 6l1 14h10l1-14M10 10v6m4-6v6"></path></svg>
+            </button>
+        </div>
+    </template>
+    <template id="site-tile">
+        <div class="tile">
+            <a class="site-link" target="_blank" rel="noopener noreferrer" draggable="false">
+                <span class="icon" aria-hidden="true"></span>
+                <span class="caption"></span>
+            </a>
+            <button class="edit-site" type="button" aria-controls="site-editor" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"></path></svg>
+            </button>
+        </div>
+    </template>
+
+    <dialog id="manager" aria-labelledby="manager-title">
+        <div class="heading">
+            <h2 id="manager-title">起始页设置</h2>
+            <button type="button" class="icon-button close" aria-label="关闭设置">×</button>
+        </div>
+        <p class="hint" id="layout-mode"></p>
+        <section aria-labelledby="layout-title">
+            <div class="heading">
+                <h3 id="layout-title">页面布局</h3>
+                <button id="reset-layout" class="link-button" type="button">恢复默认布局</button>
+            </div>
+            <form id="layout" autocomplete="off" novalidate>
+                <label class="slider desktop" for="bar-width">搜索栏宽度 <output id="width-value"></output>
+                    <input id="bar-width" type="range" name="width">
+                </label>
+                <label class="slider" for="icon-size">图标大小 <output id="size-value"></output>
+                    <input id="icon-size" type="range" name="size">
+                </label>
+                <div class="number-field">
+                    <label for="column-count">每行数量</label>
+                    <span id="column-hint" role="status"></span>
+                    <input id="column-count" name="columns" type="number" inputmode="numeric" required aria-describedby="column-hint">
+                </div>
+                <div class="number-field">
+                    <label for="label-size">名称字号</label>
+                    <span id="label-hint"></span>
+                    <input id="label-size" name="labelSize" type="number" inputmode="numeric" required aria-describedby="label-hint">
+                </div>
+                <label class="switch">显示 Starki 标题<input type="checkbox" name="showTitle"></label>
+                <label class="switch">显示网站名称<input type="checkbox" name="showNames"></label>
+            </form>
+        </section>
+        <section aria-labelledby="backup-title">
+            <h3 id="backup-title">配置备份</h3>
+            <div class="backup-actions">
+                <button id="export" class="secondary" type="button">导出 JSON</button>
+                <button id="import" class="secondary" type="button">导入 JSON</button>
+                <input type="file" id="backup-file" accept=".json,application/json" hidden>
+            </div>
+            <p class="hint" id="status" role="status"></p>
+        </section>
+        <section id="extension" aria-labelledby="extension-title">
+            <div class="heading">
+                <h3 id="extension-title">新标签页扩展</h3>
+                <button id="extension-help" class="link-button" type="button" aria-expanded="false" aria-controls="extension-guide">
+                    使用说明
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <a class="link-button" href="Starki-NewTab.zip" download aria-label="下载新标签页扩展 ZIP">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"></path></svg>
+                    下载 ZIP
+                </a>
+            </div>
+            <ol id="extension-guide" class="hint" hidden>
+                <li>在电脑上下载 ZIP，解压后保留该文件夹。</li>
+                <li>复制对应地址到浏览器地址栏，按回车后开启「开发者模式」。
+                    <div>Chrome <code>chrome://extensions/</code></div>
+                    <div>Edge <code>edge://extensions/</code></div>
+                </li>
+                <li>点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的文件夹。</li>
+                <li>新建标签页，默认打开本网页。若浏览器询问，选择保留更改。</li>
+                <li>要更换页面，在扩展菜单中点击「Starki · 新标签页」，填入网址或本地文件的绝对路径，点击「保存」。若提示权限不足，在扩展详情中开启「允许访问文件网址」。</li>
+            </ol>
+        </section>
+        <div class="actions">
+            <button id="preview" class="link-button" type="button">查看效果</button>
+            <button class="secondary" id="cancel-settings" type="button">取消</button>
+            <button id="save-settings" class="primary" type="submit" form="layout">保存</button>
+        </div>
+    </dialog>
+
+    <dialog id="confirm-settings" aria-labelledby="confirm-title">
+        <h2 id="confirm-title">保存本次更改吗？</h2>
+        <div class="actions">
+            <button id="discard-settings" class="link-button" type="button">不保存</button>
+            <button class="secondary close" type="button" autofocus>继续编辑</button>
+            <button id="confirm-save" class="primary" type="button">保存</button>
+        </div>
+    </dialog>
+
+    <dialog id="editor" aria-labelledby="editor-title">
+        <form id="edit-form" autocomplete="off">
+            <div class="heading">
+                <h2 id="editor-title">添加搜索引擎</h2>
+                <button type="button" class="icon-button close" aria-label="关闭编辑">×</button>
+            </div>
+            <label>显示名称
+                <input id="name" maxlength="40" placeholder="搜索引擎名称" required>
+            </label>
+            <label>搜索模板
+                <input id="pattern" type="text" inputmode="url" maxlength="2048" spellcheck="false" placeholder="https://example.com/search?q={q}" aria-describedby="pattern-help" required>
+            </label>
+            <p class="hint" id="pattern-help">把搜索结果网址中的关键词换成 <code>{q}</code> 或 <code>%s</code>。</p>
+            <label>快捷指令
+                <input id="alias" maxlength="24" placeholder="可选，如 gh" autocapitalize="off" spellcheck="false">
+                <span class="hint">输入「指令 空格 关键词」即可使用此引擎。</span>
+            </label>
+            <p id="error" role="alert"></p>
+            <div class="actions">
+                <button class="close secondary" type="button">取消</button>
+                <button class="primary" type="submit" id="save-editor">保存</button>
+            </div>
+        </form>
+    </dialog>
+</body>
+</html>

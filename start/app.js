@@ -1,0 +1,333 @@
+(() => {
+    "use strict";
+    const core = window.StartCore;
+    const byId = id => document.getElementById(id);
+    const query = byId("query");
+    const shortcuts = byId("shortcuts");
+    const siteEditor = byId("site-editor");
+    const siteName = byId("site-name");
+    const siteError = byId("site-error");
+    const add = byId("add");
+    const editor = byId("editor");
+    const engineMenu = byId("engine-menu");
+    const engineList = byId("engine-list");
+    const address = byId("address");
+    const name = byId("name");
+    const pattern = byId("pattern");
+    const alias = byId("alias");
+    const error = byId("error");
+    const unavailableIcons = new Set();
+    const tiles = new WeakMap();
+    let editingEngine;
+    let editingSite;
+
+    const { settings, persist } = setupStartSettings(renderSites, positionSiteEditor);
+
+    // Keep the initial visible until a site icon loads.
+    function loadIcon(badge, site, preview) {
+        badge.textContent = Array.from(site.name)[0].toUpperCase();
+        // Do not contact websites from an imported file until the user saves it.
+        if (preview) return;
+        const candidates = core.iconUrls(site.address).filter(url => !unavailableIcons.has(url));
+        if (!candidates.length) return;
+        const img = new Image();
+        img.alt = "";
+        img.draggable = false;
+        img.referrerPolicy = "no-referrer";
+        img.decoding = "async";
+        img.onload = () => badge.replaceChildren(img);
+        img.onerror = () => {
+            unavailableIcons.add(img.src);
+            if (candidates.length && badge.isConnected) img.src = candidates.shift();
+        };
+        img.src = candidates.shift();
+    }
+
+    function refreshLinks(config = settings) {
+        const { provider, text } = core.resolveQuery(config, query.value);
+        byId("engine-name").textContent = provider.name;
+        byId("submit").title = "使用 " + provider.name + " 搜索";
+        byId("clear").hidden = !query.value;
+        shortcuts.querySelectorAll("a").forEach((link, i) => {
+            const site = config.sites[i];
+            link.href = core.destination(site, text, config.engine);
+            link.title = text ? "搜索 " + site.name : site.name + " · " + site.address;
+        });
+    }
+
+    byId("search").addEventListener("submit", event => {
+        event.preventDefault();
+        const { provider, text } = core.resolveQuery(settings, query.value);
+        if (!text) return query.focus();
+        window.open(core.destination(provider, text, settings.engine), "_blank", "noopener,noreferrer");
+    });
+    query.addEventListener("input", () => refreshLinks());
+    byId("clear").onclick = () => {
+        query.value = "";
+        refreshLinks();
+        query.focus();
+    };
+
+    function move(list, from, to) {
+        if (from < 0 || from === to || to < 0 || to >= list.length) return;
+        const [item] = list.splice(from, 1);
+        list.splice(to, 0, item);
+        if (list === settings.engines) {
+            persist();
+            listEngines();
+            engineList.children[to].querySelector(".grip").focus();
+        } else {
+            saveSites();
+            shortcuts.children[to].querySelector(".site-link").focus({ preventScroll: true });
+        }
+        byId("move-status").textContent = item.name + " 已移至第 " + (to + 1) + " 位。";
+    }
+
+    enableSorting(shortcuts, {
+        row: ".tile", handle: ".site-link", touch: ".icon",
+        move: (from, to) => move(settings.sites, from, Math.min(to, settings.sites.length - 1))
+    });
+    enableSorting(engineList, {
+        row: ".engine-row", handle: ".grip, .choose-engine", touch: ".grip", vertical: true,
+        move: (from, to) => move(settings.engines, from, to)
+    });
+
+    function tile(site, preview) {
+        // Preserve loaded icons across reorders and cancelled imports.
+        if (tiles.has(site)) return tiles.get(site);
+        const wrapper = byId("site-tile").content.firstElementChild.cloneNode(true);
+        const link = wrapper.querySelector(".site-link");
+        const actions = wrapper.querySelector(".edit-site");
+        link.querySelector(".caption").textContent = site.name;
+        loadIcon(link.querySelector(".icon"), site, preview);
+        actions.title = "编辑 " + site.name;
+        actions.setAttribute("aria-label", actions.title);
+        actions.onclick = () => toggleSiteEditor(actions, site);
+        link.oncontextmenu = event => {
+            event.preventDefault();
+            if (event.pointerType !== "touch") actions.click();
+        };
+        if (!preview) tiles.set(site, wrapper);
+        return wrapper;
+    }
+
+    function renderSites(config = settings) {
+        closeSiteEditor();
+        shortcuts.replaceChildren(...config.sites.map(site => tile(site, config !== settings)), add, siteEditor);
+        refreshLinks(config);
+    }
+
+    function saveSites() {
+        persist();
+        renderSites();
+    }
+
+    function positionSiteEditor() {
+        if (!editingSite) return;
+        const { trigger } = editingSite;
+        const grid = shortcuts.getBoundingClientRect();
+        const rect = trigger.getBoundingClientRect();
+        const anchor = trigger === add ? add.querySelector(".icon").getBoundingClientRect() : rect;
+        const center = anchor.left + anchor.width / 2;
+        // Use the space beyond the grid before moving the form left of its pencil.
+        const right = Math.max(grid.right, document.documentElement.clientWidth - 12);
+        const room = trigger === add ? grid.width : right - rect.left;
+        siteEditor.style.setProperty("--room", room + "px");
+        const width = siteEditor.offsetWidth;
+        const left = trigger === add
+            ? Math.max(grid.left, Math.min(center - width / 2, grid.right - width))
+            : Math.min(rect.left, right - width);
+        const height = siteEditor.offsetHeight;
+        // Prefer opening downwards. Near the bottom, avoid scrolling the grid to fit the form.
+        const above = rect.bottom + height + 16 > document.documentElement.clientHeight && rect.top >= height + 16;
+        const top = above ? rect.top - height - 8 : rect.bottom + 8;
+        siteEditor.classList.toggle("opens-above", above);
+        siteEditor.style.left = left - grid.left + "px";
+        siteEditor.style.top = top - grid.top + "px";
+        siteEditor.style.setProperty("--pointer-x", center - left + "px");
+        siteEditor.style.setProperty("--origin-y", anchor.top + anchor.height / 2 - top + "px");
+    }
+
+    function closeSiteEditor(restoreFocus = false) {
+        if (!editingSite) return;
+        const { trigger } = editingSite;
+        editingSite = null;
+        trigger.setAttribute("aria-expanded", "false");
+        siteEditor.hidden = true;
+        if (restoreFocus) trigger.focus({ preventScroll: true });
+    }
+
+    function toggleSiteEditor(trigger, data) {
+        const wasOpen = editingSite?.trigger === trigger;
+        closeSiteEditor();
+        if (wasOpen) return;
+        const presets = data ? [] : core.missingPresets(settings.sites);
+        editingSite = { trigger, data, presets };
+        trigger.setAttribute("aria-expanded", "true");
+        siteName.value = data?.name || "";
+        address.value = data?.address || "";
+        siteError.textContent = "";
+        byId("remove").hidden = !data;
+        byId("add-presets").hidden = !presets.length;
+        siteEditor.setAttribute("aria-label", data ? "编辑快捷方式 " + data.name : "添加网站");
+        siteEditor.hidden = false;
+        positionSiteEditor();
+        (data ? siteName : address).focus({ preventScroll: true });
+        if (data) siteName.select();
+        siteEditor.scrollIntoView({ block: "nearest" });
+    }
+
+    add.onclick = () => toggleSiteEditor(add);
+    byId("cancel-site").onclick = () => closeSiteEditor(true);
+    document.addEventListener("keydown", event => {
+        if (editingSite && event.key === "Escape") closeSiteEditor(true);
+    });
+    document.addEventListener("click", event => {
+        if (editingSite && !event.target.closest("#site-editor, .edit-site, #add")) closeSiteEditor();
+    });
+    siteEditor.onsubmit = event => {
+        event.preventDefault();
+        const { data } = editingSite;
+        let site;
+        try {
+            site = core.site({ name: siteName.value, address: address.value });
+            if (settings.sites.some(item => item !== data && item.address === site.address)) {
+                throw new Error("已添加过这个网址。");
+            }
+        } catch (err) {
+            siteError.textContent = err.message;
+            positionSiteEditor();
+            address.focus();
+            return siteEditor.scrollIntoView({ block: "nearest" });
+        }
+        if (data) settings.sites[settings.sites.indexOf(data)] = site;
+        else settings.sites.push(site);
+        saveSites();
+        tiles.get(site).querySelector(".edit-site").focus({ preventScroll: true });
+    };
+    byId("remove").onclick = () => {
+        const site = editingSite.data;
+        if (!confirm("删除「" + site.name + "」快捷方式？")) return;
+        const index = settings.sites.indexOf(site);
+        settings.sites.splice(index, 1);
+        saveSites();
+        (shortcuts.children[index].querySelector(".edit-site") || add).focus();
+    };
+    byId("add-presets").onclick = () => {
+        settings.sites.push(...editingSite.presets);
+        saveSites();
+        add.focus({ preventScroll: true });
+    };
+
+    function saveEngines() {
+        persist();
+        refreshLinks();
+    }
+
+    function positionEngines() {
+        const rect = byId("search").getBoundingClientRect();
+        const above = rect.top > innerHeight - rect.bottom;
+        const space = above ? rect.top : innerHeight - rect.bottom;
+        engineMenu.style.right = Math.max(8, innerWidth - rect.right) + "px";
+        engineMenu.style.top = above ? "auto" : rect.bottom + 8 + "px";
+        engineMenu.style.bottom = above ? innerHeight - rect.top + 8 + "px" : "auto";
+        engineMenu.style.maxHeight = Math.max(100, space - 16) + "px";
+    }
+
+    function listEngines() {
+        const rows = [];
+        for (const [label, item] of core.engineChoices(settings)) {
+            const row = byId("engine-row").content.firstElementChild.cloneNode(true);
+            const select = row.querySelector(".choose-engine");
+            const grip = row.querySelector(".grip");
+            const modify = row.querySelector(".modify-engine");
+            const remove = row.querySelector(".remove-engine");
+            select.querySelector("span").textContent = label;
+            const shortcut = select.querySelector("kbd");
+            shortcut.hidden = !item.alias;
+            shortcut.textContent = item.alias;
+            select.title = item.alias ? label + " · " + item.alias : label;
+            select.setAttribute("aria-pressed", item === settings.engine);
+            grip.title = "拖动排序，或按 Alt + ↑ / ↓";
+            grip.setAttribute("aria-label", "移动 " + label);
+            modify.title = "编辑 " + label;
+            remove.title = "删除 " + label;
+            modify.setAttribute("aria-label", modify.title);
+            remove.setAttribute("aria-label", remove.title);
+            if (settings.engines.length === 1) {
+                remove.disabled = true;
+                remove.title = "请保留至少一个搜索引擎";
+            }
+            select.onclick = () => {
+                settings.engine = item;
+                saveEngines();
+                engineMenu.hidePopover();
+                if (matchMedia("(pointer: fine)").matches) query.focus();
+            };
+            modify.onclick = () => editEngine(item);
+            remove.onclick = () => {
+                if (!confirm("删除搜索引擎「" + label + "」？")) return;
+                core.replaceEngine(settings, item, null);
+                saveEngines();
+                listEngines();
+                engineList.querySelector('[aria-pressed="true"]').focus();
+            };
+            rows.push(row);
+        }
+        engineList.replaceChildren(...rows);
+    }
+
+    engineMenu.addEventListener("beforetoggle", event => {
+        if (event.newState === "open") {
+            listEngines();
+            positionEngines();
+        }
+    });
+    engineMenu.addEventListener("toggle", event => {
+        if (event.newState === "open") {
+            engineList.querySelector('[aria-pressed="true"]').focus();
+        }
+    });
+    window.addEventListener("resize", () => {
+        if (engineMenu.matches(":popover-open")) positionEngines();
+        positionSiteEditor();
+    });
+    window.addEventListener("scroll", () => engineMenu.hidePopover());
+    byId("add-engine").onclick = () => editEngine();
+
+    function editEngine(data) {
+        editingEngine = data;
+        engineMenu.hidePopover();
+        byId("editor-title").textContent = data ? "编辑搜索引擎" : "添加搜索引擎";
+        name.value = data?.name || "";
+        alias.value = data?.alias || "";
+        pattern.value = data?.pattern || "";
+        error.textContent = "";
+        byId("save-editor").textContent = data ? "保存" : "保存并设为默认";
+        editor.showModal();
+        name.focus();
+    }
+
+    editor.onclose = () => {
+        if (!editor.open) engineMenu.showPopover();
+    };
+    byId("edit-form").onsubmit = event => {
+        event.preventDefault();
+        try {
+            const item = core.engine({ name: name.value, pattern: pattern.value, alias: alias.value });
+            core.replaceEngine(settings, editingEngine, item);
+            if (!editingEngine) settings.engine = item;
+        } catch (err) {
+            error.textContent = err.message;
+            return;
+        }
+        editor.close();
+        saveEngines();
+    };
+
+    editor.querySelectorAll(".close").forEach(button => {
+        button.onclick = () => editor.close();
+    });
+    renderSites();
+    if (matchMedia("(pointer: fine)").matches) query.focus();
+})();

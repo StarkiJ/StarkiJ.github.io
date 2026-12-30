@@ -16,6 +16,10 @@ jobs:
         with:
           node-version: 22
       - run: npm run check
+      - name: Verify new tab extension download
+        run: |
+          unzip -q start/Starki-NewTab.zip -d "$RUNNER_TEMP/start-extension"
+          diff -qr start/extension "$RUNNER_TEMP/start-extension"
 
   browser-smoke:
     runs-on: windows-latest

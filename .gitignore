@@ -2,12 +2,16 @@
 .DS_Store
 Thumbs.db
 
-# Keep the public example; ignore the local private Offer data file.
-/tools/offer-compare/data/private.json
+# Track only the instructions and the public Offer example in data directories.
+/start/data/*
+!/start/data/README.md
 
-# Keep only the instructions for local family backups in Git.
 /tools/family-atlas/data/*
 !/tools/family-atlas/data/README.md
+
+/tools/offer-compare/data/*
+!/tools/offer-compare/data/README.md
+!/tools/offer-compare/data/examples.json
 
 /docs/Interview/
 
