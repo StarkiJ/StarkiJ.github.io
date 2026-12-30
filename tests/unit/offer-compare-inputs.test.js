@@ -8,62 +8,19 @@ const { stateWithSchedule, normalizedState, normalizedSchedule, issueCodes } = r
 test("enforces offer count limits without silent export truncation", () => {
     assert.strictEqual(core.MAX_OFFERS, 100, "应由核心模块导出统一的 Offer 数量上限");
 
-    var maximumOfferState = {
-        version: core.VERSION,
-        offers: Array.from({ length: core.MAX_OFFERS }, function (_, index) {
-            return {
-                id: "limit-" + index,
-                company: "上限示例 " + index,
-                pay: {
-                    monthlySalary: 10000,
-                    salaryMonths: 12
-                }
-            };
-        })
-    };
-    assert.strictEqual(
-        issueCodes(core.parseState(maximumOfferState).validation.errors)
-            .indexOf("too_many_offers"),
-        -1,
-        "恰好 100 个 Offer 应通过数量上限校验"
-    );
+    const offer = stateWithSchedule(1, []).offers[0];
+    const offers = Array.from({ length: core.MAX_OFFERS }, (_, i) => ({ ...offer, id: "limit-" + i }));
+    const state = { version: core.VERSION, offers };
+    assert.deepEqual(core.parseState(state).validation.errors, []);
 
-    var oversizedOfferState = structuredClone(maximumOfferState);
-    oversizedOfferState.offers.push({
-        id: "limit-overflow",
-        company: "超限示例",
-        pay: {
-            monthlySalary: 10000,
-            salaryMonths: 12
-        }
-    });
-    var oversizedOfferCalculation = core.calculateAll(oversizedOfferState);
-    assert.ok(
-        issueCodes(oversizedOfferCalculation.validation.errors)
-            .indexOf("too_many_offers") >= 0,
-        "101 个 Offer 应由核心校验统一拒绝"
-    );
-    assert.strictEqual(
-        oversizedOfferCalculation.state.offers.length,
-        core.MAX_OFFERS,
-        "即使调用方忽略校验，核心也不应规范化或计算超过上限的 Offer"
-    );
-    assert.strictEqual(
-        oversizedOfferCalculation.results.length,
-        core.MAX_OFFERS,
-        "超限状态的计算工作量应受核心上限保护"
-    );
-    ["stringifyState", "createDefaultState"].forEach(function (method) {
-        assert.throws(
-            function () {
-                core[method](oversizedOfferState);
-            },
-            function (error) {
-                return error && error.code === "too_many_offers";
-            },
-            method + " 不应静默截断超过统一上限的 Offer"
-        );
-    });
+    offers.push(offer);
+    const result = core.calculateAll(state);
+    assert.ok(issueCodes(result.validation.errors).includes("too_many_offers"));
+    assert.equal(result.state.offers.length, core.MAX_OFFERS);
+    assert.equal(result.results.length, core.MAX_OFFERS);
+    for (const method of ["stringifyState", "createDefaultState"]) {
+        assert.throws(() => core[method](state), { code: "too_many_offers" });
+    }
 });
 
 test("reports invalid raw numbers, fractional steps and rates before normalization", () => {
@@ -228,81 +185,22 @@ test("preserves warnings, special IDs and empty schedules", () => {
 });
 
 test("checks stored schema versions and preserves version 2 fields", () => {
-    var currentVersionState = stateWithSchedule(1, [
-        { week: 1, weekday: 1, start: "09:00", end: "17:00" }
-    ]);
-    assert.strictEqual(
-        issueCodes(core.parseState(currentVersionState).validation.errors)
-            .filter(function (code) {
-                return code.indexOf("schema_version") >= 0 ||
-                    code === "unsupported_future_version";
-            }).length,
-        0,
-        "当前 schema 版本应通过严格版本校验"
-    );
-
-    var missingVersionState = structuredClone(currentVersionState);
-    delete missingVersionState.version;
-    assert.strictEqual(
-        issueCodes(core.parseState(missingVersionState).validation.errors)[0],
-        "missing_schema_version",
-        "未标版本不应再被推断为旧 schema"
-    );
-
-    var legacyVersionState = structuredClone(currentVersionState);
-    legacyVersionState.version = core.VERSION - 1;
-    assert.strictEqual(
-        issueCodes(core.parseState(legacyVersionState).validation.errors)[0],
-        "unsupported_schema_version",
-        "旧 schema 应明确拒绝，而不是自动迁移"
-    );
-
-    var invalidVersionState = structuredClone(currentVersionState);
-    invalidVersionState.version = "2";
-    assert.strictEqual(
-        issueCodes(core.parseState(invalidVersionState).validation.errors)[0],
-        "invalid_schema_version",
-        "非整数 schema 版本应明确拒绝"
-    );
-
-    var futureState = structuredClone(currentVersionState);
-    futureState.version = core.VERSION + 1;
-    assert.deepStrictEqual(
-        issueCodes(core.validateState(futureState).errors).slice(0, 1),
-        ["unsupported_future_version"],
-        "未来 schema 应稳定拒绝"
-    );
-
-    [
-        {
-            state: missingVersionState,
-            code: "missing_schema_version"
-        },
-        {
-            state: legacyVersionState,
-            code: "unsupported_schema_version"
-        },
-        {
-            state: invalidVersionState,
-            code: "invalid_schema_version"
-        },
-        {
-            state: futureState,
-            code: "unsupported_future_version"
+    const current = stateWithSchedule(1, [{ week: 1, weekday: 1, start: "09:00", end: "17:00" }]);
+    assert.deepEqual(core.parseState(current).validation.errors, []);
+    for (const [version, code] of [
+        [undefined, "missing_schema_version"],
+        [core.VERSION - 1, "unsupported_schema_version"],
+        [String(core.VERSION), "invalid_schema_version"],
+        [core.VERSION + 1, "unsupported_future_version"]
+    ]) {
+        const state = { ...current, version };
+        if (version === undefined) delete state.version;
+        assert.equal(core.parseState(state).validation.errors[0].code, code);
+        assert.equal(core.validateState(state).errors[0].code, code);
+        for (const method of ["stringifyState", "createDefaultState", "calculateAll"]) {
+            assert.throws(() => core[method](state), { code });
         }
-    ].forEach(function (candidate) {
-        ["stringifyState", "createDefaultState", "calculateAll"].forEach(function (method) {
-            assert.throws(
-                function () {
-                    core[method](candidate.state);
-                },
-                function (error) {
-                    return error && error.code === candidate.code;
-                },
-                method + " 应与 parseState 使用相同的严格版本语义"
-            );
-        });
-    });
+    }
 
     var preservedV2 = normalizedState({
         version: 2,

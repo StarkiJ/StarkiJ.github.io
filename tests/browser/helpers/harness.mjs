@@ -45,26 +45,20 @@ function contentType(filePath) {
 }
 
 async function startPublicExampleServer() {
-    let seedFilesUnavailable = false;
+    let examplesUnavailable = false;
     let examplesReady;
     const server = createServer(async (request, response) => {
         try {
             const requestUrl = new URL(request.url, "http://127.0.0.1");
             const pathname = decodeURIComponent(requestUrl.pathname);
 
-            if (pathname === "/tools/offer-compare/data/examples.json") await examplesReady;
-
-            if (pathname === "/tools/offer-compare/data/private.json") {
-                response.writeHead(seedFilesUnavailable ? 503 : 404);
-                response.end();
-                return;
-            }
-
-            if (seedFilesUnavailable &&
-                    pathname === "/tools/offer-compare/data/examples.json") {
-                response.writeHead(503);
-                response.end();
-                return;
+            if (pathname === "/tools/offer-compare/data/examples.json") {
+                await examplesReady;
+                if (examplesUnavailable) {
+                    response.writeHead(503);
+                    response.end();
+                    return;
+                }
             }
 
             let relativePath = pathname === "/" ? "index.html" : pathname.slice(1);
@@ -98,8 +92,8 @@ async function startPublicExampleServer() {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", resolve);
     });
-    server.setSeedFilesUnavailable = (value) => {
-        seedFilesUnavailable = Boolean(value);
+    server.setExamplesUnavailable = (value) => {
+        examplesUnavailable = Boolean(value);
     };
     server.holdExamples = () => {
         const { promise, resolve } = Promise.withResolvers();
@@ -414,14 +408,11 @@ async function startSiteBrowser(entryPath = "/tools/offer-compare/", { startExte
             );
         });
         client.on("Log.entryAdded", ({ entry }) => {
-            const expectedSeedFileMiss = entry.url && (
-                entry.url.endsWith("/tools/offer-compare/data/private.json") ||
-                entry.url.endsWith("/tools/offer-compare/data/examples.json")
-            );
+            const missingExamples = entry.url?.endsWith("/tools/offer-compare/data/examples.json");
             // file:// navigation also works in a public checkout without the sibling notes repo.
             const missingLocalNotes = entry.source === "network" && entry.url === optionalNotesEntry &&
                 entry.text.endsWith("net::ERR_FILE_NOT_FOUND");
-            if (entry.level === "error" && !expectedSeedFileMiss && !missingLocalNotes) {
+            if (entry.level === "error" && !missingExamples && !missingLocalNotes) {
                 runtimeErrors.push(entry.url ? `${entry.text} (${entry.url})` : entry.text);
             }
         });

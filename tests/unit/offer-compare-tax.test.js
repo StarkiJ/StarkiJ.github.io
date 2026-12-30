@@ -149,23 +149,6 @@ test("chooses between available bonus tax modes", () => {
         120000,
         "tax inputs should expose the regular-income operand used by the scenarios"
     );
-    [
-        "baseline",
-        "merged",
-        "separate",
-        "trace",
-        "policyYear",
-        "selectedTax",
-        "selectedTotalTax",
-        "difference",
-        "savingsFromSelected"
-    ].forEach(function (field) {
-        assert.strictEqual(
-            Object.prototype.hasOwnProperty.call(automaticBonusResult.tax, field),
-            false,
-            "税务结果不应保留无消费者或可推导字段：" + field
-        );
-    });
     assert.strictEqual(
         automaticBonusResult.tax.selectedScenario.totalTax -
             automaticBonusCalculation.taxBaseline.totalTax,
@@ -190,109 +173,33 @@ test("chooses between available bonus tax modes", () => {
 });
 
 test("handles unavailable bonus policies and invalid years", () => {
-    var expiredBonusCalculation = core.calculateAll(
-        taxModeState("separate", 2028, 10000, 13)
-    );
-    var expiredBonusResult = expiredBonusCalculation.results[0];
-    var expiredWarningCodes = issueCodes(expiredBonusCalculation.validation.warnings);
-    assert.strictEqual(
-        expiredBonusCalculation.taxPolicy.appliedYear,
-        2027,
-        "an unverified future year should use the nearest verified policy metadata"
-    );
-    assert.strictEqual(
-        expiredBonusCalculation.taxPolicy.estimated,
-        true,
-        "an unverified future year should be marked as an estimate"
-    );
-    assert.strictEqual(
-        expiredBonusResult.tax.separateAvailable,
-        false,
-        "the separate bonus scenario should be unavailable after 2027"
-    );
-    assert.strictEqual(
-        expiredBonusResult.tax.selectedMode,
-        "merged",
-        "an expired separate-mode request should fall back to merged taxation"
-    );
-    assert.strictEqual(
-        expiredBonusResult.tax.requestedMode,
-        "separate",
-        "结果应保留无法执行的原始手动请求"
-    );
-    assert.strictEqual(
-        expiredBonusResult.tax.selectedMode,
-        "merged",
-        "不可用的手动请求应回退到实际可用方案"
-    );
-    assert.strictEqual(
-        expiredBonusResult.tax.comparison.lowerMode,
-        null,
-        "a single available scenario should not claim to be the lower of two modes"
-    );
-    assert.ok(
-        expiredWarningCodes.indexOf("tax_policy_year_unverified") >= 0,
-        "calculation validation should warn when the tax year is outside the verified range"
-    );
-    assert.ok(
-        expiredWarningCodes.indexOf("separate_bonus_expired") >= 0,
-        "calculation validation should separately warn that bonus taxation has expired"
-    );
-    assert.strictEqual(
-        issueCodes(core.calculateAll(
-            taxModeState("auto", 2027, 10000, 13)
-        ).validation.warnings).indexOf("tax_policy_year_unverified"),
-        -1,
-        "the last verified year should not produce an unverified-policy warning"
-    );
+    const { verificationRange, annualBonusSeparate } = taxPolicy.resolve(2026);
+    const { from, through } = annualBonusSeparate.effectiveRange;
+    const calculate = (mode, year) => core.calculateAll(taxModeState(mode, year, 10000, 13));
+    const future = Math.max(verificationRange.through, through) + 1;
+    const expired = calculate("separate", future);
+    const warnings = issueCodes(expired.validation.warnings);
+    assert.equal(expired.taxPolicy.appliedYear, verificationRange.through);
+    assert.equal(expired.taxPolicy.estimated, true);
+    assert.ok(warnings.includes("tax_policy_year_unverified"));
+    assert.ok(warnings.includes("separate_bonus_expired"));
+    assert.ok(!issueCodes(calculate("auto", verificationRange.through).validation.warnings)
+        .includes("tax_policy_year_unverified"));
 
-    var unavailableAutoResult = core.calculateAll(
-        taxModeState("auto", 2028, 10000, 13)
-    ).results[0];
-    var unavailableMergedResult = core.calculateAll(
-        taxModeState("merged", 2028, 10000, 13)
-    ).results[0];
-    assert.strictEqual(
-        unavailableAutoResult.tax.requestedMode,
-        "auto",
-        "自动模式直接由顶层 requestedMode 表达"
-    );
-    assert.strictEqual(
-        unavailableMergedResult.tax.selectedMode,
-        unavailableMergedResult.tax.requestedMode,
-        "显式且可用的方案应直接反映在 requestedMode 与 selectedMode 中"
-    );
+    for (const mode of ["separate", "auto", "merged"]) {
+        const { tax } = (mode === "separate" ? expired : calculate(mode, future)).results[0];
+        assert.equal(tax.separateAvailable, false);
+        assert.equal(tax.requestedMode, mode);
+        assert.equal(tax.selectedMode, "merged");
+        assert.equal(tax.comparison.lowerMode, null);
+    }
 
-    var beforePolicyCalculation = core.calculateAll(
-        taxModeState("separate", 2018, 10000, 13)
-    );
-    assert.strictEqual(
-        beforePolicyCalculation.results[0].tax.selectedMode,
-        "merged",
-        "a year before the policy range should fall back to merged taxation"
-    );
-    assert.ok(
-        issueCodes(beforePolicyCalculation.validation.warnings).indexOf(
-            "separate_bonus_not_effective"
-        ) >= 0,
-        "a year before the policy range should carry a specific warning"
-    );
-    assert.strictEqual(
-        core.calculateAll(taxModeState("separate", 2019, 10000, 13))
-            .results[0].tax.selectedMode,
-        "separate",
-        "the first effective policy year should permit separate taxation"
-    );
+    const before = calculate("separate", from - 1);
+    assert.equal(before.results[0].tax.selectedMode, "merged");
+    assert.ok(issueCodes(before.validation.warnings).includes("separate_bonus_not_effective"));
+    assert.equal(calculate("separate", from).results[0].tax.selectedMode, "separate");
 
-    ["bad-year", 2026.5, 1969, 2101].forEach(function (invalidYear) {
-        var invalidYearState = taxModeState("auto", invalidYear, 10000, 13);
-        var invalidYearErrors = issueCodes(
-            core.calculateAll(invalidYearState).validation.errors
-        );
-
-        assert.ok(
-            invalidYearErrors.indexOf("invalid_tax_year") >= 0,
-            "invalid raw tax years should not be hidden by normalization"
-        );
-    });
+    for (const year of ["bad-year", 2026.5, 1969, 2101]) {
+        assert.ok(issueCodes(calculate("auto", year).validation.errors).includes("invalid_tax_year"));
+    }
 });

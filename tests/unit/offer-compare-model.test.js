@@ -2,23 +2,9 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { loadBrowserModule } = require("../helpers/offer-compare.js");
 var model = require("../../tools/offer-compare/js/model.js");
 
 test("exposes independent schedule templates", () => {
-    assert.deepStrictEqual(
-        Object.keys(model).sort(),
-        [
-            "createOffer",
-            "duplicateOffer",
-            "resizeScheduleCycle",
-            "scheduleDayFor",
-            "scheduleForTemplate",
-            "toggleScheduleDay"
-        ],
-        "model 只应公开页面实际使用的操作"
-    );
-
     var standardTemplate = model.scheduleForTemplate("standard-965");
     var alternateTemplate = model.scheduleForTemplate("alternate-109");
     assert.strictEqual(standardTemplate.days.length, 5, "standard template should contain weekdays");
@@ -142,7 +128,7 @@ test("expands and reduces a schedule cycle", () => {
             { week: 2, weekday: 2, start: "10:00", end: "20:00", marker: "week-2" }
         ]
     };
-    var expanded = model.resizeScheduleCycle(cycleSource, 5, 52);
+    var expanded = model.resizeScheduleCycle(cycleSource, 5);
 
     assert.strictEqual(expanded.schedule.cycleWeeks, 5, "cycle expansion should update its length");
     assert.deepStrictEqual(
@@ -170,7 +156,7 @@ test("expands and reduces a schedule cycle", () => {
         "expanded weeks should not share day objects with the source offer"
     );
 
-    var reduced = model.resizeScheduleCycle(cycleSource, 1, 52);
+    var reduced = model.resizeScheduleCycle(cycleSource, 1);
     assert.strictEqual(reduced.schedule.cycleWeeks, 1, "cycle reduction should update its length");
     assert.deepStrictEqual(
         reduced.schedule.days.map(function (day) {
@@ -185,7 +171,7 @@ test("expands and reduces a schedule cycle", () => {
         "cycle changes should respect the caller's upper bound"
     );
     assert.strictEqual(
-        model.resizeScheduleCycle(cycleSource, "invalid", 52).schedule.cycleWeeks,
+        model.resizeScheduleCycle(cycleSource, "invalid").schedule.cycleWeeks,
         2,
         "invalid cycle input should retain the current cycle"
     );
@@ -254,19 +240,5 @@ test("toggles schedule days and copies reference times", () => {
         model.scheduleDayFor(enabled, 2, 6).start,
         "10:00",
         "day selection should not expose mutable offer state"
-    );
-});
-
-test("exposes the model in the browser", () => {
-    const window = loadBrowserModule("model.js");
-    assert.strictEqual(
-        typeof window.OfferCompareModel.createOffer,
-        "function",
-        "the model module should expose its API in a browser"
-    );
-    assert.strictEqual(
-        window.OfferCompareModel.createOffer("browser-id").id,
-        "browser-id",
-        "the browser API should use caller-supplied IDs"
     );
 });

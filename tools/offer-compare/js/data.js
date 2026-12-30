@@ -12,116 +12,48 @@
 }(typeof globalThis !== "undefined" ? globalThis : this, function () {
     "use strict";
 
-    var PRIVATE_URL = "./data/private.json";
-    var EXAMPLE_URL = "./data/examples.json";
-    var REQUEST_TIMEOUT_MS = 8000;
+    const EXAMPLE_URL = "./data/examples.json";
 
-    function isStateFile(value) {
-        return value && typeof value === "object" && Array.isArray(value.offers);
+    async function fetchExample(fetcher, signal) {
+        const response = await fetcher(EXAMPLE_URL, { cache: "no-store", signal });
+        if (!response.ok) throw new Error("读取示例失败（HTTP " + response.status + "）");
+        const data = await response.json();
+        if (!Array.isArray(data?.offers)) throw new Error("示例缺少 offers 数组");
+        return data;
     }
 
-    function describeError(error) {
-        return error && error.message ? error.message : String(error);
-    }
-
-    async function fetchState(fetcher, url, timeoutMs) {
-        var controller = typeof AbortController === "function" ? new AbortController() : null;
-        var options = { cache: "no-store" };
-        var timer;
-        if (controller) { options.signal = controller.signal; }
-
-        // Bound both the request and response body; either can otherwise wait forever.
-        var timeout = new Promise(function (_, reject) {
-            timer = setTimeout(function () {
-                reject(new Error("读取 " + url + " 超时，请检查网络连接。"));
-                if (controller) { controller.abort(); }
-            }, timeoutMs);
-        });
-        var request = (async function () {
-            var response = await fetcher(url, options);
-            var error;
-            if (!response.ok) {
-                error = new Error("读取 " + url + " 失败（HTTP " + response.status + "）");
-                error.status = response.status;
-                throw error;
-            }
-            var value = await response.json();
-            if (!isStateFile(value)) {
-                throw new Error(url + " 缺少 offers 数组");
-            }
-            return value;
-        }());
+    async function loadSeedState(core, options = {}) {
+        const fetcher = options.fetch || globalThis.fetch;
+        const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 8000;
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        let timer;
         try {
-            return await Promise.race([request, timeout]);
+            if (!fetcher) throw new Error("当前环境不支持读取 JSON 数据文件。");
+            // Bound both the request and the response body.
+            const timeout = new Promise((_, reject) => {
+                timer = setTimeout(() => {
+                    reject(new Error("读取示例超时，请检查网络连接。"));
+                    controller?.abort();
+                }, timeoutMs);
+            });
+            const data = await Promise.race([fetchExample(fetcher, controller?.signal), timeout]);
+            const parsed = core.parseState(data);
+            if (parsed.validation.errors.length) throw new Error(parsed.validation.errors[0].message);
+            return {
+                state: parsed.state,
+                source: { kind: "example", label: "脱敏示例", file: EXAMPLE_URL },
+                warnings: []
+            };
+        } catch (error) {
+            return {
+                state: core.createDefaultState(),
+                source: { kind: "empty", label: "空白数据", file: "" },
+                warnings: ["脱敏示例未载入：" + (error?.message || String(error))]
+            };
         } finally {
             clearTimeout(timer);
         }
     }
 
-    function parseSeedState(core, rawState, url) {
-        var parsed = core.parseState(rawState);
-        if (parsed.validation.errors.length) {
-            throw new Error(
-                url + " 无法解析：" + parsed.validation.errors[0].message
-            );
-        }
-        return parsed.state;
-    }
-
-    async function loadSeedState(core, options) {
-        var settings = options || {};
-        var timeoutMs = Number.isFinite(settings.timeoutMs) && settings.timeoutMs > 0
-            ? settings.timeoutMs : REQUEST_TIMEOUT_MS;
-        var fetcher = settings.fetch || (
-            typeof fetch === "function" ? fetch.bind(globalThis) : null
-        );
-        var warnings = [];
-        var privateState;
-        var exampleState;
-
-        if (!core || typeof core.createDefaultState !== "function") {
-            throw new Error("Offer 计算核心不可用");
-        }
-        if (!fetcher) {
-            return {
-                state: core.createDefaultState(),
-                source: { kind: "empty", label: "空白数据", file: "" },
-                warnings: ["当前环境不支持读取 JSON 数据文件。"]
-            };
-        }
-
-        try {
-            privateState = await fetchState(fetcher, PRIVATE_URL, timeoutMs);
-            return {
-                state: parseSeedState(core, privateState, PRIVATE_URL),
-                source: { kind: "private", label: "本机私有数据", file: PRIVATE_URL },
-                warnings: warnings
-            };
-        } catch (error) {
-            if (error.status !== 404) {
-                warnings.push("私有数据未载入：" + describeError(error));
-            }
-        }
-
-        try {
-            exampleState = await fetchState(fetcher, EXAMPLE_URL, timeoutMs);
-            return {
-                state: parseSeedState(core, exampleState, EXAMPLE_URL),
-                source: { kind: "example", label: "脱敏示例", file: EXAMPLE_URL },
-                warnings: warnings
-            };
-        } catch (error) {
-            warnings.push("脱敏示例未载入：" + describeError(error));
-        }
-
-        return {
-            state: core.createDefaultState(),
-            source: { kind: "empty", label: "空白数据", file: "" },
-            warnings: warnings
-        };
-    }
-
-    return {
-        loadSeedState: loadSeedState
-    };
+    return { loadSeedState };
 }));

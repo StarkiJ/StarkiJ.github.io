@@ -1,15 +1,17 @@
 // Call from a user action. Some browsers need the URL until the download starts.
-function downloadBlob(blob, filename, revokeDelay = 0) {
+function downloadJsonBackup(prefix, json) {
+    const date = new Date();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
     const link = document.createElement("a");
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
     try {
         link.href = url;
-        link.download = filename;
+        link.download = `${prefix}-${date.getFullYear()}-${month}-${day}.json`;
         document.body.appendChild(link);
         link.click();
     } finally {
         link.remove();
-        if (revokeDelay) setTimeout(() => URL.revokeObjectURL(url), revokeDelay);
-        else URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 }

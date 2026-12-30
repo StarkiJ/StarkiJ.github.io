@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
+import policy from '../../tools/offer-compare/js/tax-policy.js';
 
 export async function checkTaxDialog({ read, click, set, stored, key, saveSetting, saveExample, reset, checkWidths }) {
-    const trigger = id => `.tax-cell[data-offer-id="${id}"] .tax-cell__trigger`;
+    const trigger = id => `.tax-cell[data-offer-id=${JSON.stringify(id)}] .tax-cell__trigger`;
     const expected = id => read(`(() => {
         const calculation = window.OfferCompareCore.calculateAll(JSON.parse(localStorage.getItem('starki.offerCompare.v2')));
         const index = calculation.state.offers.findIndex(offer => offer.id === ${JSON.stringify(id)});
         return { amount: window.OfferCompareUi.formatPreciseMoney(calculation.results[index].metrics.annualIncomeTax),
-            company: calculation.state.offers[index].company,
-            mode: calculation.results[index].tax.selectedMode };
+            company: calculation.state.offers[index].company };
     })()`);
 
-    assert.equal(await read(`document.querySelector('#taxExplanations, #taxExplanationList')`), null);
     assert.equal(await read(`document.querySelector('#taxDetailBody').childElementCount`), 0);
     const baseline = await saveExample();
+    const { offers, settings } = JSON.parse(baseline);
+    const firstId = offers[0].id;
     const sortBefore = await read(`localStorage.getItem('starki.offerCompare.v2.view')`);
-    for (const [id, close] of [['demo-a', 'closeTaxDetail'], ['demo-b', 'escape'], ['demo-c', 'dismissTaxDetail']]) {
+    for (const [index, close] of ['closeTaxDetail', 'escape', 'dismissTaxDetail'].entries()) {
+        const id = offers[index % offers.length].id;
         const calculation = await expected(id);
         await read(`(() => {
             const target = document.querySelector(${JSON.stringify(trigger(id))});
@@ -55,23 +57,24 @@ export async function checkTaxDialog({ read, click, set, stored, key, saveSettin
     assert.equal(await read(`localStorage.getItem('starki.offerCompare.v2.view')`), sortBefore);
 
     // Open after a year or Offer edit: show the current calculation, not a cached explanation.
-    await saveSetting("#taxYear", "2028", "year", 2028);
-    const laterYear = await expected('demo-a');
-    await click(trigger('demo-a'));
+    const afterPolicy = policy.resolve(settings.year).annualBonusSeparate.effectiveRange.through + 1;
+    await saveSetting("#taxYear", String(afterPolicy), "year", afterPolicy);
+    const laterYear = await expected(firstId);
+    await click(trigger(firstId));
     assert.equal(await read(`document.querySelector('.tax-detail-amount').textContent`), laterYear.amount);
-    assert.match(await read(`document.querySelector('.tax-detail-method').textContent`), /2028.*奖金并入综合所得/);
+    assert.match(await read(`document.querySelector('.tax-detail-method').textContent`), new RegExp(afterPolicy + '.*奖金并入综合所得'));
     assert.match(await read(`document.querySelector('.tax-explanation__comparison').textContent`), /不使用全年一次性奖金单独计税/);
     await click('#dismissTaxDetail');
-    await set('#taxYear', '2026');
-    await click('.comparison-offer-link[data-offer-id="demo-a"]');
+    await set('#taxYear', String(settings.year));
+    await click(`.comparison-offer-link[data-offer-id=${JSON.stringify(firstId)}]`);
     await set('#offerEditFields [data-path="company"]', '用于验证详情窗口的长公司名称'.repeat(5));
     await set('#offerEditFields [data-path="pay.monthlySalary"]', '1000');
     await click('#saveOfferEdit');
     assert.equal(await read(`document.querySelector('#offerEditDialog').open`), false,
         await read(`document.querySelector('#offerEditStatus').textContent`));
-    const zero = await expected('demo-a');
+    const updated = await expected(firstId);
     await checkWidths(async width => {
-        await click(trigger('demo-a'));
+        await click(trigger(firstId));
         const layout = await read(`(() => {
             const modal = document.querySelector('#taxDetailDialog');
             const body = document.querySelector('#taxDetailBody');
@@ -83,7 +86,7 @@ export async function checkTaxDialog({ read, click, set, stored, key, saveSettin
                 scroll: body.scrollTop, closeBottom: document.querySelector('#dismissTaxDetail').getBoundingClientRect().bottom,
                 amount: document.querySelector('.tax-detail-amount').textContent };
         })()`);
-        assert.equal(layout.amount, zero.amount);
+        assert.equal(layout.amount, updated.amount);
         assert.ok(layout.left >= -1 && layout.right <= width + 1 && layout.top >= -1 && layout.bottom <= 845, `Tax window out of bounds at ${width}px`);
         assert.ok(layout.overflow <= 1 && layout.bodyOverflow <= 1, `Tax window overflows at ${width}px`);
         assert.ok(layout.scroll > 0 && layout.closeBottom <= 844, 'Long details must scroll with Close accessible');

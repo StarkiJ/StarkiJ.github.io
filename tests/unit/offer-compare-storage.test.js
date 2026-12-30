@@ -54,11 +54,12 @@ test("unavailable storage reports failure while view preferences remain optional
 
 test("import validates size, schema and content without mutating stored data", async () => {
     const { storage } = fixture();
-    await assert.rejects(storage.readImport({ size: 2097153, text: assert.fail }), /2 MB/);
-    await assert.rejects(storage.readImport({ size: 4, text: async () => "null" }), /offers/);
-    await assert.rejects(storage.readImport({ size: 1, text: async () => "{" }), SyntaxError);
-    await assert.rejects(storage.readImport({ size: 20, text: async () => JSON.stringify({ ...example, version: 999 }) }), /版本/);
-    const imported = await storage.readImport({ size: 100, text: async () => JSON.stringify(example) });
+    await assert.rejects(storage.readImport({ size: 2 * 1024 * 1024 + 1, text: assert.fail }), /2 MB/);
+    await assert.rejects(storage.readImport(new Blob(["null"])), /offers/);
+    await assert.rejects(storage.readImport(new Blob(["{"])), SyntaxError);
+    const future = { ...example, version: core.VERSION + 1 };
+    await assert.rejects(storage.readImport(new Blob([JSON.stringify(future)])), /版本/);
+    const imported = await storage.readImport(new Blob([JSON.stringify(example)]));
     assert.deepEqual(imported, core.parseState(example).state);
     assert.equal(storage.load().state, null);
 });

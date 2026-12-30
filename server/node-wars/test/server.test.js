@@ -292,7 +292,7 @@ test("HTTP serves the manifest only, preserves invitation URLs, checks WebSocket
     assert.equal(lan, solo);
     assert.match(lan, /src="\.\/src\/ui\/game\.js"/);
     assert.match(await (await fetch(url + "/games/node-wars/lobby.html")).text(), /id="lobby"/);
-    for (const path of ["/tools/offer-compare/data/private.json", "/.git/config", "/server/node-wars/launch.js"]) {
+    for (const path of ["/tools/offer-compare/data/examples.json", "/.git/config", "/server/node-wars/launch.js"]) {
         assert.equal((await fetch(url + path)).status, 404);
     }
     const socket = new WebSocket(url.replace("http:", "ws:") + "/ws", { origin: "https://example.org" });

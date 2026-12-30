@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import core from "../../start/core.js";
 import { evaluate, waitFor } from "./helpers/harness.mjs";
-import { captureDownload } from "./helpers/probes.mjs";
+import { downloadJson } from "./helpers/probes.mjs";
 
 async function fittedColumns(client, preferred, size) {
     const width = await evaluate(client, "document.querySelector('#shortcuts').getBoundingClientRect().width");
@@ -69,7 +69,7 @@ async function dragItem(client, from, to, selector = ".site-link .icon") {
 }
 
 async function checkTouchShortcuts(client, js, names) {
-    const { click } = settingsActions(js);
+    const { click } = settingsActions(client);
     const pencils = visible => waitFor(client, `[...document.querySelectorAll('.edit-site')].every(el =>
         el.checkVisibility({ opacityProperty: true }) === ${visible})`, "Unexpected pencil visibility");
     await resize(client, 320, 560);
@@ -234,17 +234,18 @@ async function checkSearchHeight(js, expected) {
     return bar.height;
 }
 
-function settingsActions(js) {
+function settingsActions(client) {
+    const js = expression => evaluate(client, expression);
     return {
         click: (...selectors) => js(`${JSON.stringify(selectors)}.forEach(selector => document.querySelector(selector).click())`),
         saved: () => js("JSON.parse(localStorage.getItem(StartCore.storageKeys.settings))"),
         restore: text => js(`(${importConfig})(${JSON.stringify(text)})`),
-        download: () => js(`(${captureDownload})('#export')`)
+        download: () => downloadJson(client, "起始页配置")
     };
 }
 
 async function checkSettings(client, js, names) {
-    const { click, saved, restore, download } = settingsActions(js);
+    const { click, saved, restore, download } = settingsActions(client);
     const visibleFields = () => js(`Object.fromEntries(Array.from(document.querySelectorAll('#layout input[type=range]'))
         .filter(input => input.getClientRects().length)
         .map(input => [input.name, input.valueAsNumber]))`);
@@ -302,7 +303,7 @@ async function checkSettings(client, js, names) {
     assert.equal(await js("document.querySelector('h1').hidden"), true);
     assert.equal(await js("document.querySelector('#label-size').parentElement.querySelectorAll('input:disabled').length"), 2);
     assert.deepEqual(await saved(), original);
-    assert.deepEqual(JSON.parse((await download()).text).layout, original.layout);
+    assert.deepEqual(JSON.parse(await download()).layout, original.layout);
     await click("#preview");
     assert.equal(await js("document.querySelector('#layout').getClientRects().length"), 0);
     await click("#preview", "#save-settings");
@@ -310,15 +311,14 @@ async function checkSettings(client, js, names) {
     const afterSave = await saved();
     await click("#settings");
     const backup = await download();
-    assert.match(backup.name, /^起始页-\d{4}-\d{2}-\d{2}\.json$/);
-    assert.ok(!backup.text.includes("don't export"));
-    const data = JSON.parse(backup.text);
+    assert.ok(!backup.includes("don't export"));
+    const data = JSON.parse(backup);
     assert.deepEqual(data.layout, { ...original.layout, height: 86, mobileHeight: 48, mobileColumns: 2, size: 56, mobileSize: 44,
         labelSize: 18, mobileLabelSize: 15, showNames: false, showTitle: false });
     assert.deepEqual(data.engines.map(item => item.alias), ["ex", "bi", "", ""]);
 
     // An unchanged import should close without a save prompt.
-    await restore(backup.text);
+    await restore(backup);
     await click("#manager .close");
     assert.equal(await js("document.querySelector('dialog[open]')"), null);
     await click("#settings");
@@ -356,7 +356,7 @@ async function checkSettings(client, js, names) {
     const reset = await saved();
     assert.deepEqual(reset.layout, { ...original.layout, height: 86, size: 56, labelSize: 18 });
     await click("#settings");
-    assert.match(await restore(backup.text), /预览/);
+    assert.match(await restore(backup), /预览/);
     assert.deepEqual(await saved(), reset);
     assert.equal(await js("document.querySelector('h1').hidden && document.querySelector('#shortcuts').classList.contains('icons-only')"), true);
     await click("#save-settings");
@@ -414,7 +414,7 @@ async function checkShortcutEditor(client, js) {
 }
 
 async function checkResponsiveGrid(client, js, reload) {
-    const { click, restore, download } = settingsActions(js);
+    const { click, restore, download } = settingsActions(client);
     await click("#settings", "#reset-layout");
     const largest = await setNumber(js, "icon-size", 9999);
     const { mobileColumns } = core.defaultLayout;
@@ -449,7 +449,7 @@ async function checkResponsiveGrid(client, js, reload) {
     await resize(client, 320, 650);
     await checkShortcutGrid(client, mobileColumns, 64);
     await click("#settings");
-    const backup = JSON.parse((await download()).text);
+    const backup = JSON.parse(await download());
     assert.equal(backup.layout.columns, preferred);
     Object.assign(backup.layout, {
         width: 1500, height: 168, mobileHeight: 144, size: 400, columns: 3, labelSize: 60,
@@ -483,7 +483,7 @@ async function checkResponsiveGrid(client, js, reload) {
     await click("[name=showTitle]");
     await checkSearchHeight(js, backup.layout.height);
     await click("#save-settings", "#settings");
-    assert.deepEqual(JSON.parse((await download()).text).layout, { ...backup.layout, showTitle: false });
+    assert.deepEqual(JSON.parse(await download()).layout, { ...backup.layout, showTitle: false });
     await resize(client, 1100, 800);
     await waitFor(client, `document.querySelector('.site-link .icon').offsetWidth === ${backup.layout.size}`,
         "Height-only resize did not restore icons");
@@ -662,7 +662,7 @@ export async function runStartPage(client, visit) {
         assert.equal(await js("document.querySelector('#site-editor').hidden"), true);
         assert.deepEqual(await names(), ["测试", "无图"]);
         await resize(client, 320, 650);
-        const { click } = settingsActions(js);
+        const { click } = settingsActions(client);
         await click("#settings", "#manage-shortcuts");
         await waitFor(client, "!document.querySelector('#finish-shortcuts').hidden", "Shortcut management did not open");
         await withTouch(client, async drag => {

@@ -9,7 +9,7 @@
     // Check dependencies before reading their exports or initializing controls.
     if (!core || !model || !selectors || !ui || !window.OfferCompareHousingFundPolicy ||
             !window.OfferCompareEditor || !window.OfferCompareOrder ||
-            !window.OfferCompareTaxView || !window.OfferCompareStorage || !window.downloadBlob ||
+            !window.OfferCompareTaxView || !window.OfferCompareStorage || !window.downloadJsonBackup ||
             !window.OfferCompareComparisonView || !window.OfferCompareSettingsView) {
         var application = document.getElementById("offerComparator");
         application.setAttribute("aria-busy", "false");
@@ -31,11 +31,7 @@
     };
     var state;
     var latestCalculation;
-    var seedState;
-    var seedSource = { kind: "empty", label: "空白数据", file: "" };
-    var seedWarnings = [];
-    var storageWarning = "";
-    var activeDataOrigin = "source";
+    var seed;
     var applicationReady = false;
     var offerMode = "";
     var modeTrigger = null;
@@ -265,66 +261,20 @@
         return true;
     }
 
-    function updateDataSourceLabel() {
-        var label = activeDataOrigin === "browser" ? "浏览器数据" : seedSource.label;
-        var offerCount = seedState && Array.isArray(seedState.offers)
-            ? seedState.offers.length
-            : 0;
-        var hasSourceData = seedSource.kind !== "empty";
-        var resetLabel;
-        var resetDescription;
-
-        elements.dataSourceLabel.textContent = label;
-        elements.dataSourceLabel.dataset.source = activeDataOrigin === "browser"
-            ? "browser"
-            : seedSource.kind;
-        elements.dataSourceLabel.title = activeDataOrigin === "browser"
-            ? "当前使用浏览器自动保存；重置目标为本次打开页面时载入的“" +
-                seedSource.label + "”。"
-            : "当前使用“" + seedSource.label + "”。";
-
-        if (!hasSourceData) {
-            resetLabel = "清空数据";
-            resetDescription =
-                "删除当前浏览器保存的全部 Offer 和计算设置。当前没有可恢复的 JSON 来源；操作后 Offer 列表为空，计算设置恢复默认值。";
-        } else {
-            resetLabel = seedSource.kind === "private"
-                ? "重置为私有数据"
-                : seedSource.kind === "example"
-                    ? "重置为示例数据"
-                    : "重置数据";
-            resetDescription =
-                "删除当前浏览器保存的全部 Offer 和计算设置，恢复为本次打开页面时载入的“" +
-                seedSource.label + "”快照（" + offerCount +
-                " 个 Offer）；不会重新读取或修改 JSON 文件。";
-        }
-
-        elements.resetOffersButton.textContent = resetLabel;
-        elements.resetOffersButton.title = resetDescription;
-        elements.resetOffersButton.disabled = false;
-        if (offerMode) { elements.resetOffersButton.disabled = true; }
+    function resetDescription() {
+        return seed.source.kind === "example"
+            ? "删除当前浏览器保存的全部 Offer 和计算设置，恢复本次载入的示例数据（" + seed.state.offers.length + " 个 Offer）。"
+            : "删除当前浏览器保存的全部 Offer 和计算设置。示例不可用，清空后列表为空，计算设置恢复默认值。";
     }
 
-    function initialSaveStatus(hasStoredState) {
-        var storageWarningText = storageWarning ? storageWarning + " " : "";
-        var warningText;
-
-        if (hasStoredState) {
-            return storageWarningText +
-                "已载入此浏览器的自动保存；更改不会写回 JSON 或上传到 GitHub。";
-        }
-        warningText = storageWarningText || (
-            seedSource.kind === "empty" && seedWarnings.length
-                ? seedWarnings[0] + " "
-                : ""
-        );
-        if (seedSource.kind === "private") {
-            return warningText + "已从本机私有 JSON 载入；网页更改只会自动保存到此浏览器。";
-        }
-        if (seedSource.kind === "example") {
-            return warningText + "未载入本机私有 JSON，正在使用脱敏示例；更改只保存在此浏览器。";
-        }
-        return warningText + "数据文件不可用，已使用空白数据；更改只保存在此浏览器。";
+    function updateDataSourceLabel(usingBrowser) {
+        elements.dataSourceLabel.textContent = usingBrowser ? "浏览器数据" : seed.source.label;
+        elements.dataSourceLabel.dataset.source = usingBrowser ? "browser" : seed.source.kind;
+        elements.dataSourceLabel.title = usingBrowser
+            ? "当前使用浏览器存档，重置后将使用" + seed.source.label + "。"
+            : "当前使用" + seed.source.label + "。";
+        elements.resetOffersButton.textContent = seed.source.kind === "example" ? "重置为示例数据" : "清空数据";
+        elements.resetOffersButton.title = resetDescription();
     }
 
     function saveStateSoon(immediate) {
@@ -336,8 +286,7 @@
             return;
         }
 
-        activeDataOrigin = "browser";
-        updateDataSourceLabel();
+        updateDataSourceLabel(true);
         storage.save(latestCalculation.state, immediate, function () {
             elements.saveStatus.textContent = "已保存到当前浏览器。";
         }, function () {
@@ -521,35 +470,20 @@
     }
 
     function resetOffers() {
-        var offerCount = seedState && Array.isArray(seedState.offers)
-            ? seedState.offers.length
-            : 0;
-        var hasSourceData = seedSource.kind !== "empty";
-        var confirmMessage = !hasSourceData
-            ? "这会删除当前浏览器保存的全部 Offer 和计算设置。当前没有可恢复的 JSON 来源；操作后 Offer 列表为空，计算设置恢复默认值。确定清空吗？"
-            : "这会删除当前浏览器保存的全部 Offer 和计算设置，并恢复为本次打开页面时载入的“" +
-                seedSource.label + "”快照（" + offerCount +
-                " 个 Offer）。不会重新读取或修改 JSON 文件。确定重置吗？";
-        var storageCleared = true;
-        var statusText;
-
-        if (!window.confirm(confirmMessage)) {
+        var hasExample = seed.source.kind === "example";
+        if (!window.confirm("这会" + resetDescription() + (hasExample ? "确定重置吗？" : "确定清空吗？"))) {
             return;
         }
-        storageCleared = storage.clear();
-        state = clone(seedState);
-        latestCalculation = null;
-        activeDataOrigin = "source";
-        updateDataSourceLabel();
+        var storageCleared = storage.clear();
+        state = clone(seed.state);
+        updateDataSourceLabel(false);
         renderSettings();
         commitStateAndRefresh({ save: false });
-        statusText = !hasSourceData
-            ? "当前页面已清空 Offer，计算设置已恢复默认值；后续更改仍只会保存在当前浏览器。"
-            : "当前页面已重置为本次打开页面时载入的“" + seedSource.label +
-                "”快照（" + offerCount +
-                " 个 Offer）；后续更改仍只会保存在当前浏览器。";
+        var statusText = hasExample
+            ? "已恢复示例数据（" + seed.state.offers.length + " 个 Offer）。"
+            : "已清空 Offer，计算设置已恢复默认值。";
         if (!storageCleared) {
-            statusText += " 但浏览器自动保存未能清除，刷新后旧数据可能重新出现。";
+            statusText += " 浏览器存档未能清除，刷新后旧数据可能重新出现。";
         }
         elements.saveStatus.textContent = statusText;
     }
@@ -665,46 +599,31 @@
         control.addEventListener("change", whenApplicationReady(handleHoursBasisChange));
     });
 
+    function emptySeed() {
+        return { state: core.createDefaultState(), source: { kind: "empty", label: "空白数据" } };
+    }
+
     async function initialize() {
-        var loaded;
-        var storedState;
-
-        if (dataLoader && typeof dataLoader.loadSeedState === "function") {
-            loaded = await dataLoader.loadSeedState(core);
-        } else {
-            loaded = {
-                state: core.createDefaultState(),
-                source: { kind: "empty", label: "空白数据", file: "" },
-                warnings: ["数据加载模块不可用。"]
-            };
-        }
-
-        seedState = clone(loaded.state);
-        seedSource = loaded.source;
-        seedWarnings = loaded.warnings.slice();
+        seed = dataLoader?.loadSeedState
+            ? await dataLoader.loadSeedState(core)
+            : { ...emptySeed(), warnings: ["数据加载模块不可用。"] };
         var stored = storage.load();
-        storageWarning = stored.warning;
-        storedState = stored.state;
-        state = storedState || clone(seedState);
-        latestCalculation = null;
-        activeDataOrigin = storedState ? "browser" : "source";
-
-        updateDataSourceLabel();
-        elements.saveStatus.textContent = initialSaveStatus(Boolean(storedState));
+        state = stored.state || clone(seed.state);
+        updateDataSourceLabel(Boolean(stored.state));
+        var warning = stored.warning || seed.warnings[0];
+        elements.saveStatus.textContent = stored.state
+            ? "已载入此浏览器的自动存档。"
+            : (warning ? warning + " " : "") + "正在使用" + seed.source.label + "。更改只保存在此浏览器。";
         renderSettings();
         commitStateAndRefresh({ save: false });
     }
 
     initialize().then(finishInitialization, function (error) {
         try {
-            seedState = core.createDefaultState();
-            state = clone(seedState);
-            latestCalculation = null;
-            seedSource = { kind: "empty", label: "空白数据", file: "" };
-            seedWarnings = ["初始化失败：" + error.message];
-            activeDataOrigin = "source";
-            updateDataSourceLabel();
-            elements.saveStatus.textContent = seedWarnings[0];
+            seed = emptySeed();
+            state = clone(seed.state);
+            updateDataSourceLabel(false);
+            elements.saveStatus.textContent = "初始化失败：" + error.message;
             renderSettings();
             commitStateAndRefresh({ save: false });
         } finally {

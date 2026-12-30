@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { evaluate, startSiteBrowser, waitFor } from "./helpers/harness.mjs";
-import { captureDownload } from "./helpers/probes.mjs";
+import { downloadJson } from "./helpers/probes.mjs";
 import { runNodeWars } from "./node-wars-flow.mjs";
 import { runStartPage } from "./start-flow.mjs";
 import { checkStartExtension } from "./start-extension.mjs";
@@ -98,10 +98,8 @@ try {
         document.querySelectorAll("#roster button").length
     ]`), ["true", "甲", "乙", "乙", "0", "甲", 1]);
 
-    const backup = await evaluate(client, `(${captureDownload})('#export')`);
-    assert.match(backup.name, /^亲属关系簿-\d{4}-\d{2}-\d{2}\.json$/);
-    assert.equal(backup.attached, false);
-    assert.deepEqual(JSON.parse(backup.text).people.map(person => person.name), ["甲", "乙"]);
+    const backup = JSON.parse(await downloadJson(client, "亲属关系"));
+    assert.deepEqual(backup.people.map(person => person.name), ["甲", "乙"]);
 
     await visit("/games/gobang/index.html", "typeof window.GobangAI === 'object' && document.querySelector('#gameStatus').textContent.length > 0");
     for (const difficulty of ["normal", "medium", "hard"]) {

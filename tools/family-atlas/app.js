@@ -673,8 +673,7 @@
     const destinationPicker = memberPicker("destination", selectRouteMember, { restoreOnBlur: true });
 
     el("export").onclick = () => {
-        const file = new Blob([damaged ? saved : JSON.stringify(data, null, 2)], { type: "application/json" });
-        downloadBlob(file, "亲属关系簿-" + new Date().toISOString().slice(0, 10) + ".json", 1000);
+        downloadJsonBackup("亲属关系", damaged ? saved : JSON.stringify(data, null, 2));
     };
     el("import").onclick = () => el("backup-file").click();
     el("backup-file").onchange = async event => {

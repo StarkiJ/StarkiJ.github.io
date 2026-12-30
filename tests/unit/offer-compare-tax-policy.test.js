@@ -2,7 +2,6 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { loadBrowserModule } = require("../helpers/offer-compare.js");
 var policy = require("../../tools/offer-compare/js/tax-policy.js");
 
 function assertBracketBoundaries(rule, label) {
@@ -34,72 +33,34 @@ function assertBracketBoundaries(rule, label) {
 }
 
 test("resolves verified years and applicable policies", () => {
-    assert.deepStrictEqual(
-        Object.keys(policy).sort(),
-        ["bracketFor", "resolve"],
-        "政策模块只应公开解析与税率档位查询入口"
-    );
+    const rules = policy.resolve(2026);
+    assert.equal(rules.version, 1);
+    assert.deepEqual(rules.verificationRange, { from: 2020, through: 2027 });
+    assert.deepEqual(rules.annualBonusSeparate.effectiveRange, { from: 2019, through: 2027 });
 
-    var verifiedFirst = policy.resolve(2020);
-    var verifiedLast = policy.resolve(2027);
-    assert.strictEqual(verifiedFirst.version, 1, "resolved policy should expose its rule version");
-    assert.deepStrictEqual(
-        verifiedFirst.verificationRange,
-        { from: 2020, through: 2027 },
-        "verified tax years should be explicit"
-    );
+    const { from, through } = rules.verificationRange;
+    for (const year of [from, through]) {
+        const rule = policy.resolve(year);
+        assert.equal(rule.verified, true);
+        assert.equal(rule.appliedYear, year);
+        assert.deepEqual(rule.warnings, []);
+    }
+    for (const [year, nearest] of [[from - 1, from], [through + 1, through]]) {
+        const rule = policy.resolve(year);
+        assert.equal(rule.verified, false);
+        assert.equal(rule.estimated, true);
+        assert.equal(rule.appliedYear, nearest);
+        assert.equal(rule.warnings[0].code, "tax_policy_year_unverified");
+        assert.match(rule.warnings[0].message, new RegExp(year + ".*" + nearest));
+    }
 
-    assert.strictEqual(verifiedFirst.verified, true, "2020 should be verified");
-    assert.strictEqual(verifiedFirst.appliedYear, 2020, "verified years should use themselves");
-    assert.strictEqual(verifiedLast.verified, true, "2027 should be verified");
-    assert.strictEqual(verifiedLast.appliedYear, 2027, "verified years should use themselves");
-    assert.deepStrictEqual(verifiedFirst.warnings, [], "verified years should not warn");
-    assert.strictEqual(
-        verifiedLast.annualBonusSeparate.available,
-        true,
-        "separate annual-bonus taxation should remain available through 2027"
-    );
-
-    var beforeVerified = policy.resolve(2019);
-    assert.strictEqual(beforeVerified.verified, false, "years before 2020 should be estimates");
-    assert.strictEqual(beforeVerified.estimated, true, "unverified years should be marked estimated");
-    assert.strictEqual(beforeVerified.appliedYear, 2020, "older years should use the nearest verified rules");
-    assert.strictEqual(
-        beforeVerified.warnings[0].code,
-        "tax_policy_year_unverified",
-        "older years should carry a stable warning code"
-    );
-
-    var beforeSeparatePolicy = policy.resolve(2018);
-    assert.strictEqual(
-        beforeSeparatePolicy.annualBonusSeparate.available,
-        false,
-        "separate annual-bonus taxation should not be available before its effective range"
-    );
-    assert.strictEqual(
-        beforeSeparatePolicy.annualBonusSeparate.effectiveForRequestedYear,
-        false,
-        "pre-policy years should be marked outside the policy effective range"
-    );
-
-    var afterVerified = policy.resolve(2028);
-    assert.strictEqual(afterVerified.verified, false, "years after 2027 should be estimates");
-    assert.strictEqual(afterVerified.appliedYear, 2027, "future years should use the latest verified rules");
-    assert.match(
-        afterVerified.warnings[0].message,
-        /2028 年超出已核验税务年份.*最近的 2027 年税率规则估算/,
-        "future-year warnings should identify both requested and applied years"
-    );
-    assert.strictEqual(
-        afterVerified.annualBonusSeparate.available,
-        false,
-        "separate annual-bonus taxation should not be available after 2027"
-    );
-    assert.strictEqual(
-        afterVerified.annualBonusSeparate.effectiveRange.through,
-        2027,
-        "the legal policy end year should be represented independently from verification"
-    );
+    const bonus = rules.annualBonusSeparate.effectiveRange;
+    for (const year of [bonus.from - 1, bonus.from, bonus.through, bonus.through + 1]) {
+        const expected = year === bonus.from || year === bonus.through;
+        const actual = policy.resolve(year).annualBonusSeparate;
+        assert.equal(actual.available, expected);
+        assert.equal(actual.effectiveForRequestedYear, expected);
+    }
 });
 
 test("keeps invalid tax years explicit", () => {
@@ -140,19 +101,5 @@ test("isolates resolved tax policies", () => {
         policy.resolve(2026).comprehensive.brackets[0].rate,
         0.03,
         "resolved policy data should not mutate module-level rules"
-    );
-});
-
-test("exposes the tax policy in the browser", () => {
-    const window = loadBrowserModule("tax-policy.js");
-    assert.strictEqual(
-        typeof window.OfferCompareTaxPolicy.resolve,
-        "function",
-        "the policy module should expose the same API in a browser"
-    );
-    assert.strictEqual(
-        window.OfferCompareTaxPolicy.resolve(2027).verified,
-        true,
-        "the browser policy API should resolve verified years"
     );
 });

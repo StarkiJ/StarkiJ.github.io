@@ -229,8 +229,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts) {
 
     byId("export").onclick = () => {
         try {
-            const blob = new Blob([core.exportBackup(settings)], { type: "application/json" });
-            downloadBlob(blob, "起始页-" + new Date().toISOString().slice(0, 10) + ".json", 1000);
+            downloadJsonBackup("起始页配置", core.exportBackup(settings));
             status.textContent = "已导出上次保存的配置。";
         } catch (err) {
             status.textContent = "导出失败。" + err.message;

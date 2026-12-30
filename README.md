@@ -6,13 +6,13 @@
 
 直接打开 [index.html](index.html) 即可浏览。若 `StarkiJ.notes` 与本仓库位于同一目录，页面还会加载本地笔记。
 
-如需让 Offer 对比自动加载 JSON，在项目根目录运行以下命令，然后打开[本地主页](http://127.0.0.1:8000/index.html)。
+如需在本地加载 Offer 公开示例，在项目根目录运行以下命令，然后打开[本地主页](http://127.0.0.1:8000/index.html)。
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-预览服务会提供 `private.json` 等 Git 忽略的文件，请保留 `--bind 127.0.0.1`。
+预览服务也能访问 Git 忽略的本地文件，请保留 `--bind 127.0.0.1`。
 
 ## 浏览器起始页
 

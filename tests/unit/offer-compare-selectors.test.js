@@ -86,21 +86,6 @@ function calculation(primaryHoursBasis) {
     };
 }
 
-test("exports the comparison selectors", () => {
-    assert.deepStrictEqual(
-        Object.keys(selectors).sort(),
-        [
-            "bestValues",
-            "createComparisonViews",
-            "findResultByOfferId",
-            "isBest",
-            "sortViews",
-            "summaryLeaders"
-        ],
-        "selectors 只应公开页面实际使用的单一入口"
-    );
-});
-
 test("maps calculation results to offers and the selected hours basis", () => {
     var canonicalCalculation = calculation("presence");
     var views = selectors.createComparisonViews(canonicalCalculation);
@@ -158,9 +143,9 @@ test("sorts views by metric or company without mutating inputs", () => {
     );
 
     var companyViews = [
-        { id: "department-b", company: "A", department: "B" },
-        { id: "company-b", company: "B", department: "A" },
-        { id: "department-a", company: "A", department: "A" }
+        { id: "department-b", company: "A", department: "B", afterTaxHourly: 120 },
+        { id: "company-b", company: "B", department: "A", afterTaxHourly: 100 },
+        { id: "department-a", company: "A", department: "A", afterTaxHourly: 140 }
     ];
     assert.deepStrictEqual(
         selectors.sortViews(
@@ -190,16 +175,10 @@ test("sorts views by metric or company without mutating inputs", () => {
         ["first", "second", "third"],
         "相同指标应保持原始顺序"
     );
-    assert.deepStrictEqual(
-        selectors.sortViews(
-            views,
-            "unknown",
-            "desc"
-        ).map(function (view) {
-            return view.id;
-        }),
-        ["second", "first"],
-        "未知排序字段应回退到税后时薪降序"
+    assert.deepEqual(
+        selectors.sortViews(companyViews, "unknown", "desc").map(view => view.id),
+        ["company-b", "department-b", "department-a"],
+        "未知排序字段应按公司和部门排序，保留指定的排序方向"
     );
 });
 
@@ -248,24 +227,6 @@ test("identifies best values and leaders, including empty lists", () => {
         annualTakeHomeCash: null,
         weeklyHours: null
     });
-});
-
-test("finds results by offer ID", () => {
-    const canonicalCalculation = calculation("presence");
-    assert.strictEqual(
-        selectors.findResultByOfferId(canonicalCalculation, "second"),
-        canonicalCalculation.results[1]
-    );
-    assert.strictEqual(
-        selectors.findResultByOfferId(canonicalCalculation.results, "first"),
-        null,
-        "不应再兼容脱离 state 的 results 数组"
-    );
-    assert.strictEqual(
-        selectors.findResultByOfferId(canonicalCalculation, "missing"),
-        null
-    );
-    assert.strictEqual(selectors.findResultByOfferId(null, "missing"), null);
 });
 
 test("restores saved order after a metric sort", () => {

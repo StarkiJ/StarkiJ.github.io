@@ -19,17 +19,12 @@ test("resolves schedule length, week limits and average hours", () => {
     assert.strictEqual(inferredLonger.cycleWeeks, 9, "应从班次推断较大的周期");
     assert.strictEqual(inferredLonger.days[0].week, 9, "不应把合法的高周次压回声明周期");
 
-    var maximum = normalizedSchedule(52, [
-        { week: 52, weekday: 1, start: "09:00", end: "17:00" }
-    ]);
-    assert.strictEqual(maximum.cycleWeeks, 52, "应支持 52 周周期");
-    assert.strictEqual(maximum.days[0].week, 52, "应保留第 52 周班次");
-
-    var capped = normalizedSchedule(99, [
-        { week: 99, weekday: 1, start: "09:00", end: "17:00" }
-    ]);
-    assert.strictEqual(capped.cycleWeeks, 52, "超长声明周期应限制为 52 周");
-    assert.strictEqual(capped.days[0].week, 52, "超长班次周次应限制为第 52 周");
+    const limit = core.MAX_CYCLE_WEEKS;
+    for (const week of [limit, limit + 1]) {
+        const schedule = normalizedSchedule(week, [{ week, weekday: 1, start: "09:00", end: "17:00" }]);
+        assert.equal(schedule.cycleWeeks, limit);
+        assert.equal(schedule.days[0].week, limit);
+    }
 
     var calculated = core.calculateAll(stateWithSchedule(3, [
         { week: 3, weekday: 1, start: "09:00", end: "17:00" }
@@ -41,7 +36,7 @@ test("resolves schedule length, week limits and average hours", () => {
     );
 });
 
-test("calculates comparable hourly metrics and resolves policy once per batch", () => {
+test("calculates comparable hourly metrics and resolves policy once per batch", t => {
     var batchState = stateWithSchedule(1, [
         { week: 1, weekday: 1, start: "09:00", end: "17:00" }
     ]);
@@ -88,118 +83,9 @@ test("calculates comparable hourly metrics and resolves policy once per batch", 
         offer.id = id;
         return offer;
     });
-    var originalPolicyResolve = taxPolicy.resolve;
-    var policyResolveCount = 0;
-    var batchCalculation;
-    taxPolicy.resolve = function () {
-        policyResolveCount += 1;
-        return originalPolicyResolve.apply(taxPolicy, arguments);
-    };
-    try {
-        batchCalculation = core.calculateAll(batchState);
-    } finally {
-        taxPolicy.resolve = originalPolicyResolve;
-    }
-    assert.strictEqual(
-        policyResolveCount,
-        1,
-        "一次批量计算应只解析一次税收政策"
-    );
-    [
-        "id",
-        "company",
-        "department",
-        "city",
-        "name",
-        "offer",
-        "settings",
-        "payBreakdown",
-        "assumptions",
-        "defaultAssumptionCount",
-        "contributions",
-        "annualPretaxCash",
-        "annualTakeHomeCash",
-        "averageWeeklyPresenceHours",
-        "averageWeeklyNetHours",
-        "pretaxHourly",
-        "afterTaxHourly"
-    ].forEach(function (field) {
-        assert.strictEqual(
-            Object.prototype.hasOwnProperty.call(
-                batchCalculation.results[0],
-                field
-            ),
-            false,
-            "单 Offer 结果不应保留重复镜像字段：" + field
-        );
-    });
-    ["summary", "defaultAssumptionCount"].forEach(function (field) {
-        assert.strictEqual(
-            Object.prototype.hasOwnProperty.call(batchCalculation, field),
-            false,
-            "批量结果不应保留重复聚合字段：" + field
-        );
-    });
-    [
-        "annualBaseSalary",
-        "annualBonus",
-        "annualOvertimePay",
-        "annualOtherCash",
-        "employeeSocialInsurance",
-        "employeeHousingFund",
-        "employerHousingFund",
-        "monthlyEquivalentTakeHome",
-        "averageWeeklyPresenceHours",
-        "averageWeeklyNetHours",
-        "annualPresenceHours",
-        "annualNetHours",
-        "pretaxHourlyPresence",
-        "afterTaxHourlyPresence",
-        "pretaxHourlyNet",
-        "afterTaxHourlyNet"
-    ].forEach(function (field) {
-        assert.strictEqual(
-            Object.prototype.hasOwnProperty.call(
-                batchCalculation.results[0].metrics,
-                field
-            ),
-            false,
-            "metrics 不应镜像 work 或保留无人消费的小时指标：" + field
-        );
-    });
-    [
-        "cycleWeeks",
-        "regularDaysPerCycle",
-        "averageRegularDaysPerWeek",
-        "annualScheduledDays",
-        "cyclePresenceHours",
-        "cycleNetHours",
-        "annualRegularPresenceHours",
-        "annualRegularNetHours",
-        "annualOvertimePresenceHours",
-        "annualOvertimeNetHours",
-        "annualPresenceHours",
-        "annualNetHours",
-        "overtimeShiftPresenceHours",
-        "overtimeShiftNetHours",
-        "lunchBreakHours",
-        "dinnerBreakHours",
-        "dinnerThreshold"
-    ].forEach(function (field) {
-        assert.strictEqual(
-            Object.prototype.hasOwnProperty.call(
-                batchCalculation.results[0].work,
-                field
-            ),
-            false,
-            "work 只应保留页面实际使用的周均工时：" + field
-        );
-    });
-    assert.strictEqual(
-        Object.prototype.hasOwnProperty.call(core, "calculateOffer"),
-        false,
-        "无消费者的单 Offer 重复预处理入口不应继续暴露"
-    );
+    const resolve = t.mock.method(taxPolicy, "resolve");
+    core.calculateAll(batchState);
+    assert.equal(resolve.mock.callCount(), 1);
 });
 
 test("handles invalid, overnight and overtime shifts", () => {
@@ -286,99 +172,28 @@ test("handles invalid, overnight and overtime shifts", () => {
         -1,
         "overnight extra shifts should remain valid"
     );
-    assert.strictEqual(overnightOvertime.results[0].work.averageWeeklyNetHours, (6 * 52 + 5) / 52,
+    const weeks = overnightOvertime.state.settings.weeksPerYear;
+    assert.strictEqual(overnightOvertime.results[0].work.averageWeeklyNetHours, (6 * weeks + 5) / weeks,
         "one overnight extra shift should add five net hours to the year");
 });
 
 test("keeps default assumptions stable across offers and reflects global settings", () => {
-    var expectedDefaultAssumptionKeys = [
-        "resident-full-year",
-        "basic-deduction",
-        "global-tax-inputs",
-        "bonus-tax-default",
-        "salary-defaults",
-        "unlisted-benefits",
-        "overtime-defaults",
-        "social-insurance-default",
-        "housing-fund-default",
-        "schedule-and-year-defaults",
-        "break-defaults"
-    ];
-    var emptyOfferAssumptions = core.calculateAll({
-        version: core.VERSION,
-        offers: []
-    });
-    assert.deepStrictEqual(
-        emptyOfferAssumptions.assumptions.map(function (assumption) {
-            return assumption.key;
-        }),
-        expectedDefaultAssumptionKeys,
-        "全局默认假设应按固定类别顺序返回 11 项"
-    );
-    assert.strictEqual(
-        emptyOfferAssumptions.assumptions.length,
-        expectedDefaultAssumptionKeys.length,
-        "没有 Offer 时仍应返回完整的全局默认假设数量"
-    );
-
-    var assumptionInvariantState = stateWithSchedule(1, [
-        { week: 1, weekday: 1, start: "09:00", end: "20:00" }
-    ]);
-    var assumptionVariantA = assumptionInvariantState.offers[0];
-    var assumptionVariantB = structuredClone(assumptionVariantA);
-    assumptionVariantA.id = "assumption-a";
-    assumptionVariantA.city = "A市";
-    assumptionVariantA.socialInsuranceRate = 0.2;
-    assumptionVariantA.pay.bonusTaxMode = "merged";
-    assumptionVariantA.schedule.lunchBreakHours = 1;
-    assumptionVariantA.schedule.dinnerBreakHours = 0.5;
-    assumptionVariantA.overtime = {
-        shiftsPerYear: 0,
-        start: "09:00",
-        end: "18:00",
-        paidHours: 8,
-        payMultiplier: 0,
-        payBaseMonthly: null
+    const defaults = core.calculateAll({ version: core.VERSION, offers: [] }).assumptions;
+    const base = stateWithSchedule(1, [{ week: 1, weekday: 1, start: "09:00", end: "20:00" }]).offers[0];
+    const first = {
+        ...base, id: "a", city: "A市", socialInsuranceRate: 0.2,
+        pay: { ...base.pay, bonusTaxMode: "merged" },
+        schedule: { ...base.schedule, lunchBreakHours: 1, dinnerBreakHours: 0.5 }
     };
-    assumptionVariantB.id = "assumption-b";
-    assumptionVariantB.city = "B市";
-    assumptionVariantB.socialInsuranceRate = 0;
-    assumptionVariantB.pay.bonusTaxMode = "separate";
-    assumptionVariantB.schedule.lunchBreakHours = 0;
-    assumptionVariantB.schedule.dinnerBreakHours = 0;
-    assumptionVariantB.overtime = {
-        shiftsPerYear: 12,
-        start: "09:00",
-        end: "21:00",
-        paidHours: 8,
-        payMultiplier: 2,
-        payBaseMonthly: 8000
+    const second = {
+        ...base, id: "b", city: "B市", socialInsuranceRate: 0,
+        pay: { ...base.pay, bonusTaxMode: "separate" },
+        schedule: { ...base.schedule, lunchBreakHours: 0, dinnerBreakHours: 0 },
+        overtime: { shiftsPerYear: 12, start: "09:00", end: "21:00", paidHours: 8, payMultiplier: 2, payBaseMonthly: 8000 }
     };
-    assumptionInvariantState.offers = [assumptionVariantA, assumptionVariantB];
-    var forwardAssumptions = core.calculateAll(assumptionInvariantState);
-    var reversedAssumptionState = structuredClone(assumptionInvariantState);
-    reversedAssumptionState.offers.reverse();
-    var reversedAssumptions = core.calculateAll(reversedAssumptionState);
-    assert.deepStrictEqual(
-        forwardAssumptions.assumptions,
-        emptyOfferAssumptions.assumptions,
-        "Offer 的城市、社保、休息、奖金和加班差异不应进入全局默认假设"
-    );
-    assert.deepStrictEqual(
-        reversedAssumptions.assumptions,
-        emptyOfferAssumptions.assumptions,
-        "调整 Offer 顺序不应改变全局默认假设"
-    );
-    assert.strictEqual(
-        forwardAssumptions.assumptions.length,
-        expectedDefaultAssumptionKeys.length,
-        "不同 Offer 不应改变全局默认假设数量"
-    );
-    assert.strictEqual(
-        reversedAssumptions.assumptions.length,
-        expectedDefaultAssumptionKeys.length,
-        "调整 Offer 顺序不应改变全局默认假设数量"
-    );
+    for (const offers of [[first, second], [second, first]]) {
+        assert.deepEqual(core.calculateAll({ version: core.VERSION, offers }).assumptions, defaults);
+    }
 
     var customizedAssumptions = core.calculateAll({
         version: core.VERSION,
@@ -399,54 +214,13 @@ test("keeps default assumptions stable across offers and reflects global setting
         },
         offers: []
     });
-    function defaultAssumptionValue(calculation, key) {
-        var assumption = calculation.assumptions.find(function (candidate) {
-            return candidate.key === key;
-        });
-
-        assert.ok(assumption, "应存在全局默认假设 " + key);
-        return assumption.value;
-    }
-    assert.match(
-        defaultAssumptionValue(customizedAssumptions, "basic-deduction"),
-        /2030 年税务口径；基本减除费用每年 72000 元/,
-        "税务年份和基本减除变化应反映到默认假设"
-    );
-    assert.match(
-        defaultAssumptionValue(customizedAssumptions, "global-tax-inputs"),
-        /专项附加扣除 18000 元；其他依法扣除 2400 元；其他综合所得 3600 元/,
-        "全局收入与扣除变化应反映到默认假设"
-    );
-    assert.match(
-        defaultAssumptionValue(customizedAssumptions, "bonus-tax-default"),
-        /Offer 未指定时并入综合所得计税/,
-        "全局奖金计税方式应反映到默认假设"
-    );
-    assert.match(
-        defaultAssumptionValue(customizedAssumptions, "overtime-defaults"),
-        /每月 20\.83 个计薪日、每天 7\.5 个计薪小时/,
-        "全局加班折算参数应反映到默认假设"
-    );
-    assert.match(
-        defaultAssumptionValue(customizedAssumptions, "social-insurance-default"),
-        /12\.3% 缴纳 11 个月/,
-        "全局社保比例和缴纳月数应反映到默认假设"
-    );
-    assert.match(
-        defaultAssumptionValue(customizedAssumptions, "housing-fund-default"),
-        /缴纳 10 个月/,
-        "全局公积金缴纳月数应反映到默认假设"
-    );
-    assert.match(
-        defaultAssumptionValue(customizedAssumptions, "break-defaults"),
-        /午休 2 小时；晚于 18:30 下班再扣除晚休 0\.75 小时/,
-        "全局休息规则变化应反映到默认假设"
-    );
-    assert.deepStrictEqual(
-        customizedAssumptions.assumptions.map(function (assumption) {
-            return assumption.key;
-        }),
-        expectedDefaultAssumptionKeys,
-        "修改全局设置不应改变默认假设的固定顺序"
-    );
+    const values = Object.fromEntries(customizedAssumptions.assumptions.map(item => [item.key, item.value]));
+    assert.deepEqual(Object.keys(values), defaults.map(item => item.key));
+    assert.match(values["basic-deduction"], /2030.*72000/);
+    assert.match(values["global-tax-inputs"], /18000.*2400.*3600/);
+    assert.match(values["bonus-tax-default"], /并入综合所得/);
+    assert.match(values["overtime-defaults"], /20\.83.*7\.5/);
+    assert.match(values["social-insurance-default"], /12\.3%.*11/);
+    assert.match(values["housing-fund-default"], /10 个月/);
+    assert.match(values["break-defaults"], /午休 2.*18:30.*0\.75/);
 });

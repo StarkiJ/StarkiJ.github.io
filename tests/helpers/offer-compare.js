@@ -1,7 +1,5 @@
 "use strict";
 
-const fs = require("node:fs");
-const vm = require("node:vm");
 const core = require("../../tools/offer-compare/js/core.js");
 
 function stateWithSchedule(cycleWeeks, days) {
@@ -39,11 +37,4 @@ function issueCodes(issues) {
     });
 }
 
-function loadBrowserModule(file) {
-    const window = { OfferCompareDomain: require("../../tools/offer-compare/js/domain.js") };
-    const source = fs.readFileSync(require.resolve("../../tools/offer-compare/js/" + file), "utf8");
-    vm.runInNewContext(source, { window }, { filename: file });
-    return window;
-}
-
-module.exports = { stateWithSchedule, normalizedState, normalizedSchedule, issueCodes, loadBrowserModule };
+module.exports = { stateWithSchedule, normalizedState, normalizedSchedule, issueCodes };

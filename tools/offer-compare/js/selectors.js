@@ -254,21 +254,6 @@
         return leaders;
     }
 
-    function findResultByOfferId(calculation, offerId) {
-        var state = calculation && calculation.state;
-        var results = calculation && calculation.results;
-        var index;
-
-        if (!state || !Array.isArray(state.offers) ||
-                !Array.isArray(results)) {
-            return null;
-        }
-        index = state.offers.findIndex(function (offer) {
-            return offer && offer.id === offerId;
-        });
-        return index >= 0 ? results[index] || null : null;
-    }
-
     function isBest(value, best, epsilon) {
         var tolerance = Number.isFinite(epsilon) && epsilon >= 0
             ? epsilon
@@ -284,7 +269,6 @@
         sortViews: sortViews,
         bestValues: bestValues,
         summaryLeaders: summaryLeaders,
-        findResultByOfferId: findResultByOfferId,
         isBest: isBest
     };
 }));

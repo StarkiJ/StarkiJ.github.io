@@ -6,7 +6,7 @@ test("site discovery separates public entries, standalone pages and local files"
     const { workspace, isSitePage, isOwnedPage, isLocalFile, publicUrl } = await import("../../scripts/lib/site.mjs");
     for (const name of [
         "docs/Interview/demo.html", "start/data/custom.json",
-        "tools/family-atlas/data/local/index.html", "tools/offer-compare/data/private.json",
+        "tools/family-atlas/data/local/index.html",
         "tools/offer-compare/data/backup.json", "tools/offer-compare/data/local/examples.json",
         "notes/index.html", "content/notes/a.js", "StarkiJ.notes/index.html"
     ]) {

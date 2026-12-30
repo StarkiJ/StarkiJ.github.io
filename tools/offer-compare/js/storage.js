@@ -88,8 +88,7 @@
         }
 
         function download(state) {
-            const blob = new Blob([core.stringifyState(state)], { type: "application/json;charset=utf-8" });
-            root.downloadBlob(blob, "private.json");
+            root.downloadJsonBackup("Offer信息", core.stringifyState(state));
         }
 
         return { load, loadView, saveView, cancelPending, save, clear, readImport, download };
