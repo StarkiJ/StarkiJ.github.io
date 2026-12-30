@@ -1,34 +1,55 @@
 // Touch starts on a dedicated handle so the rest of the list stays scrollable.
-function enableSorting(container, { row, handle, touch, move, vertical = false }) {
+function enableSorting(container, { row, handle, touch, move, longPress, vertical = false }) {
     let drag;
     let frame;
     let suppressClick = false;
 
     function finish(commit) {
         if (!drag) return;
-        const { trigger, item, target, pointerId, active } = drag;
+        const { trigger, item, target, pointerId, active, held, timer } = drag;
         drag = null;
+        clearTimeout(timer);
         cancelAnimationFrame(frame);
         if (trigger.hasPointerCapture(pointerId)) trigger.releasePointerCapture(pointerId);
+        suppressClick = held || active;
         if (!active) return;
         item.style.removeProperty("transform");
         item.classList.remove("dragging");
         target?.classList.remove("drop");
-        suppressClick = true;
         if (!commit || !target) return;
         const items = Array.from(container.children);
         move(items.indexOf(item), items.indexOf(target));
     }
 
     container.addEventListener("pointerdown", event => {
-        if (!event.isPrimary || event.button !== 0) return;
+        if (event.button !== 0) return;
+        // A second contact cancels the current hold or drag.
+        finish(false);
+        if (!event.isPrimary) return;
         suppressClick = false;
         const trigger = event.target.closest(handle);
-        if (!trigger || (event.pointerType === "touch" && !event.target.closest(touch))) return;
+        const touching = event.pointerType === "touch";
+        const wait = touching && longPress && !container.classList.contains("managing");
+        if (!trigger || (touching && !wait && !event.target.closest(touch))) return;
         drag = { trigger, item: trigger.closest(row), pointerId: event.pointerId, x: event.clientX, y: event.clientY,
             scroll: container.scrollTop, limit: container.scrollHeight - container.clientHeight };
         trigger.setPointerCapture(event.pointerId);
+        if (wait) {
+            drag.timer = setTimeout(() => {
+                drag.timer = null;
+                drag.held = true;
+                longPress();
+            }, 450);
+        }
     });
+
+    if (longPress) {
+        // touch-action is fixed at pointerdown. Only claim the original gesture
+        // after the hold, so a swipe before the timeout still scrolls the page.
+        container.addEventListener("touchmove", event => {
+            if (drag?.held && event.cancelable) event.preventDefault();
+        }, { passive: false });
+    }
 
     function position(x, y) {
         const dx = vertical ? 0 : x - drag.x;
@@ -56,6 +77,11 @@ function enableSorting(container, { row, handle, touch, move, vertical = false }
         if (event.pointerId !== drag?.pointerId) return;
         if (!drag.active) {
             if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 7) return;
+            if (drag.timer) {
+                finish(false);
+                suppressClick = true;
+                return;
+            }
             drag.active = true;
             drag.item.classList.add("dragging");
         }

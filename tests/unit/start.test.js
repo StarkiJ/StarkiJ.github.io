@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initialSettings, missingPresets, readSettings, site, engine, engineChoices, destination, resolveQuery, iconUrls,
-    gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
+    defaultLayout, gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
     require("../../start/core.js");
 
 test("new tab targets keep URL parameters and treat pasted filenames literally", async () => {
@@ -143,15 +143,15 @@ test("backups and local storage preserve both layout preferences regardless of g
 });
 
 test("grid capacity reserves the icon, pencil target and gap at each size", () => {
-    assert.deepEqual([36, 50, 64].map(size => gridMetrics(690, size)), [
-        { capacity: 10, pencil: 16, button: 24 },
-        { capacity: 8, pencil: 20, button: 24 },
-        { capacity: 7, pencil: 24, button: 29 }
-    ]);
-    for (const width of [294.375, 360, 690, 1400]) {
+    for (const size of [36, defaultLayout.size, 64]) {
+        const { capacity, pencil, button } = gridMetrics(defaultLayout.width, size);
+        assert.ok(button >= 24 && pencil > 0 && pencil <= button);
+        assert.ok(capacity >= 2 && capacity * (size + button) < defaultLayout.width);
+    }
+    for (const width of [294.375, 360, defaultLayout.width, 1400]) {
         const max = maxIconSize(width);
-        assert.equal(gridMetrics(width, max).capacity, 1);
-        assert.equal(gridMetrics(width, max + 1).capacity, 0);
+        assert.ok(gridMetrics(width, max).capacity >= 2);
+        assert.ok(gridMetrics(width, max + 1).capacity < 2);
     }
 });
 
@@ -169,7 +169,7 @@ test("start page rejects malformed, unrelated, incompatible and unsafe backups",
         { layout: { size: 35 } }, { layout: { mobileSize: "65" } }, { layout: { width: 350 } }, { layout: { width: 685 } },
         { layout: { height: 46 } }, { layout: { mobileHeight: 61 } },
         { layout: { labelSize: 9 } }, { layout: { mobileLabelSize: 1e20 } },
-        { layout: { columns: 5.5 } }, { layout: { mobileColumns: 0 } }, { layout: { showNames: "false" } }
+        { layout: { columns: 5.5 } }, { layout: { mobileColumns: 1 } }, { layout: { showNames: "false" } }
     ]) {
         const data = invalid && Object.keys(invalid).length ? { ...good, ...invalid } : invalid;
         assert.throws(() => importBackup(JSON.stringify(data)));

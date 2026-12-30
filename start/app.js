@@ -4,6 +4,7 @@
     const byId = id => document.getElementById(id);
     const query = byId("query");
     const shortcuts = byId("shortcuts");
+    const finishShortcuts = byId("finish-shortcuts");
     const siteEditor = byId("site-editor");
     const siteName = byId("site-name");
     const siteError = byId("site-error");
@@ -21,7 +22,11 @@
     let editingEngine;
     let editingSite;
 
-    const { settings, persist } = setupStartSettings(renderSites, positionSiteEditor);
+    const { settings, persist } = setupStartSettings(renderSites, positionSiteEditor, () => {
+        setManaging(true);
+        (shortcuts.querySelector(".site-link") || add).focus({ preventScroll: true });
+        shortcuts.scrollIntoView({ block: "nearest" });
+    });
 
     function refreshLinks(config = settings) {
         const { provider, text } = core.resolveQuery(config, query.value);
@@ -63,8 +68,15 @@
         byId("move-status").textContent = item.name + " 已移至第 " + (to + 1) + " 位。";
     }
 
+    function setManaging(managing) {
+        closeSiteEditor();
+        shortcuts.classList.toggle("managing", managing);
+        finishShortcuts.hidden = !managing;
+        byId("move-status").textContent = managing ? "点击图标编辑，拖动图标排序" : "已退出快捷方式管理";
+    }
     enableSorting(shortcuts, {
         row: ".tile", handle: ".site-link", touch: ".icon",
+        longPress: () => setManaging(true),
         move: (from, to) => move(settings.sites, from, Math.min(to, settings.sites.length - 1))
     });
     enableSorting(engineList, {
@@ -83,9 +95,15 @@
         actions.title = "编辑 " + site.name;
         actions.setAttribute("aria-label", actions.title);
         actions.onclick = () => toggleSiteEditor(actions, site);
+        link.onclick = event => {
+            if (finishShortcuts.hidden) return;
+            event.preventDefault();
+            event.stopPropagation();
+            toggleSiteEditor(actions, site);
+        };
         link.oncontextmenu = event => {
             event.preventDefault();
-            if (event.pointerType !== "touch") actions.click();
+            if (event.pointerType !== "touch" && !event.sourceCapabilities?.firesTouchEvents) actions.click();
         };
         if (!preview) tiles.set(site, wrapper);
         return wrapper;
@@ -162,10 +180,15 @@
     add.onclick = () => toggleSiteEditor(add);
     byId("cancel-site").onclick = () => closeSiteEditor(true);
     document.addEventListener("keydown", event => {
-        if (editingSite && event.key === "Escape") closeSiteEditor(true);
+        if (event.key !== "Escape") return;
+        if (editingSite) closeSiteEditor(true);
+        else if (!finishShortcuts.hidden) setManaging(false);
     });
     document.addEventListener("click", event => {
-        if (editingSite && !event.target.closest("#site-editor, .edit-site, #add")) closeSiteEditor();
+        // Both Done and a tap outside the shortcuts end management.
+        if (event.target.closest("#site-editor, .edit-site, #add")) return;
+        if (!finishShortcuts.hidden) setManaging(false);
+        else closeSiteEditor();
     });
     siteEditor.onsubmit = event => {
         event.preventDefault();
@@ -310,5 +333,6 @@
         button.onclick = () => editor.close();
     });
     renderSites();
+    shortcuts.removeAttribute("aria-busy");
     if (matchMedia("(pointer: fine)").matches) query.focus();
 })();

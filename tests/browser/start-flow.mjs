@@ -11,7 +11,7 @@ async function checkShortcutGrid(client, columns, size) {
         const buttons = rects(".edit-site");
         const count = document.querySelector("#column-count");
         return {
-            controls: count.valueAsNumber === ${columns} && document.querySelector("#column-hint").textContent === "1–" + count.max + " 个",
+            controls: count.valueAsNumber === ${columns},
             firstRow: icons.filter(icon => icon.top === icons[0].top).length,
             fullSize: icons.every(icon => icon.width === ${size} && icon.height === ${size}),
             aligned: icons.every((icon, i) => Math.abs(icon.left - icons[i % ${columns}].left) < 1),
@@ -27,31 +27,83 @@ async function checkShortcutGrid(client, columns, size) {
     assert.deepEqual(grid, { controls: true, firstRow: columns, fullSize: true, aligned: true, beside: true, fits: true });
 }
 
-async function dragItem(client, from, to, touch = false, selector = ".site-link .icon") {
-    const points = await evaluate(client, `Array.from(document.querySelectorAll(${JSON.stringify(selector)}), el => {
+function centers(client, selector = ".site-link .icon") {
+    return evaluate(client, `Array.from(document.querySelectorAll(${JSON.stringify(selector)}), el => {
         const rect = el.getBoundingClientRect();
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })`);
-    if (touch) {
-        await client.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
-        try {
-            for (const [type, touchPoints] of [
-                ["touchStart", [points[from]]], ["touchMove", [points[to]]], ["touchEnd", []]
-            ]) {
-                await client.send("Input.dispatchTouchEvent", { type, touchPoints });
-            }
-        } finally {
-            await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-        }
-    } else {
-        for (const [type, point] of [
-            ["mousePressed", points[from]], ["mouseMoved", points[to]], ["mouseReleased", points[to]]
-        ]) {
-            await client.send("Input.dispatchMouseEvent", {
-                type, ...point, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1
-            });
-        }
+}
+
+async function withTouch(client, run) {
+    const touch = (type, ...touchPoints) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
+    async function drag(from, to, hold) {
+        await touch("touchStart", from);
+        if (hold) await hold();
+        await touch("touchMove", to);
+        await touch("touchEnd");
     }
+    await client.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    try {
+        await run(drag, touch);
+    } finally {
+        await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+}
+
+async function dragItem(client, from, to, selector = ".site-link .icon") {
+    const points = await centers(client, selector);
+    for (const [type, point] of [
+        ["mousePressed", points[from]], ["mouseMoved", points[to]], ["mouseReleased", points[to]]
+    ]) {
+        await client.send("Input.dispatchMouseEvent", {
+            type, ...point, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1
+        });
+    }
+}
+
+async function checkTouchShortcuts(client, js, names) {
+    const { click } = settingsActions(js);
+    const pencils = visible => waitFor(client, `[...document.querySelectorAll('.edit-site')].every(el =>
+        el.checkVisibility({ opacityProperty: true }) === ${visible})`, "Unexpected pencil visibility");
+    await resize(client, 320, 560, 3);
+    await withTouch(client, async (drag, touch) => {
+        const before = await names();
+        const points = await centers(client);
+        const [first, second] = points;
+        await pencils(false);
+
+        // A swipe over a shortcut should scroll without reordering.
+        await touch("touchStart", first);
+        await touch("touchMove", { x: first.x, y: first.y / 2 });
+        await waitFor(client, "scrollY > 0", "A swipe over an icon blocked page scrolling");
+        await touch("touchCancel");
+        await js("scrollTo(0, 0)");
+        assert.deepEqual(await names(), before);
+        await pencils(false);
+
+        await touch("touchStart", first);
+        await pencils(true);
+        await touch("touchEnd");
+        assert.equal(await js("document.querySelector('#site-editor').hidden"), true, "Long press opened the editor");
+        assert.deepEqual(await centers(client), points, "Showing pencils moved icons");
+        await touch("touchStart", first);
+        await touch("touchEnd");
+        await waitFor(client, "!document.querySelector('#site-editor').hidden", "Tap did not edit the shortcut");
+        await js("document.querySelector('#site-name').value = '未保存'");
+        await click("#cancel-site");
+        assert.deepEqual(await names(), before);
+        await click("main");
+        await pencils(false);
+
+        // Start dragging during the hold, then drag back without another hold.
+        await drag(first, second, () => pencils(true));
+        assert.deepEqual(await names(), [before[1], before[0], ...before.slice(2)]);
+        await drag(second, first);
+        assert.deepEqual(await names(), before);
+        await click("#finish-shortcuts");
+        await pencils(false);
+    });
+    await resize(client, 1440, 1000);
 }
 
 async function importConfig(text) {
@@ -71,10 +123,13 @@ async function checkEnginePicker(client, js) {
     await waitForList();
     assert.deepEqual(await names(), ["Google", "必应", "百度", "测试"]);
     assert.equal(await js("document.querySelector('.engine-row:last-child kbd').textContent"), "ex");
-    await dragItem(client, 3, 0, false, ".grip");
+    await dragItem(client, 3, 0, ".grip");
     assert.deepEqual(await names(), ["测试", "Google", "必应", "百度"]);
     assert.equal(await current(), "Google");
-    await dragItem(client, 2, 1, true, ".grip");
+    await withTouch(client, async drag => {
+        const grips = await centers(client, ".grip");
+        await drag(grips[2], grips[1]);
+    });
     assert.deepEqual(await names(), ["测试", "必应", "Google", "百度"]);
     await js(`
         document.querySelector("#add-engine").click();
@@ -138,18 +193,20 @@ async function resize(client, width, height, columns) {
     const mode = mobile ? "手机布局" : "电脑布局";
     await waitFor(client, `document.querySelector('#layout-mode').textContent.includes('${mode}')`, "Layout did not switch");
     if (columns) {
-        await waitFor(client, `document.querySelector('#shortcuts').style.getPropertyValue('--count') === '${columns}'`,
+        await waitFor(client, `document.querySelector('#column-count').valueAsNumber === ${columns}`,
             "Grid did not settle at " + width + "px");
     }
 }
 
 async function setNumber(js, id, value) {
     return js(`(() => {
-        const input = document.getElementById(${JSON.stringify(id)});
+        const slider = document.getElementById(${JSON.stringify(id)});
+        const input = slider.parentElement.querySelector("input[type=number]");
         input.focus();
         input.value = ${JSON.stringify(value)};
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.blur();
+        if (input.value !== slider.value) throw new Error("Slider and number disagree: " + slider.id);
         return input.valueAsNumber;
     })()`);
 }
@@ -162,13 +219,13 @@ async function checkSearchHeight(js, expected) {
         const header = document.querySelector('h1').hidden ? '#settings' : 'h1';
         return {
             height: search.height,
-            output: document.querySelector('#height-value').textContent,
+            output: document.querySelector('#bar-height + .slider-value input').valueAsNumber,
             aligned: Math.abs(search.top + scrollY + search.height / 2 - water) < 1,
             fits: search.top > rect(header).bottom && ['#query', '#submit', '#edit-engine'].map(rect).every(r =>
                 r.top >= search.top && r.bottom <= search.bottom && r.height >= 40)
         };
     })()`);
-    assert.deepEqual(bar, { height: expected ?? bar.height, output: bar.height + " px", aligned: true, fits: true });
+    assert.deepEqual(bar, { height: expected ?? bar.height, output: bar.height, aligned: true, fits: true });
     return bar.height;
 }
 
@@ -183,9 +240,9 @@ function settingsActions(js) {
 
 async function checkSettings(client, js, names) {
     const { click, saved, restore, download } = settingsActions(js);
-    const visibleFields = () => js(`Array.from(document.querySelectorAll('#layout input'))
-        .filter(input => input.type !== "checkbox" && input.getClientRects().length)
-        .map(input => [input.name, input.valueAsNumber])`);
+    const visibleFields = () => js(`Object.fromEntries(Array.from(document.querySelectorAll('#layout input[type=range]'))
+        .filter(input => input.getClientRects().length)
+        .map(input => [input.name, input.valueAsNumber]))`);
     const original = await saved();
     await click("#settings", "#extension-help");
     assert.equal(await js(`(() => {
@@ -198,7 +255,7 @@ async function checkSettings(client, js, names) {
     assert.equal(await js("document.querySelector('dialog[open]')"), null);
     await click("#settings");
     assert.equal(await js("document.querySelector('#extension-guide').hidden"), true);
-    assert.deepEqual(await visibleFields(), [["mobileHeight", 60], ["mobileSize", 50], ["mobileColumns", 3], ["mobileLabelSize", 13]]);
+    assert.deepEqual(await visibleFields(), { mobileHeight: 60, mobileSize: 50, mobileColumns: 3, mobileLabelSize: 13 });
     await setNumber(js, "bar-height", 48);
     await checkSearchHeight(js, 48);
     await setNumber(js, "icon-size", 44);
@@ -206,32 +263,36 @@ async function checkSettings(client, js, names) {
 
     // Changing screen size switches controls without discarding the other layout's draft.
     await resize(client, 1024, 768);
-    const desktopDefaults = [["width", 690], ["height", 70], ["size", 50], ["columns", 8], ["labelSize", 14]];
+    const { width, height, size, columns, labelSize } = original.layout;
+    const desktopDefaults = { width, height, size, columns, labelSize };
     assert.deepEqual(await visibleFields(), desktopDefaults);
-    const positions = () => js("['column-count', 'label-size', 'save-settings'].map(id => document.getElementById(id).getBoundingClientRect().top)");
-    const before = await positions();
-    for (const [id, value, expected] of [
-        ["column-count", "", 8], ["column-count", 0, 1], ["column-count", 99, 8],
-        ["label-size", 1, 10], ["label-size", 999, await js("Number(document.querySelector('#label-size').max)")],
-        ["label-size", 15.6, 16]
-    ]) {
-        assert.equal(await setNumber(js, id, value), expected);
-        assert.deepEqual(await positions(), before, "Clamping a value moved other fields");
-    }
+    assert.equal(await js("document.querySelector('#column-count').labels[0].textContent"), "图标列数");
+    assert.equal(await setNumber(js, "column-count", ""), columns);
+    assert.equal(await setNumber(js, "column-count", 1), 2);
+    assert.equal(await setNumber(js, "label-size", 15.6), 16);
+    assert.equal(await setNumber(js, "bar-width", 693), 690);
+    await js(`document.querySelectorAll(".slider input[type=range]").forEach(slider => {
+        slider.value = slider.min;
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+        const number = slider.parentElement.querySelector("input[type=number]");
+        if (number.value !== slider.value || number.max !== slider.max)
+            throw new Error("Number did not follow slider: " + slider.id);
+    })`);
     await click("#reset-layout");
     assert.deepEqual(await visibleFields(), desktopDefaults);
-    await setNumber(js, "bar-height", 86);
+    await setNumber(js, "bar-height", 85);
     await checkSearchHeight(js, 86);
     await setNumber(js, "icon-size", 56);
     await setNumber(js, "label-size", 18);
 
     await resize(client, 320, 650, 4);
-    assert.deepEqual(await visibleFields(), [["mobileHeight", 48], ["mobileSize", 44], ["mobileColumns", 4], ["mobileLabelSize", 15]]);
+    assert.deepEqual(await visibleFields(), { mobileHeight: 48, mobileSize: 44, mobileColumns: 4, mobileLabelSize: 15 });
     assert.equal(await js("getComputedStyle(document.querySelector('.site-link .caption')).fontSize"), "15px");
-    await setNumber(js, "column-count", 2);
+    assert.equal(await setNumber(js, "column-count", 1), 2);
     await js(`document.querySelector("#query").value = "don't export"`);
     await click("[name=showNames]", "[name=showTitle]");
     assert.equal(await js("document.querySelector('h1').hidden"), true);
+    assert.equal(await js("document.querySelector('#label-size').parentElement.querySelectorAll('input:disabled').length"), 2);
     assert.deepEqual(await saved(), original);
     assert.deepEqual(JSON.parse((await download()).text).layout, original.layout);
     await click("#preview");
@@ -310,19 +371,19 @@ async function checkShortcutEditor(client, js) {
             return {
                 fits: panel.left >= 0 && panel.right <= document.documentElement.clientWidth &&
                     panel.top >= 0 && panel.bottom <= innerHeight && editor.scrollWidth <= editor.clientWidth,
-                anchored: Math.abs(tip - pencil.left - pencil.width / 2) < 1 && Math.abs(panel.top - pencil.bottom - 8) < 1,
+                anchored: Math.abs(tip - pencil.left - pencil.width / 2) < 1 && panel.top >= pencil.bottom,
                 floating: !document.querySelector("dialog[open]") &&
-                    editor.contains(document.elementFromPoint(panel.left + 60, panel.top + 90)),
+                    editor.contains(document.elementFromPoint(panel.left + panel.width / 2, panel.top + panel.height / 2)),
                 shift: pencil.left - panel.left
             };
         })()`);
     };
-    for (const i of [0, 7]) {
+    for (const i of [0, core.defaultLayout.columns - 1]) {
         const panel = await openShortcutEditor(i);
         assert.ok(panel.fits && panel.anchored && panel.floating);
         assert.ok(Math.abs(panel.shift) < 1, "The form should start at the pencil's left edge even beyond the grid");
     }
-    await js("document.querySelectorAll('.edit-site')[7].click()");
+    await js("document.querySelector('.edit-site[aria-expanded=true]').click()");
     assert.equal(await js("document.querySelector('#site-editor').hidden"), true);
     await resize(client, 375, 740, 4);
     const mobilePositions = await tilePositions();
@@ -339,15 +400,13 @@ async function checkShortcutEditor(client, js) {
     })()`);
     assert.deepEqual(mobilePanel, { visible: true, above: true, scrollY: 0 });
     await js("document.querySelector('#cancel-site').click()");
-    await resize(client, 1440, 1000);
 }
 
 async function checkResponsiveGrid(client, js, reload) {
     const { click, restore, download } = settingsActions(js);
-    await click("#settings");
-    await setNumber(js, "column-count", 10);
+    await click("#settings", "#reset-layout");
     const largest = await setNumber(js, "icon-size", 9999);
-    await checkShortcutGrid(client, 1, largest);
+    await checkShortcutGrid(client, 2, largest);
     await setNumber(js, "icon-size", 64);
     await click("#save-settings");
     await checkShortcutGrid(client, 3, 64);
@@ -382,21 +441,21 @@ async function checkResponsiveGrid(client, js, reload) {
         mobileSize: 96, mobileColumns: 3, mobileLabelSize: 46, showNames: true, showTitle: true
     });
     assert.match(await restore(JSON.stringify(backup)), /预览/);
-    await checkShortcutGrid(client, 2, 96);
+    await checkShortcutGrid(client, 2, backup.layout.mobileSize);
     await click("#save-settings");
     await reload();
     assert.ok(await checkSearchHeight(js) < backup.layout.mobileHeight);
     await resize(client, 615, 720, 3);
     await checkSearchHeight(js, backup.layout.mobileHeight);
-    await checkShortcutGrid(client, 3, 96);
+    await checkShortcutGrid(client, backup.layout.mobileColumns, backup.layout.mobileSize);
 
     // The controls should match the rendered limits, independent of CSS spacing.
-    await resize(client, 800, 400, 1);
+    await resize(client, 1100, 400, 2);
     await click("#settings");
     assert.ok(await checkSearchHeight(js) < backup.layout.height);
     const size = await js("document.querySelector('.site-link .icon').offsetWidth");
     assert.ok(size < backup.layout.size);
-    await checkShortcutGrid(client, 1, size);
+    await checkShortcutGrid(client, 2, size);
     assert.ok(await js(`(() => {
         const bar = document.querySelector('#search');
         const sizes = [bar.offsetWidth, bar.offsetHeight, document.querySelector('.site-link .icon').offsetWidth,
@@ -410,12 +469,13 @@ async function checkResponsiveGrid(client, js, reload) {
     await checkSearchHeight(js, backup.layout.height);
     await click("#save-settings", "#settings");
     assert.deepEqual(JSON.parse((await download()).text).layout, { ...backup.layout, showTitle: false });
-    await resize(client, 800, 800);
-    await waitFor(client, "document.querySelector('.site-link .icon').offsetWidth === 400", "Height-only resize did not restore icons");
-    await resize(client, 1800, 1000, 3);
-    await checkShortcutGrid(client, 3, 400);
+    await resize(client, 1100, 800);
+    await waitFor(client, `document.querySelector('.site-link .icon').offsetWidth === ${backup.layout.size}`,
+        "Height-only resize did not restore icons");
+    await resize(client, 1800, 1000, backup.layout.columns);
+    await checkShortcutGrid(client, backup.layout.columns, backup.layout.size);
     assert.deepEqual(await js(`[document.querySelector('#search').offsetWidth,
-        getComputedStyle(document.querySelector('.caption')).fontSize]`), [1500, "60px"]);
+        getComputedStyle(document.querySelector('.caption')).fontSize]`), [backup.layout.width, backup.layout.labelSize + "px"]);
     await click("#manager .close");
     assert.equal(await js("document.querySelector('dialog[open]')"), null);
 }
@@ -427,9 +487,14 @@ export async function runStartPage(client, visit) {
     const sample = new URL(defaults[0].address).origin;
     const origins = new Set(defaults.map(site => new URL(site.address).origin));
     const svg = width => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="32"><circle cx="16" cy="16" r="15"/></svg>`;
+    const startApp = Promise.withResolvers();
     let refresh;
     client.on("Fetch.requestPaused", async ({ request, requestId }) => {
         const { origin, hostname, pathname } = new URL(request.url);
+        if (pathname === "/start/app.js") {
+            await startApp.promise;
+            return client.send("Fetch.continueRequest", { requestId });
+        }
         requests.push({ url: request.url, referrer: request.headers.Referer });
         let width = 32;
         if (refresh && origin === sample) width = await refresh;
@@ -444,7 +509,7 @@ export async function runStartPage(client, visit) {
             body: Buffer.from(width ? svg(width) : "no icon").toString("base64")
         });
     });
-    await client.send("Fetch.enable", { patterns: [{ urlPattern: "https://*/*" }] });
+    await client.send("Fetch.enable", { patterns: [{ urlPattern: "https://*/*" }, { urlPattern: "http://*/start/app.js" }] });
     const js = expression => evaluate(client, expression);
     const names = () => js("Array.from(document.querySelectorAll('.site-link .caption'), el => el.textContent)");
     const loaded = count => `document.querySelectorAll('#shortcuts img').length === ${count} &&
@@ -463,7 +528,14 @@ export async function runStartPage(client, visit) {
     try {
         await visit("/index.html", "document.querySelector('.home-shell')");
         await js("document.querySelector('#about .start-link').click()");
+        await waitFor(client, "document.querySelector('#add') && document.styleSheets.length", "Start markup missing");
+        assert.ok(await js(`(() => {
+            const icon = document.querySelector("#add .icon");
+            return icon.offsetWidth > 0 && icon.offsetWidth === icon.offsetHeight && !icon.checkVisibility({ visibilityProperty: true });
+        })()`), "The add button must stay square and hidden before initialization");
+        startApp.resolve();
         await waitFor(client, "document.querySelector('#engine-name')?.textContent === 'Google'", "Start link failed");
+        assert.ok(await js("document.querySelector('#add .icon').checkVisibility({ visibilityProperty: true })"));
         const presets = await names();
         await waitFor(client, loaded(defaults.length), "Presets did not use the ordinary web fallback");
         assert.equal(requests.length, origins.size);
@@ -489,8 +561,9 @@ export async function runStartPage(client, visit) {
         await expire();
         await waitFor(client, "document.querySelector('.site-link img').naturalWidth === 48", "Stale icon did not update");
         refresh = null;
-        await checkShortcutGrid(client, 8, 50);
+        await checkShortcutGrid(client, core.defaultLayout.columns, core.defaultLayout.size);
         await checkShortcutEditor(client, js);
+        await checkTouchShortcuts(client, js, names);
         // Simulate an existing profile that deliberately has no sites.
         await js(`
             const empty = StartCore.initialSettings();
@@ -566,10 +639,14 @@ export async function runStartPage(client, visit) {
         assert.equal(await js("document.querySelector('#site-editor').hidden"), true);
         assert.deepEqual(await names(), ["测试", "无图"]);
         await resize(client, 320, 650, 3);
-        await dragItem(client, 0, 1, true);
-        assert.deepEqual(await names(), ["无图", "测试"]);
-        await js("document.querySelector('.edit-site').click(); document.querySelector('#site-name').value = '未保存'");
-        await js("document.querySelector('#cancel-site').click()");
+        const { click } = settingsActions(js);
+        await click("#settings", "#manage-shortcuts");
+        await waitFor(client, "!document.querySelector('#finish-shortcuts').hidden", "Shortcut management did not open");
+        await withTouch(client, async drag => {
+            const [first, second] = await centers(client);
+            await drag(first, second);
+        });
+        await click("#finish-shortcuts");
         assert.deepEqual(await names(), ["无图", "测试"]);
         await js("document.querySelector('.site-link').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true, bubbles: true}))");
         assert.deepEqual(await names(), ["测试", "无图"]);

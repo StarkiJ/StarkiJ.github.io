@@ -17,23 +17,24 @@
         return { capacity, button, pencil };
     }
     // The edit target and gaps grow in discrete steps. Find the largest icon that
-    // still fits a single column using the same calculation as the rendered grid.
+    // still fits the minimum column count using the same calculation as the rendered grid.
     function maxIconSize(width) {
         let low = 0, high = Math.floor(width);
         while (low < high) {
             const size = Math.ceil((low + high) / 2);
-            if (gridMetrics(width, size).capacity) low = size;
+            if (gridMetrics(width, size).capacity >= columnCount.min) low = size;
             else high = size - 1;
         }
         return low;
     }
     // Stored preferences are independent of the window used to open a backup.
     const barHeight = { min: 48, step: 2 };
+    const columnCount = { min: 2 };
     const iconSize = { min: 36 };
     const labelSize = { min: 10 };
     const layoutRanges = Object.freeze({
         width: { min: 360, step: 10 }, height: barHeight, mobileHeight: barHeight,
-        columns: { min: 1 }, mobileColumns: { min: 1 },
+        columns: columnCount, mobileColumns: columnCount,
         size: iconSize, mobileSize: iconSize, labelSize, mobileLabelSize: labelSize
     });
 

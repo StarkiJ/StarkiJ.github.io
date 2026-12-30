@@ -1,5 +1,5 @@
 // The main page uses the saved settings. Keep previews separate until the user confirms.
-function setupStartSettings(renderSites, positionSiteEditor) {
+function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts) {
     "use strict";
     const core = window.StartCore;
     const byId = id => document.getElementById(id);
@@ -11,7 +11,9 @@ function setupStartSettings(renderSites, positionSiteEditor) {
     const manager = byId("manager");
     const layout = byId("layout");
     // Keep stable references when the controls switch to their mobile preference names.
-    const fields = Object.fromEntries(Array.from(layout.querySelectorAll("input"), input => [input.name, input]));
+    const fields = Object.fromEntries(Array.from(layout.querySelectorAll("input[name]"), input => [input.name, input]));
+    const numbers = new Map(Array.from(layout.querySelectorAll("input[type=range]"),
+        slider => [slider, slider.parentElement.querySelector("input[type=number]")]));
     const status = byId("status");
     const extensionHelp = byId("extension-help");
     const extensionGuide = byId("extension-guide");
@@ -19,6 +21,7 @@ function setupStartSettings(renderSites, positionSiteEditor) {
     const mobile = matchMedia("(max-width: 620px)");
     let settings;
     let draft;
+    let manageAfterClose = false;
 
     try {
         settings = core.readSettings(localStorage.getItem(storageKey));
@@ -37,11 +40,14 @@ function setupStartSettings(renderSites, positionSiteEditor) {
     }
 
     function selectMode() {
+        if (document.activeElement?.matches("#layout input[type=number]")) document.activeElement.blur();
         for (const [key, input] of Object.entries(fields)) {
             if (input.type === "checkbox") continue;
             const separate = mobile.matches && input !== fields.width;
             input.name = separate ? "mobile" + key[0].toUpperCase() + key.slice(1) : key;
-            Object.assign(input, core.layoutRanges[input.name]);
+            const range = core.layoutRanges[input.name];
+            Object.assign(input, range);
+            Object.assign(numbers.get(input), range);
         }
     }
 
@@ -66,14 +72,15 @@ function setupStartSettings(renderSites, positionSiteEditor) {
         };
     }
 
-    function updateField(input, max, value, editing) {
-        if (input.type === "number" && Number(input.max) !== max) {
-            const unit = input === fields.columns ? " 个" : " px";
-            byId(input.getAttribute("aria-describedby")).textContent = input.min + "–" + max + unit;
-        }
-        input.max = max;
-        if (input !== editing && input.valueAsNumber !== value) input.value = value;
-        if (input.type === "range") input.nextElementSibling.value = value + " px";
+    function updateField(input, max, value) {
+        const number = numbers.get(input);
+        input.max = number.max = max;
+        if (input.valueAsNumber !== value) input.value = value;
+        // Leave partial numbers intact until the user finishes typing.
+        if (number !== document.activeElement) number.value = value;
+        const unit = input === fields.columns ? " 列" : " px";
+        number.title = input.min + "–" + max + unit;
+        input.setAttribute("aria-valuetext", value + unit);
         if (input !== fields.columns) document.documentElement.style.setProperty("--" + input.id, value + "px");
     }
 
@@ -83,6 +90,7 @@ function setupStartSettings(renderSites, positionSiteEditor) {
             space = measureLayout(options);
             fields.showNames.checked = options.showNames;
             fields.showTitle.checked = options.showTitle;
+            fields.labelSize.disabled = numbers.get(fields.labelSize).disabled = !options.showNames;
             shortcuts.classList.toggle("icons-only", !options.showNames);
         }
 
@@ -94,7 +102,7 @@ function setupStartSettings(renderSites, positionSiteEditor) {
             const preferred = options[input.name];
             const value = Math.min(preferred, max);
             if (value !== preferred) adjusted = true;
-            updateField(input, max, value, editing);
+            updateField(input, max, value);
             return value;
         }
 
@@ -112,7 +120,7 @@ function setupStartSettings(renderSites, positionSiteEditor) {
         fit(fields.labelSize, Math.min((width / count - space.padding) / 2, (space.room - size) / space.lineHeight));
 
         const mode = mobile.matches ? "手机布局" : "电脑布局";
-        byId("layout-mode").textContent = adjusted ? mode + " · 当前显示值已临时调整" : "当前为" + mode + "设置";
+        byId("layout-mode").textContent = adjusted ? mode + " · 数值已临时调整" : "当前为" + mode + "设置";
         shortcuts.style.setProperty("--count", count);
         shortcuts.style.setProperty("--edit-size", button + "px");
         shortcuts.style.setProperty("--pencil-size", pencil + "px");
@@ -151,23 +159,25 @@ function setupStartSettings(renderSites, positionSiteEditor) {
         byId("preview").textContent = show ? "返回设置" : "查看效果";
     }
     byId("preview").onclick = () => previewPage(!manager.classList.contains("previewing"));
-    layout.oninput = event => {
-        const input = event.target;
-        let value = input.type === "checkbox" ? input.checked : input.valueAsNumber;
-        if (input.type === "number") {
-            if (!Number.isFinite(value)) return;
-            const bounded = Math.max(Number(input.min), Math.min(Number(input.max), Math.round(value)));
-            // Keep a leading digit editable while entering a two-digit font size.
-            if (value > Number(input.max) || value <= 0) input.value = bounded;
-            value = bounded;
-        }
-        draft.layout[input.name] = value;
+    function updateOption(input) {
+        draft.layout[input.name] = input.type === "checkbox" ? input.checked : input.valueAsNumber;
         applyLayout(input);
-    };
-    layout.addEventListener("focusout", event => {
-        const input = event.target;
-        if (draft && input.type === "number") input.value = Math.min(draft.layout[input.name], Number(input.max));
-    });
+    }
+    for (const input of Object.values(fields)) input.oninput = () => updateOption(input);
+    for (const [slider, number] of numbers) {
+        number.oninput = () => {
+            if (!number.value) return;
+            slider.value = number.value; // Let the slider clamp and snap to its step.
+            updateOption(slider);
+        };
+        number.onfocus = () => number.select();
+        number.onblur = () => { number.value = slider.value; };
+        number.onkeydown = event => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            number.blur();
+        };
+    }
     byId("reset-layout").onclick = () => {
         for (const input of Object.values(fields)) {
             if (mobile.matches && input.name === "width") continue;
@@ -253,6 +263,7 @@ function setupStartSettings(renderSites, positionSiteEditor) {
     }
     extensionHelp.onclick = () => showExtensionGuide(extensionGuide.hidden);
     byId("settings").onclick = () => {
+        manageAfterClose = false;
         beginDraft();
         showExtensionGuide(false);
         previewPage(false);
@@ -261,7 +272,16 @@ function setupStartSettings(renderSites, positionSiteEditor) {
     };
     manager.onclose = () => {
         // Some browser back/Escape actions send a non-cancelable dialog close.
-        if (draft && !manager.open) requestClose();
+        if (manager.open) return;
+        if (draft) requestClose();
+        else if (manageAfterClose) manageShortcuts();
+    };
+    byId("manage-shortcuts").onclick = () => {
+        manageAfterClose = true;
+        requestClose();
+    };
+    confirmation.onclose = () => {
+        if (manager.open) manageAfterClose = false;
     };
     manager.querySelector(".close").onclick = requestClose;
     confirmation.querySelector(".close").onclick = () => confirmation.close();

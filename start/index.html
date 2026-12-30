@@ -19,6 +19,7 @@
 </head>
 <body>
     <canvas id="landscape" aria-hidden="true"></canvas>
+    <button id="finish-shortcuts" class="primary" type="button" hidden>完成</button>
     <button id="settings" class="icon-button" aria-label="起始页设置" title="起始页设置">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"></path><circle cx="8.5" cy="7" r="2.5"></circle><circle cx="15.5" cy="17" r="2.5"></circle></svg>
     </button>
@@ -37,7 +38,7 @@
                 </button>
             </div>
         </form>
-        <nav aria-label="我的网站" id="shortcuts">
+        <nav aria-label="我的网站" id="shortcuts" aria-busy="true">
             <button id="add" class="tile" aria-label="添加网站" aria-controls="site-editor" aria-expanded="false">
                 <span class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"></path></svg></span>
                 <span class="caption">添加网站</span>
@@ -101,7 +102,10 @@
             <h2 id="manager-title">起始页设置</h2>
             <button type="button" class="icon-button close" aria-label="关闭设置">×</button>
         </div>
-        <p class="hint" id="layout-mode"></p>
+        <div class="heading">
+            <p class="hint" id="layout-mode"></p>
+            <button id="manage-shortcuts" class="link-button" type="button">管理快捷方式</button>
+        </div>
         <section aria-labelledby="layout-title">
             <div class="heading">
                 <h3 id="layout-title">页面布局</h3>
@@ -111,27 +115,27 @@
                 <div class="slider desktop">
                     <label for="bar-width">搜索栏宽度</label>
                     <input id="bar-width" type="range" name="width">
-                    <output id="width-value" for="bar-width"></output>
+                    <span class="slider-value"><input type="number" inputmode="numeric" aria-label="搜索栏宽度（像素）">px</span>
                 </div>
                 <div class="slider">
                     <label for="bar-height">搜索栏高度</label>
                     <input id="bar-height" type="range" name="height">
-                    <output id="height-value" for="bar-height"></output>
+                    <span class="slider-value"><input type="number" inputmode="numeric" aria-label="搜索栏高度（像素）">px</span>
                 </div>
                 <div class="slider">
                     <label for="icon-size">图标大小</label>
                     <input id="icon-size" type="range" name="size">
-                    <output id="size-value" for="icon-size"></output>
+                    <span class="slider-value"><input type="number" inputmode="numeric" aria-label="图标大小（像素）">px</span>
                 </div>
-                <div class="number-field">
-                    <label for="column-count">每行数量</label>
-                    <span id="column-hint" role="status"></span>
-                    <input id="column-count" name="columns" type="number" inputmode="numeric" required aria-describedby="column-hint">
+                <div class="slider">
+                    <label for="column-count">图标列数</label>
+                    <input id="column-count" name="columns" type="range">
+                    <span class="slider-value"><input type="number" inputmode="numeric" aria-label="图标列数">列</span>
                 </div>
-                <div class="number-field">
+                <div class="slider">
                     <label for="label-size">名称字号</label>
-                    <span id="label-hint"></span>
-                    <input id="label-size" name="labelSize" type="number" inputmode="numeric" required aria-describedby="label-hint">
+                    <input id="label-size" name="labelSize" type="range">
+                    <span class="slider-value"><input type="number" inputmode="numeric" aria-label="名称字号（像素）">px</span>
                 </div>
                 <label class="switch">显示 Starki 标题<input type="checkbox" name="showTitle"></label>
                 <label class="switch">显示网站名称<input type="checkbox" name="showNames"></label>
