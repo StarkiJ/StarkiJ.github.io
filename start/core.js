@@ -6,7 +6,7 @@
     const defaultLayout = Object.freeze({
         width: 700, height: 60, mobileHeight: 60,
         columns: 8, mobileColumns: 5, size: 50, mobileSize: 44,
-        labelSize: 14, mobileLabelSize: 12, showNames: true, showTitle: true
+        labelSize: 14, mobileLabelSize: 12, showNames: true, showTitle: true, showNetwork: true
     });
     // Each column fits the full icon, the pencil's hit area and a gap before the next icon.
     function gridMetrics(width, size) {
@@ -192,7 +192,7 @@
             if (!Number.isSafeInteger(n) || n < min || n % step) throw new Error("布局尺寸或列数无效。");
             result[key] = n;
         }
-        for (const key of ["showNames", "showTitle"]) {
+        for (const key of ["showNames", "showTitle", "showNetwork"]) {
             if (typeof values[key] !== "boolean") throw new Error("布局显示选项无效。");
             result[key] = values[key];
         }

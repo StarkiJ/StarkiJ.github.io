@@ -299,7 +299,7 @@ async function checkSettings(client, js, names) {
     assert.equal(await js("getComputedStyle(document.querySelector('.site-link .caption')).fontSize"), "15px");
     assert.equal(await setNumber(js, "column-count", 1), 2);
     await js(`document.querySelector("#query").value = "don't export"`);
-    await click("[name=showNames]", "[name=showTitle]");
+    await click("[name=showNames]", "[name=showTitle]", "[name=showNetwork]");
     assert.equal(await js("document.querySelector('h1').hidden"), true);
     assert.equal(await js("document.querySelector('#label-size').parentElement.querySelectorAll('input:disabled').length"), 2);
     assert.deepEqual(await saved(), original);
@@ -314,7 +314,7 @@ async function checkSettings(client, js, names) {
     assert.ok(!backup.includes("don't export"));
     const data = JSON.parse(backup);
     assert.deepEqual(data.layout, { ...original.layout, height: 86, mobileHeight: 48, mobileColumns: 2, size: 56, mobileSize: 44,
-        labelSize: 18, mobileLabelSize: 15, showNames: false, showTitle: false });
+        labelSize: 18, mobileLabelSize: 15, showNames: false, showTitle: false, showNetwork: false });
     assert.deepEqual(data.engines.map(item => item.alias), ["ex", "bi", "", ""]);
 
     // An unchanged import should close without a save prompt.
@@ -498,6 +498,7 @@ async function checkResponsiveGrid(client, js, reload) {
 export async function runStartPage(client, visit) {
     // Exercise image decoding, fallback paths and failure without contacting external sites.
     const requests = [];
+    const network = { ip: "192.0.2.1", city: "武汉", isp: "电信" };
     const { sites: defaults, engine } = core.initialSettings();
     const sample = new URL(defaults[0].address).origin;
     const origins = new Set(defaults.map(site => new URL(site.address).origin));
@@ -509,6 +510,12 @@ export async function runStartPage(client, visit) {
         if (pathname === "/start/app.js") {
             await startApp.promise;
             return client.send("Fetch.continueRequest", { requestId });
+        }
+        if (pathname === "/api/myip") {
+            return client.send("Fetch.fulfillRequest", {
+                requestId, responseCode: 200, responseHeaders: [{ name: "Access-Control-Allow-Origin", value: "*" }],
+                body: Buffer.from(JSON.stringify({ code: 0, data: network })).toString("base64")
+            });
         }
         requests.push({ url: request.url, referrer: request.headers.Referer });
         let width = 32;
@@ -557,6 +564,9 @@ export async function runStartPage(client, visit) {
         const presets = defaults.map(site => site.name);
         assert.deepEqual(await names(), presets);
         await waitFor(client, loaded(defaults.length), "Presets did not use the ordinary web fallback");
+        await waitFor(client, "document.querySelector('#network').checkVisibility()", "Network details did not appear");
+        const details = await js("document.querySelector('#network').innerText");
+        assert.ok(Object.values(network).every(value => details.includes(value)));
         assert.equal(requests.length, origins.size);
         requests.length = 0;
         await reload();

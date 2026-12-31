@@ -14,6 +14,7 @@ export async function checkStartExtension() {
         await navigate("/");
         await waitFor(client, "document.querySelector('.home-shell')", "Favicon fixture did not load");
         const profile = core.initialSettings();
+        profile.layout.showNetwork = false;
         const missing = "https://missing.invalid";
         profile.sites = [{ address: origin + "/path?private=1" }, { address: missing }];
         await js(`localStorage.setItem("${core.storageKeys.settings}", JSON.stringify(${JSON.stringify(profile)}))`);

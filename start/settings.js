@@ -1,5 +1,5 @@
 // The main page uses the saved settings. Keep previews separate until the user confirms.
-function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts) {
+function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, updateNetwork) {
     "use strict";
     const core = window.StartCore;
     const byId = id => document.getElementById(id);
@@ -12,6 +12,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts) {
     const layout = byId("layout");
     // Keep stable references when the controls switch to their mobile preference names.
     const fields = Object.fromEntries(Array.from(layout.querySelectorAll("input[name]"), input => [input.name, input]));
+    const switches = layout.querySelectorAll("input[type=checkbox]");
     const numbers = new Map(Array.from(layout.querySelectorAll("input[type=range]"),
         slider => [slider, slider.parentElement.querySelector("input[type=number]")]));
     const status = byId("status");
@@ -88,8 +89,8 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts) {
         const options = (draft || settings).layout;
         if (!editing || editing.type === "checkbox") {
             space = measureLayout(options);
-            fields.showNames.checked = options.showNames;
-            fields.showTitle.checked = options.showTitle;
+            for (const input of switches) input.checked = options[input.name];
+            byId("network").hidden = !options.showNetwork;
             fields.labelSize.disabled = numbers.get(fields.labelSize).disabled = !options.showNames;
             shortcuts.classList.toggle("icons-only", !options.showNames);
         }
@@ -193,8 +194,10 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts) {
     function finishSettings(save) {
         const importing = draft.sites !== settings.sites;
         if (save) {
+            const networkChanged = draft.layout.showNetwork !== settings.layout.showNetwork;
             Object.assign(settings, draft);
             persist();
+            if (networkChanged) updateNetwork();
         }
         draft = null;
         confirmation.close();

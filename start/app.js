@@ -26,7 +26,47 @@
         setManaging(true);
         (shortcuts.querySelector(".site-link") || add).focus({ preventScroll: true });
         shortcuts.scrollIntoView({ block: "nearest" });
-    });
+    }, updateNetwork);
+
+    const copyIp = byId("copy-ip");
+    const refreshNetwork = byId("refresh-network");
+    let lookup;
+    async function updateNetwork() {
+        lookup?.abort();
+        if (!settings.layout.showNetwork) {
+            copyIp.textContent = refreshNetwork.textContent = "";
+            return;
+        }
+        lookup = new AbortController();
+        const { signal } = lookup;
+        try {
+            const response = await fetch("https://www.i5p.com/api/myip", {
+                credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+                signal: AbortSignal.any([signal, AbortSignal.timeout(6000)])
+            });
+            const { code, data } = await response.json();
+            if (!response.ok || code !== 0 || !data?.ip) throw new Error();
+            const { ip, country, province, city, isp } = data;
+            const places = [country !== "中国" && country, province, city].filter(Boolean);
+            const region = [...new Set(places)].join(" ") || country;
+            copyIp.textContent = ip;
+            refreshNetwork.textContent = [region, isp].filter(Boolean).join(" · ");
+        } catch {
+            if (!signal.aborted) copyIp.textContent = refreshNetwork.textContent = "";
+        }
+    }
+    refreshNetwork.onclick = updateNetwork;
+    copyIp.onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(copyIp.textContent);
+            byId("move-status").textContent = "已复制公网 IP";
+            copyIp.classList.add("copied");
+            setTimeout(() => copyIp.classList.remove("copied"), 1200);
+        } catch {
+            window.getSelection().selectAllChildren(copyIp);
+        }
+    };
+    updateNetwork();
 
     function refreshLinks(config = settings) {
         const { provider, text } = core.resolveQuery(config, query.value);

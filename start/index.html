@@ -59,6 +59,10 @@
         <span id="move-status" role="status"></span>
         <noscript>请启用 JavaScript 使用起始页。</noscript>
     </main>
+    <footer id="network" hidden>
+        <button id="copy-ip" type="button" title="复制公网 IP"></button>
+        <button id="refresh-network" type="button" title="刷新网络信息"></button>
+    </footer>
 
     <div id="engine-menu" popover="auto" role="group" aria-label="搜索引擎">
         <div id="engine-list"></div>
@@ -139,6 +143,7 @@
                 </div>
                 <label class="switch">显示 Starki 标题<input type="checkbox" name="showTitle"></label>
                 <label class="switch">显示网站名称<input type="checkbox" name="showNames"></label>
+                <label class="switch" title="通过 www.i5p.com 查询公网 IP 和归属地">显示 IP、地区和运营商<input type="checkbox" name="showNetwork"></label>
             </form>
         </section>
         <section aria-labelledby="backup-title">

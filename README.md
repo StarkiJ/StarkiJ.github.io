@@ -22,6 +22,8 @@ python -m http.server 8000 --bind 127.0.0.1
 
 在右上角的「设置」中调整布局。在线版和本地版的配置分别保存在浏览器中，可通过「配置备份」导出和导入 JSON 文件。
 
+起始页默认向 [I5P](https://www.i5p.com/zh/apidoc) 查询公网 IP、地区和运营商。点击左下角的 IP 可复制，点击地区或运营商可刷新。在设置中关闭「显示 IP、地区和运营商」并保存后，页面将停止查询。
+
 ### 自定义 Chrome 和 Edge 的新标签页
 
 1. [下载扩展](start/Starki-NewTab.zip)并解压，或直接使用项目中的 [start/extension/](start/extension/) 目录。

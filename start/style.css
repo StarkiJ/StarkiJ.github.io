@@ -17,7 +17,7 @@
 
 * { box-sizing: border-box; }
 body, h1, h2, h3, p { margin: 0; }
-body { min-height: 100svh; }
+body { display: flex; flex-direction: column; min-height: 100svh; }
 button, input { color: inherit; font: inherit; min-width: 0; }
 a { color: inherit; text-decoration: none; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
@@ -42,7 +42,20 @@ svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width:
 #finish-shortcuts { position: fixed; z-index: 2; }
 #finish-shortcuts:not([hidden]) + #settings { visibility: hidden; }
 #settings:hover { background: #ffffff80; }
-main { width: 92%; margin: auto; padding: calc(var(--water) - var(--bar-height) / 2) 0 16px; }
+main { width: 92%; margin-inline: auto; padding: calc(var(--water) - var(--bar-height) / 2) 0 16px; }
+#network:not([hidden]) {
+    display: flex;
+    margin-top: auto;
+    padding: 0 min(22px, 4vw) 10px;
+    color: var(--muted);
+    font-size: 12px;
+    gap: .5em;
+}
+#network:has(#copy-ip:empty) { display: none; }
+#network button { display: block; min-width: 0; line-height: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#network button:hover { color: var(--jade); text-decoration: underline; }
+#copy-ip.copied::after { content: " ✓"; }
+#refresh-network:not(:empty)::before { content: "· "; }
 #search, #shortcuts, #notice { max-width: var(--bar-width, 700px); margin-inline: auto; }
 h1 {
     position: absolute;
