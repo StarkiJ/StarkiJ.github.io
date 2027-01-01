@@ -97,14 +97,16 @@
         if (from < 0 || from === to || to < 0 || to >= list.length) return;
         const [item] = list.splice(from, 1);
         list.splice(to, 0, item);
-        if (list === settings.engines) {
-            persist();
-            listEngines();
-            engineList.children[to].querySelector(".grip").focus();
-        } else {
-            saveSites();
-            shortcuts.children[to].querySelector(".site-link").focus({ preventScroll: true });
-        }
+        persist();
+
+        // Move just this node so the other rows can finish sliding in place.
+        const site = list === settings.sites;
+        if (site) closeSiteEditor();
+        const rows = (site ? shortcuts : engineList).children;
+        const row = rows[from];
+        if (from < to) rows[to].after(row);
+        else rows[to].before(row);
+        row.querySelector(site ? ".site-link" : ".grip").focus({ preventScroll: site });
         byId("move-status").textContent = item.name + " 已移至第 " + (to + 1) + " 位。";
     }
 
@@ -117,7 +119,7 @@
     enableSorting(shortcuts, {
         row: ".tile", handle: ".site-link", touch: ".icon",
         longPress: () => setManaging(true),
-        move: (from, to) => move(settings.sites, from, Math.min(to, settings.sites.length - 1))
+        move: (from, to) => move(settings.sites, from, to)
     });
     enableSorting(engineList, {
         row: ".engine-row", handle: ".grip, .choose-engine", touch: ".grip", vertical: true,
@@ -125,7 +127,7 @@
     });
 
     function tile(site, preview) {
-        // Preserve loaded icons across reorders and cancelled imports.
+        // Preserve loaded icons across edits and cancelled imports.
         if (tiles.has(site)) return tiles.get(site);
         const wrapper = byId("site-tile").content.firstElementChild.cloneNode(true);
         const link = wrapper.querySelector(".site-link");

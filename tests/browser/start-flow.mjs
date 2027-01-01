@@ -57,14 +57,51 @@ async function withTouch(client, run) {
     }
 }
 
-async function dragItem(client, from, to, selector = ".site-link .icon") {
-    const points = await centers(client, selector);
-    for (const [type, point] of [
-        ["mousePressed", points[from]], ["mouseMoved", points[to]], ["mouseReleased", points[to]]
-    ]) {
-        await client.send("Input.dispatchMouseEvent", {
-            type, ...point, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1
-        });
+function mouse(client, type, point) {
+    return client.send("Input.dispatchMouseEvent", {
+        type, ...point, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1
+    });
+}
+
+function settleReorder(js) {
+    return js(`Promise.all(document.getAnimations().filter(a => a.id === "reorder").map(a => a.finished)).then(() => true)`);
+}
+
+async function checkShortcutPreview(client, js, names) {
+    const { saved } = settingsActions(client);
+    const original = await names();
+    const before = await saved();
+    const icons = () => centers(client, "#shortcuts .icon");
+    const points = await icons();
+    const target = points.findIndex(point => point.y > points[0].y);
+    await mouse(client, "mousePressed", points[1]);
+    await mouse(client, "mouseMoved", points[target]);
+    await settleReorder(js);
+    assert.deepEqual(await icons(), [points[0], points[target], ...points.slice(1, target), ...points.slice(target + 1)],
+        "Only the intervening sites should shift, including across rows");
+    assert.deepEqual(await saved(), before, "Preview saved a new order");
+
+    // Reverse past the origin, then release outside without a final pointermove.
+    await mouse(client, "mouseMoved", points[0]);
+    await settleReorder(js);
+    assert.deepEqual(await icons(), [points[1], points[0], ...points.slice(2)]);
+    await mouse(client, "mouseReleased", { x: points[0].x, y: points[0].y - 100 });
+    await settleReorder(js);
+    assert.deepEqual(await icons(), points);
+    assert.deepEqual(await names(), original);
+
+    await client.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    try {
+        await mouse(client, "mousePressed", points[0]);
+        await mouse(client, "mouseMoved", points.at(-1));
+        assert.deepEqual(await icons(), [points.at(-1), ...points.slice(0, -2), points.at(-1)],
+            "The add button should stay still and the last site should yield immediately");
+        await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+        await mouse(client, "mouseReleased", points.at(-1));
+        assert.deepEqual(await names(), original);
+        assert.deepEqual(await saved(), before);
+    } finally {
+        await client.send("Emulation.setEmulatedMedia", { features: [] });
     }
 }
 
@@ -130,7 +167,21 @@ async function checkEnginePicker(client, js) {
     await waitForList();
     assert.deepEqual(await names(), ["Google", "必应", "百度", "测试"]);
     assert.equal(await js("document.querySelector('.engine-row:last-child kbd').textContent"), "ex");
-    await dragItem(client, 3, 0, ".grip");
+    // A short viewport forces edge scrolling while the pointer stays still.
+    await js(`document.querySelector('#engine-list').style.maxHeight =
+        document.querySelector('.engine-row').offsetHeight * 2.5 + "px"`);
+    const points = await centers(client, ".grip");
+    await js("document.querySelector('#engine-list').scrollTop = document.querySelector('#engine-list').scrollHeight");
+    const last = (await centers(client, ".grip"))[3];
+    const edge = { x: last.x, y: points[0].y - 10 };
+    await mouse(client, "mousePressed", last);
+    await mouse(client, "mouseMoved", edge);
+    await waitFor(client, "document.querySelector('#engine-list').scrollTop === 0", "Engine drag did not scroll up");
+    await settleReorder(js);
+    assert.deepEqual(await centers(client, ".grip"), [...points.slice(1), edge]);
+    await mouse(client, "mouseReleased", edge);
+    await settleReorder(js);
+    await js("document.querySelector('#engine-list').style.maxHeight = ''");
     assert.deepEqual(await names(), ["测试", "Google", "必应", "百度"]);
     assert.equal(await current(), "Google");
     await withTouch(client, async drag => {
@@ -591,6 +642,7 @@ export async function runStartPage(client, visit) {
         await waitFor(client, "document.querySelector('.site-link img').naturalWidth === 48", "Stale icon did not update");
         refresh = null;
         await checkShortcutGrid(client, core.defaultLayout.columns, core.defaultLayout.size);
+        await checkShortcutPreview(client, js, names);
         await checkShortcutEditor(client, js);
         await checkTouchShortcuts(client, js, names);
         // Simulate an existing profile that deliberately has no sites.
@@ -641,7 +693,10 @@ export async function runStartPage(client, visit) {
         assert.equal(await js("new URL(document.querySelectorAll('#shortcuts a')[1].href).searchParams.get('q')"),
             "site:second.example C++ & 你好");
         await checkEnginePicker(client, js);
-        await dragItem(client, 0, 1);
+        const [first, second] = await centers(client);
+        await mouse(client, "mousePressed", first);
+        await mouse(client, "mouseMoved", second);
+        await mouse(client, "mouseReleased", second);
         assert.deepEqual(await names(), ["备选", "测试", "无图"]);
         await js("document.querySelector('.edit-site').click()");
         assert.deepEqual(await js(`Array.from(document.querySelectorAll("#site-editor:not([hidden]) input"))
