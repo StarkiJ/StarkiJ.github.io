@@ -50,7 +50,7 @@
         ["www.youtube.com", "https://www.youtube.com/results?search_query={q}"],
         ["www.bilibili.com", "https://search.bilibili.com/all?keyword={q}"]
     ]);
-    const engines = [
+    const presetEngines = [
         { name: "Bing", pattern: "https://www.bing.com/search?q={q}" },
         { name: "Google", pattern: "https://www.google.com/search?q={q}" },
         { name: "百度", pattern: "https://www.baidu.com/s?wd={q}" },
@@ -58,7 +58,7 @@
         { name: "bilibili", pattern: nativeSearch.get("www.bilibili.com"), alias: "b" },
         { name: "GitHub", pattern: nativeSearch.get("github.com"), alias: "gh" },
         { name: "力扣", pattern: nativeSearch.get("leetcode.cn"), alias: "lc" }
-    ].map(engine);
+    ];
 
     function presetSites() {
         return [
@@ -75,20 +75,16 @@
             { name: "YouTube", address: "https://www.youtube.com/" },
             { name: "bilibili", address: "https://www.bilibili.com/" },
             { name: "OGS", address: "https://online-go.com/" }
-        ].map(site);
+        ];
     }
 
     // A saved list, even an empty one, belongs to the user.
     function initialSettings() {
-        const providers = engines.map(item => ({ ...item }));
-        return {
-            version: configVersion, engine: providers[0], engines: providers, sites: presetSites(),
-            theme: defaultTheme, layout: { ...defaultLayout }
-        };
+        return validateSettings({ version: configVersion });
     }
 
     function missingPresets(sites) {
-        return presetSites().filter(preset => !sites.some(item =>
+        return presetSites().map(site).filter(preset => !sites.some(item =>
             item.address === preset.address || item.name.toLowerCase() === preset.name.toLowerCase()
         ));
     }
@@ -177,12 +173,12 @@
         if (next) checkEngine(list, next, previous);
         if (!previous) {
             list.push(next);
+            settings.engine = next;
             return;
         }
         const index = list.indexOf(previous);
         if (next) list[index] = next;
-        else if (list.length > 1) list.splice(index, 1);
-        else throw new Error("请保留至少一个搜索引擎。");
+        else list.splice(index, 1);
         if (previous === settings.engine) settings.engine = next || list[0];
     }
 
@@ -207,11 +203,11 @@
         return result;
     }
 
-    function readProviders(data) {
-        if (!Array.isArray(data.engines) || !data.engines.length) throw new Error("搜索引擎列表无效。");
+    function readProviders({ engines = presetEngines, engine: preferred }) {
+        if (!Array.isArray(engines)) throw new Error("搜索引擎列表无效。");
         const byAddress = new Map();
         const aliases = new Set();
-        for (const record of data.engines) {
+        for (const record of engines) {
             const item = engine(record);
             const key = engineKey(item);
             if (byAddress.has(key)) throw new Error("搜索地址与「" + byAddress.get(key).name + "」重复。");
@@ -219,16 +215,16 @@
             if (item.alias) aliases.add(item.alias);
             byAddress.set(key, item);
         }
-        const selected = byAddress.get(engineKey(engine(data.engine)));
-        if (!selected) throw new Error("默认搜索引擎不在引擎列表中。");
-        return { engine: selected, engines: Array.from(byAddress.values()) };
+        const list = Array.from(byAddress.values());
+        const selected = preferred === undefined ? list[0] : byAddress.get(engineKey(engine(preferred)));
+        if (list.length && !selected) throw new Error("默认搜索引擎不在引擎列表中。");
+        return { engine: selected, engines: list };
     }
 
-    function validateSettings(data) {
-        if (!data || !Array.isArray(data.sites)) throw new Error("请使用起始页导出的配置文件。");
-        if (data.version !== configVersion) throw new Error("不支持该配置版本。");
+    function readSites(records = presetSites()) {
+        if (!Array.isArray(records)) throw new Error("网站列表无效。");
         const addresses = new Set();
-        const sites = data.sites.map((record, index) => {
+        return records.map((record, index) => {
             if (typeof record?.address !== "string" || (record.name !== undefined && typeof record.name !== "string")) {
                 throw new Error("第 " + (index + 1) + " 个网站格式无效。");
             }
@@ -237,8 +233,15 @@
             addresses.add(item.address);
             return item;
         });
+    }
+
+    function validateSettings(data) {
+        if (data?.version !== configVersion) throw new Error("不支持该配置版本。");
         const theme = Object.keys(themes).includes(data.theme) ? data.theme : defaultTheme;
-        return { version: configVersion, ...readProviders(data), sites, theme, layout: layoutSettings(data.layout) };
+        return {
+            version: configVersion, ...readProviders(data), sites: readSites(data.sites),
+            theme, layout: layoutSettings(data.layout)
+        };
     }
 
     function readSettings(value) {
@@ -260,6 +263,7 @@
         if (!text) return provider.address;
         const host = provider.address && new URL(provider.address).hostname;
         const pattern = provider.pattern || nativeSearch.get(host);
+        if (!pattern && !fallback) return provider.address;
         if (!pattern) text = "site:" + host + " " + text;
         return (pattern || fallback.pattern).replaceAll("{q}", encodeURIComponent(text));
     }

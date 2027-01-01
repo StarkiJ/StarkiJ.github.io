@@ -70,21 +70,22 @@
 
     function refreshLinks(config = settings) {
         const { provider, text } = core.resolveQuery(config, query.value);
-        byId("engine-name").textContent = provider.name;
-        byId("submit").title = "使用 " + provider.name + " 搜索";
+        byId("engine-name").textContent = provider?.name ?? "添加引擎";
+        byId("submit").title = provider ? "使用 " + provider.name + " 搜索" : "添加搜索引擎";
         byId("clear").hidden = !query.value;
         shortcuts.querySelectorAll("a").forEach((link, i) => {
             const site = config.sites[i];
             link.href = core.destination(site, text, config.engine);
-            link.title = text ? "搜索 " + site.name : site.name + " · " + site.address;
+            link.title = link.href === site.address ? site.name + " · " + site.address : "搜索 " + site.name;
         });
     }
 
     byId("search").addEventListener("submit", event => {
         event.preventDefault();
         const { provider, text } = core.resolveQuery(settings, query.value);
+        if (!provider) return editEngine();
         if (!text) return query.focus();
-        window.open(core.destination(provider, text, settings.engine), "_blank", "noopener,noreferrer");
+        window.open(core.destination(provider, text), "_blank", "noopener,noreferrer");
     });
     query.addEventListener("input", () => refreshLinks());
     byId("clear").onclick = () => {
@@ -283,6 +284,10 @@
         engineMenu.style.maxHeight = Math.max(100, space - 16) + "px";
     }
 
+    function focusEngine() {
+        (engineList.querySelector('[aria-pressed="true"]') || byId("add-engine")).focus();
+    }
+
     function listEngines() {
         const rows = [];
         for (const [label, item] of core.engineChoices(settings)) {
@@ -303,10 +308,6 @@
             remove.title = "删除 " + label;
             modify.setAttribute("aria-label", modify.title);
             remove.setAttribute("aria-label", remove.title);
-            if (settings.engines.length === 1) {
-                remove.disabled = true;
-                remove.title = "请保留至少一个搜索引擎";
-            }
             select.onclick = () => {
                 settings.engine = item;
                 saveEngines();
@@ -319,7 +320,7 @@
                 core.replaceEngine(settings, item, null);
                 saveEngines();
                 listEngines();
-                engineList.querySelector('[aria-pressed="true"]').focus();
+                focusEngine();
             };
             rows.push(row);
         }
@@ -333,9 +334,7 @@
         }
     });
     engineMenu.addEventListener("toggle", event => {
-        if (event.newState === "open") {
-            engineList.querySelector('[aria-pressed="true"]').focus();
-        }
+        if (event.newState === "open") focusEngine();
     });
     window.addEventListener("resize", () => {
         if (engineMenu.matches(":popover-open")) positionEngines();
@@ -364,7 +363,6 @@
         try {
             const item = core.engine({ name: name.value, pattern: pattern.value, alias: alias.value });
             core.replaceEngine(settings, editingEngine, item);
-            if (!editingEngine) settings.engine = item;
         } catch (err) {
             error.textContent = err.message;
             return;

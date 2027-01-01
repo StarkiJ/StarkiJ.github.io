@@ -20,7 +20,6 @@ button, input { color: inherit; font: inherit; min-width: 0; }
 a { color: inherit; text-decoration: none; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 button, .icon, .heading, .actions { display: flex; align-items: center; justify-content: center; gap: 10px; }
-button:disabled { opacity: .35; cursor: default; }
 button, a { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 [hidden], p:empty { display: none; }
@@ -278,10 +277,11 @@ body:has(#engine-menu:popover-open) #edit-engine svg { transform: rotate(180deg)
 .engine-row [aria-pressed=true] { font-weight: 600; color: var(--accent); }
 .engine-row [aria-pressed=true] svg { stroke-width: 2.5; }
 .engine-row.dragging { cursor: grabbing; background: var(--surface); box-shadow: 0 3px 14px var(--raised-shadow); }
-#add-engine { flex: none; min-height: 42px; margin-top: 6px; border-top: 1px solid var(--line); color: var(--accent); font-weight: 500; }
+#add-engine { flex: none; min-height: 42px; color: var(--accent); font-weight: 500; }
+#engine-list:not(:empty) + #add-engine { margin-top: 6px; border-top: 1px solid var(--line); }
 @media (hover: hover) {
     .engine-row button:hover, #add-engine:hover { background: var(--tint); color: var(--accent); }
-    .engine-row .remove-engine:enabled:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+    .engine-row .remove-engine:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
 }
 @media (pointer: coarse) {
     .edit-site { width: clamp(var(--edit-size), var(--side), 36px); height: 36px; }

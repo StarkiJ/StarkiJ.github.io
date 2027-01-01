@@ -133,11 +133,6 @@ test("backups and local storage preserve the theme and both layouts regardless o
     const restored = importBackup(backup);
     assert.deepEqual(restored, profile);
     assert.equal(restored.engine, restored.engines[1]);
-
-    const previous = JSON.parse(backup);
-    delete previous.layout.height;
-    delete previous.layout.mobileHeight;
-    assert.deepEqual(importBackup(JSON.stringify(previous)).layout, { ...defaultLayout, ...previous.layout });
 });
 
 test("grid capacity reserves the icon, pencil target and gap at each size", () => {
@@ -158,7 +153,7 @@ test("start page rejects malformed, unrelated, incompatible and unsafe backups",
     const first = good.sites[0];
     for (const invalid of [
         null, {}, { type: "other" }, { version: good.version + 1 }, { engine: null }, { sites: {} },
-        { engines: [] }, { engines: {} }, { engines: [null] }, { engines: [good.engine, good.engine] },
+        { engines: {} }, { engines: [null] }, { engines: [good.engine, good.engine] },
         { engines: [{ name: "x", pattern: "javascript:{q}" }] },
         { sites: [first, first] }, { sites: [{ address: "javascript:alert(1)" }] },
         { engines: [{ ...good.engine, alias: "GH" }, engine({ name: "Other", pattern: "other.example/?q={q}", alias: "gh" })] },
