@@ -117,8 +117,9 @@ test("start page validates both edited and restored URLs", () => {
     assert.throws(() => readSettings(JSON.stringify({ ...initialSettings(), sites: [{ address: "file:///data" }] })));
 });
 
-test("backups and local storage preserve both layout preferences regardless of grid capacity", () => {
+test("backups and local storage preserve the theme and both layouts regardless of grid capacity", () => {
     const profile = initialSettings();
+    profile.theme = "night";
     profile.sites.reverse();
     profile.engine = profile.engines[1];
     Object.assign(profile.layout, {

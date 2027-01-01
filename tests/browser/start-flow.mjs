@@ -297,6 +297,7 @@ function settingsActions(client) {
 
 async function checkSettings(client, js, names) {
     const { click, saved, restore, download } = settingsActions(client);
+    const activeTheme = () => js("document.documentElement.dataset.theme");
     const visibleFields = () => js(`Object.fromEntries(Array.from(document.querySelectorAll('#layout input[type=range]'))
         .filter(input => input.getClientRects().length)
         .map(input => [input.name, input.valueAsNumber]))`);
@@ -310,7 +311,13 @@ async function checkSettings(client, js, names) {
     })()`), true);
     await click("#manager .close");
     assert.equal(await js("document.querySelector('dialog[open]')"), null);
-    await click("#settings");
+
+    // A theme-only edit must trigger the same unsaved changes prompt as a layout edit.
+    await click("#settings", "#themes input[value=night]", "#manager .close");
+    assert.equal(await js("document.querySelector('#confirm-settings').open"), true);
+    await click("#discard-settings");
+    assert.equal(await activeTheme(), original.theme);
+    await click("#settings", "#themes input[value=night]");
     assert.equal(await js("document.querySelector('#extension-guide').hidden"), true);
     const { mobileHeight, mobileSize, mobileColumns, mobileLabelSize } = original.layout;
     const count = await fittedColumns(client, mobileColumns, mobileSize);
@@ -357,9 +364,16 @@ async function checkSettings(client, js, names) {
     assert.deepEqual(JSON.parse(await download()).layout, original.layout);
     await click("#preview");
     assert.equal(await js("document.querySelector('#layout').getClientRects().length"), 0);
+    assert.equal(await activeTheme(), "night");
+    const backgrounds = await js(`Array.from(document.querySelectorAll("#shortcuts .icon"), el => getComputedStyle(el).backgroundColor)`);
+    assert.equal(new Set(backgrounds).size, 1, "Night shortcut backgrounds should match");
+    const initial = await js(`getComputedStyle(document.querySelector(".site-link .icon:not(:has(img))")).color`);
+    const brightness = rgb => rgb.match(/\d+/g).slice(0, 3).reduce((sum, n) => sum + Number(n), 0);
+    assert.ok(brightness(initial) < brightness(backgrounds[0]), "Fallback initials should be darker than the tile");
     await click("#preview", "#save-settings");
 
     const afterSave = await saved();
+    assert.equal(afterSave.theme, "night");
     await click("#settings");
     const backup = await download();
     assert.ok(!backup.includes("don't export"));
@@ -394,12 +408,15 @@ async function checkSettings(client, js, names) {
     data.sites.reverse();
     data.sites[0].address = "https://preview-only.example/";
     data.engine = data.engines.find(item => item.name === "Google");
+    data.theme = original.theme;
     data.layout.showTitle = true;
     assert.match(await restore(JSON.stringify(data)), /预览/);
+    assert.equal(await activeTheme(), data.theme);
     assert.deepEqual(await names(), ["无图", "测试"]);
     assert.equal(await js("document.querySelector('#engine-name').textContent"), "Google");
     assert.deepEqual(await saved(), afterSave);
     await click("#manager .close", "#discard-settings");
+    assert.equal(await activeTheme(), afterSave.theme);
     assert.equal(await js("document.querySelector('#engine-name').textContent"), "测试");
     assert.deepEqual(await names(), ["测试", "无图"]);
 
@@ -510,6 +527,7 @@ async function checkResponsiveGrid(client, js, reload) {
     await checkShortcutGrid(client, backup.layout.mobileColumns, backup.layout.mobileSize);
     await click("#save-settings");
     await reload();
+    assert.equal(await js("document.documentElement.dataset.theme"), backup.theme);
     assert.ok(await checkSearchHeight(js) < backup.layout.mobileHeight);
     await resize(client, 615, 720);
     await checkSearchHeight(js, backup.layout.mobileHeight);

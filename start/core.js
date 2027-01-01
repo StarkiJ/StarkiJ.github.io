@@ -3,6 +3,11 @@
 
     const configVersion = 3;
     const storageKeys = Object.freeze({ settings: "starki.start.settings", icon: "starki.start.icon:" });
+    const themes = Object.freeze({
+        forest: "青山晨雾", autumn: "秋山落日", snow: "雪山冬晨",
+        dusk: "暮色山岚", night: "月夜松林", minimal: "纯净极简"
+    });
+    const defaultTheme = "forest";
     const defaultLayout = Object.freeze({
         width: 700, height: 60, mobileHeight: 60,
         columns: 8, mobileColumns: 5, size: 50, mobileSize: 44,
@@ -76,7 +81,10 @@
     // A saved list, even an empty one, belongs to the user.
     function initialSettings() {
         const providers = engines.map(item => ({ ...item }));
-        return { version: configVersion, engine: providers[0], engines: providers, sites: presetSites(), layout: { ...defaultLayout } };
+        return {
+            version: configVersion, engine: providers[0], engines: providers, sites: presetSites(),
+            theme: defaultTheme, layout: { ...defaultLayout }
+        };
     }
 
     function missingPresets(sites) {
@@ -229,7 +237,8 @@
             addresses.add(item.address);
             return item;
         });
-        return { version: configVersion, ...readProviders(data), sites, layout: layoutSettings(data.layout) };
+        const theme = Object.keys(themes).includes(data.theme) ? data.theme : defaultTheme;
+        return { version: configVersion, ...readProviders(data), sites, theme, layout: layoutSettings(data.layout) };
     }
 
     function readSettings(value) {
@@ -269,7 +278,7 @@
     }
 
     const api = {
-        storageKeys, initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
+        storageKeys, themes, initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
         defaultLayout, gridMetrics, maxIconSize, layoutRanges, engineChoices, replaceEngine, exportBackup, importBackup
     };
     if (typeof module === "object" && module.exports) module.exports = api;

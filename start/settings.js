@@ -3,7 +3,6 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     "use strict";
     const core = window.StartCore;
     const byId = id => document.getElementById(id);
-    const storageKey = core.storageKeys.settings;
     const main = document.querySelector("main");
     const title = main.querySelector("h1");
     const search = byId("search");
@@ -20,20 +19,31 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     const extensionGuide = byId("extension-guide");
     const confirmation = byId("confirm-settings");
     const mobile = matchMedia("(max-width: 620px)");
-    let settings;
+    const settings = startProfile;
     let draft;
     let manageAfterClose = false;
 
-    try {
-        settings = core.readSettings(localStorage.getItem(storageKey));
-    } catch {
-        settings = core.initialSettings();
-        byId("notice").textContent = "无法读取本地设置，已使用初始配置。";
+    const landscape = setupStartLandscape();
+    const themes = byId("themes");
+    themes.onchange = event => {
+        draft.theme = event.target.value;
+        landscape.setTheme(draft.theme);
+    };
+
+    function renderThemes() {
+        const template = byId("theme-option").content.firstElementChild;
+        for (const [id, name] of Object.entries(core.themes)) {
+            const option = template.cloneNode(true);
+            option.querySelector("input").value = id;
+            option.querySelector("span").textContent = name;
+            themes.append(option);
+            landscape.drawPreview(option.querySelector("canvas"), id);
+        }
     }
 
     function persist() {
         try {
-            localStorage.setItem(storageKey, JSON.stringify(settings));
+            localStorage.setItem(core.storageKeys.settings, JSON.stringify(settings));
             byId("notice").textContent = "";
         } catch {
             byId("notice").textContent = "浏览器无法保存设置，本次更改仅在当前页面有效。";
@@ -146,6 +156,8 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
 
     function beginDraft(imported) {
         draft = imported || { ...settings, layout: { ...settings.layout } };
+        themes.querySelector(`input[value="${draft.theme}"]`).checked = true;
+        landscape.setTheme(draft.theme);
         if (imported) renderSites(draft);
         applyLayout();
         const saveLabel = imported ? "保存并替换" : "保存";
@@ -203,16 +215,14 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
         confirmation.close();
         manager.close();
         if (importing) renderSites();
-        if (!save) applyLayout();
+        if (!save) {
+            landscape.setTheme(settings.theme);
+            applyLayout();
+        }
     }
 
     function requestClose() {
-        const importing = draft.sites !== settings.sites;
-        // Local edits share the saved lists. Only a file import can change them.
-        const unchanged = importing
-            ? JSON.stringify(draft) === JSON.stringify(settings)
-            : Object.keys(draft.layout).every(key => draft.layout[key] === settings.layout[key]);
-        if (unchanged) return finishSettings(false);
+        if (JSON.stringify(draft) === JSON.stringify(settings)) return finishSettings(false);
         if (!manager.open) manager.showModal();
         confirmation.showModal();
     }
@@ -266,6 +276,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     extensionHelp.onclick = () => showExtensionGuide(extensionGuide.hidden);
     byId("settings").onclick = () => {
         manageAfterClose = false;
+        if (!themes.childElementCount) renderThemes();
         beginDraft();
         showExtensionGuide(false);
         previewPage(false);

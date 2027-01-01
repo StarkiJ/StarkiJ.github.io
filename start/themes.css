@@ -1,0 +1,88 @@
+:root {
+    color-scheme: light;
+    --surface: #fff;
+    --on-accent: #fff;
+    --danger: #a13931;
+    --shadow: var(--ink);
+    --accent-hover: color-mix(in srgb, var(--accent) 83%, black);
+    --focus: var(--accent);
+    --placeholder: var(--muted);
+}
+
+/* Preview canvases use the same sky and page colors as the full landscape. */
+:root:not([data-theme]), [data-theme="forest"] {
+    --sky: #dae9e4;
+    --page: #faf9f2;
+    --ink: #153e36;
+    --accent: #1a5d4f;
+    --dot: #db8d57;
+    --muted: #567268;
+    --mist: #eef4f0;
+    --line: #dbe5de;
+    --shadow: #1a4938;
+    --accent-hover: #114c40;
+    --focus: #288570;
+    --placeholder: #72847f;
+}
+
+[data-theme="autumn"] {
+    --sky: #f1bd96;
+    --page: #fcf6ec;
+    --ink: #512b20;
+    --accent: #984524;
+    --dot: #dd722c;
+    --muted: #805c47;
+    --mist: #f9efe5;
+    --line: #ebdbc9;
+}
+
+[data-theme="snow"] {
+    --sky: #a9c9e4;
+    --page: #f3f8fc;
+    --ink: #203e5b;
+    --accent: #37688f;
+    --dot: #d88669;
+    --muted: #506e86;
+    --mist: #ebf3fa;
+    --line: #d2e2ef;
+}
+
+[data-theme="dusk"] {
+    --sky: #948dcc;
+    --page: #fbf5fa;
+    --ink: #432a52;
+    --accent: #754480;
+    --dot: #dc6d6e;
+    --muted: #765e7c;
+    --mist: #f5edf6;
+    --line: #e8d9e9;
+}
+
+[data-theme="night"] {
+    color-scheme: dark;
+    --sky: #0c1834;
+    --page: #101c2c;
+    --ink: #e9f4ff;
+    --accent: #94d6ef;
+    --dot: #ffd99a;
+    --muted: #afc5da;
+    --mist: #263b53;
+    --line: #354c66;
+    --surface: #192b41;
+    --on-accent: #0e2e43;
+    --danger: #ffa9a1;
+    --shadow: #000815;
+    --accent-hover: #b8eaff;
+}
+[data-theme="night"] #shortcuts .icon { background: #e2ecf6; color: var(--on-accent); }
+
+[data-theme="minimal"] {
+    --sky: #e6e9f1;
+    --page: #f8f9fb;
+    --ink: #252d3d;
+    --accent: #445573;
+    --dot: #8296bc;
+    --muted: #5e6a7f;
+    --mist: #eef1f6;
+    --line: #dde2eb;
+}

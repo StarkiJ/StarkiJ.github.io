@@ -4,14 +4,28 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#dae9e4">
-    <meta name="description" content="Starki 的浏览器起始页，支持自定义常用网站、快捷指令和搜索引擎。">
+    <meta name="description" content="Starki 的浏览器起始页，支持自定义外观主题、常用网站、快捷指令和搜索引擎。">
     <title>起始页 · Starki</title>
     <link rel="canonical" href="https://starkij.github.io/start/index.html">
     <link rel="icon" href="../images/head.jpg">
+    <link rel="stylesheet" href="themes.css">
     <link rel="stylesheet" href="style.css">
+    <script src="core.js"></script>
+    <script>
+        // Load the profile once and apply its palette before the first paint.
+        let startProfile;
+        try {
+            startProfile = StartCore.readSettings(localStorage.getItem(StartCore.storageKeys.settings));
+        } catch {
+            startProfile = StartCore.initialSettings();
+            document.addEventListener("DOMContentLoaded", () => {
+                document.getElementById("notice").textContent = "无法读取本地设置，已使用初始配置。";
+            });
+        }
+        document.documentElement.dataset.theme = startProfile.theme;
+    </script>
     <script defer src="../shared/download.js"></script>
     <script defer src="landscape.js"></script>
-    <script defer src="core.js"></script>
     <script defer src="icons.js"></script>
     <script defer src="reorder.js"></script>
     <script defer src="settings.js"></script>
@@ -110,6 +124,17 @@
             <p class="hint" id="layout-mode"></p>
             <button id="manage-shortcuts" class="link-button" type="button">管理快捷方式</button>
         </div>
+        <section aria-labelledby="theme-title">
+            <h3 id="theme-title">外观主题</h3>
+            <div id="themes" role="radiogroup" aria-labelledby="theme-title"></div>
+            <template id="theme-option">
+                <label>
+                    <input type="radio" name="theme">
+                    <canvas width="360" height="156" aria-hidden="true"></canvas>
+                    <span></span>
+                </label>
+            </template>
+        </section>
         <section aria-labelledby="layout-title">
             <div class="heading">
                 <h3 id="layout-title">页面布局</h3>
