@@ -60,23 +60,21 @@
         { name: "力扣", pattern: nativeSearch.get("leetcode.cn"), alias: "lc" }
     ];
 
-    function presetSites() {
-        return [
-            { name: "Comsoft", address: "https://comsoftwhu.github.io/" },
-            { name: "Li Qingan", address: "http://liqingan.cn/liqingan/" },
-            { name: "智慧珞珈", address: "https://zhlj.whu.edu.cn/" },
-            { name: "CS易办", address: "https://cseban.whu.edu.cn/eban/" },
-            { name: "GitHub", address: "https://github.com/" },
-            { name: "力扣", address: "https://leetcode.cn/" },
-            { name: "QQ邮箱", address: "https://mail.qq.com/" },
-            { name: "有道翻译", address: "https://fanyi.youdao.com/" },
-            { name: "ChatGPT", address: "https://chatgpt.com/" },
-            { name: "DeepSeek", address: "https://chat.deepseek.com/" },
-            { name: "YouTube", address: "https://www.youtube.com/" },
-            { name: "bilibili", address: "https://www.bilibili.com/" },
-            { name: "OGS", address: "https://online-go.com/" }
-        ];
-    }
+    const presetSites = [
+        { name: "Comsoft", address: "https://comsoftwhu.github.io/" },
+        { name: "Li Qingan", address: "http://liqingan.cn/liqingan/" },
+        { name: "智慧珞珈", address: "https://zhlj.whu.edu.cn/" },
+        { name: "CS易办", address: "https://cseban.whu.edu.cn/eban/" },
+        { name: "GitHub", address: "https://github.com/" },
+        { name: "力扣", address: "https://leetcode.cn/" },
+        { name: "QQ邮箱", address: "https://mail.qq.com/" },
+        { name: "有道翻译", address: "https://fanyi.youdao.com/" },
+        { name: "ChatGPT", address: "https://chatgpt.com/" },
+        { name: "DeepSeek", address: "https://chat.deepseek.com/" },
+        { name: "YouTube", address: "https://www.youtube.com/" },
+        { name: "bilibili", address: "https://www.bilibili.com/" },
+        { name: "OGS", address: "https://online-go.com/" }
+    ];
 
     // A saved list, even an empty one, belongs to the user.
     function initialSettings() {
@@ -84,7 +82,7 @@
     }
 
     function missingPresets(sites) {
-        return presetSites().map(site).filter(preset => !sites.some(item =>
+        return presetSites.map(site).filter(preset => !sites.some(item =>
             item.address === preset.address || item.name.toLowerCase() === preset.name.toLowerCase()
         ));
     }
@@ -131,46 +129,37 @@
         return { name: name.trim(), pattern: searchPattern(pattern), alias: shortcut };
     }
 
-    // Compare the search endpoint, ignoring display names, protocol and tracking parameters.
-    // Keep scoped queries (e.g. "site:example.org {q}") distinct from a general search.
-    function engineKey(item) {
-        const url = new URL(item.pattern);
+    // Keep query keys and filters (e.g. title vs author), ignoring only known metadata.
+    function engineKey(pattern) {
+        const url = new URL(pattern);
         const host = url.host.replace(/^www\./, "").replace(/^(cn|global)\.bing\.com$/, "bing.com");
         const path = url.pathname.replace(/\/+$/, "") || (host === "bing.com" ? "/search" : "");
-        const query = [...url.searchParams.values()].filter(value => value.includes("{q}"));
-        const hash = url.hash.includes("{q}") ? url.hash : "";
-        return JSON.stringify([host, path, query, hash]);
+        url.searchParams.sort();
+        const query = [...url.searchParams].filter(([key, value]) => {
+            const metadata = /^utm_/i.test(key) || (host === "bing.com" && /^(form|setlang)$/i.test(key));
+            return !metadata || value.includes("{q}");
+        });
+        return JSON.stringify([host, path, query, url.hash]);
     }
 
-    function checkEngine(list, item, previous) {
-        const others = list.filter(entry => entry !== previous);
-        const key = engineKey(item);
-        const duplicate = others.find(entry => engineKey(entry) === key);
-        if (duplicate) throw new Error("该搜索地址已由「" + duplicate.name + "」使用。");
-        const conflict = item.alias && others.find(entry => entry.alias === item.alias);
-        if (conflict) throw new Error("快捷指令「" + item.alias + "」已由「" + conflict.name + "」使用。");
-        if (item.name !== previous?.name && others.some(entry => entry.name.toLowerCase() === item.name.toLowerCase())) {
-            throw new Error("已有同名搜索引擎，请换一个名称。");
-        }
-    }
-
-    function engineChoices({ engines }) {
-        const choices = new Map();
+    function indexEngines(engines) {
+        const byAddress = new Map(), aliases = new Map(), names = new Set();
         for (const item of engines) {
-            let key = item.name;
-            if (choices.has(key)) {
-                const host = new URL(item.pattern).hostname;
-                key = item.name + "（" + host + "）";
-                for (let i = 2; choices.has(key); i++) key = item.name + "（" + host + " · " + i + "）";
-            }
-            choices.set(key, item);
+            const key = engineKey(item.pattern);
+            const name = item.name.toLowerCase();
+            if (byAddress.has(key)) throw new Error("该搜索地址已由「" + byAddress.get(key).name + "」使用。");
+            if (aliases.has(item.alias)) throw new Error("快捷指令「" + item.alias + "」已由「" + aliases.get(item.alias) + "」使用。");
+            if (names.has(name)) throw new Error("已有同名搜索引擎，请换一个名称。");
+            byAddress.set(key, item);
+            if (item.alias) aliases.set(item.alias, item.name);
+            names.add(name);
         }
-        return choices;
+        return byAddress;
     }
 
     function replaceEngine(settings, previous, next) {
         const list = settings.engines;
-        if (next) checkEngine(list, next, previous);
+        if (next) indexEngines([...list.filter(item => item !== previous), next]);
         if (!previous) {
             list.push(next);
             settings.engine = next;
@@ -187,41 +176,36 @@
         return { name: name.trim() || url.hostname.replace(/^www\./, ""), address: url.href };
     }
 
-    function layoutSettings(layout = {}) {
-        if (!layout || typeof layout !== "object" || Array.isArray(layout)) throw new Error("布局配置无效。");
-        const values = { ...defaultLayout, ...layout };
-        const result = {};
+    function layoutSettings(layout) {
+        const result = { ...defaultLayout };
         for (const [key, { min, step = 1 }] of Object.entries(layoutRanges)) {
-            const n = values[key];
-            if (!Number.isSafeInteger(n) || n < min || n % step) throw new Error("布局尺寸或列数无效。");
-            result[key] = n;
+            const value = layout?.[key];
+            if (typeof value !== "number") continue;
+            const snapped = Math.round(value / step) * step;
+            if (Number.isSafeInteger(snapped)) result[key] = Math.max(min, snapped);
         }
         for (const key of ["showNames", "showTitle", "showNetwork"]) {
-            if (typeof values[key] !== "boolean") throw new Error("布局显示选项无效。");
-            result[key] = values[key];
+            if (typeof layout?.[key] === "boolean") result[key] = layout[key];
         }
         return result;
     }
 
     function readProviders({ engines = presetEngines, engine: preferred }) {
         if (!Array.isArray(engines)) throw new Error("搜索引擎列表无效。");
-        const byAddress = new Map();
-        const aliases = new Set();
-        for (const record of engines) {
-            const item = engine(record);
-            const key = engineKey(item);
-            if (byAddress.has(key)) throw new Error("搜索地址与「" + byAddress.get(key).name + "」重复。");
-            if (item.alias && aliases.has(item.alias)) throw new Error("配置中有重复的快捷指令。");
-            if (item.alias) aliases.add(item.alias);
-            byAddress.set(key, item);
+        const list = engines.map(engine);
+        const byAddress = indexEngines(list);
+        let selected;
+        if (preferred?.pattern) {
+            try {
+                selected = byAddress.get(engineKey(searchPattern(preferred.pattern)));
+            } catch {
+                // Only the saved address identifies the preferred engine. A stale one is optional.
+            }
         }
-        const list = Array.from(byAddress.values());
-        const selected = preferred === undefined ? list[0] : byAddress.get(engineKey(engine(preferred)));
-        if (list.length && !selected) throw new Error("默认搜索引擎不在引擎列表中。");
-        return { engine: selected, engines: list };
+        return { engine: selected ?? list[0], engines: list };
     }
 
-    function readSites(records = presetSites()) {
+    function readSites(records = presetSites) {
         if (!Array.isArray(records)) throw new Error("网站列表无效。");
         const addresses = new Set();
         return records.map((record, index) => {
@@ -248,8 +232,8 @@
         return value == null ? initialSettings() : validateSettings(JSON.parse(value));
     }
 
-    function exportBackup(settings) {
-        return JSON.stringify({ type: "starki.start", ...validateSettings(settings) }, null, 2);
+    function exportBackup({ version, engine, engines, sites, theme, layout }) {
+        return JSON.stringify({ type: "starki.start", version, engine, engines, sites, theme, layout }, null, 2);
     }
 
     function importBackup(text) {
@@ -283,7 +267,7 @@
 
     const api = {
         storageKeys, themes, initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
-        defaultLayout, gridMetrics, maxIconSize, layoutRanges, engineChoices, replaceEngine, exportBackup, importBackup
+        defaultLayout, gridMetrics, maxIconSize, layoutRanges, replaceEngine, exportBackup, importBackup
     };
     if (typeof module === "object" && module.exports) module.exports = api;
     else root.StartCore = api;

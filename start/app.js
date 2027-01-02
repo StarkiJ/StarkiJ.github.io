@@ -95,7 +95,7 @@
     };
 
     function move(list, from, to) {
-        if (from < 0 || from === to || to < 0 || to >= list.length) return;
+        if (to < 0 || to >= list.length) return;
         const [item] = list.splice(from, 1);
         list.splice(to, 0, item);
         persist();
@@ -127,7 +127,7 @@
         move: (from, to) => move(settings.engines, from, to)
     });
 
-    function tile(site, preview) {
+    function tile(site) {
         // Preserve loaded icons across edits and cancelled imports.
         if (tiles.has(site)) return tiles.get(site);
         const wrapper = byId("site-tile").content.firstElementChild.cloneNode(true);
@@ -148,13 +148,13 @@
             event.preventDefault();
             if (event.pointerType !== "touch" && !event.sourceCapabilities?.firesTouchEvents) actions.click();
         };
-        if (!preview) tiles.set(site, wrapper);
+        tiles.set(site, wrapper);
         return wrapper;
     }
 
     function renderSites(config = settings) {
         closeSiteEditor();
-        shortcuts.replaceChildren(...config.sites.map(site => tile(site, config !== settings)), add, siteEditor);
+        shortcuts.replaceChildren(...config.sites.map(tile), add, siteEditor);
         refreshLinks(config);
         // Only saved shortcuts may access the network or the browser icon cache.
         if (config === settings) renderIcons(config.sites, shortcuts);
@@ -290,7 +290,8 @@
 
     function listEngines() {
         const rows = [];
-        for (const [label, item] of core.engineChoices(settings)) {
+        for (const item of settings.engines) {
+            const label = item.name;
             const row = byId("engine-row").content.firstElementChild.cloneNode(true);
             const select = row.querySelector(".choose-engine");
             const grip = row.querySelector(".grip");

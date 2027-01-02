@@ -21,6 +21,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     const mobile = matchMedia("(max-width: 620px)");
     const settings = startProfile;
     let draft;
+    let importing;
     let manageAfterClose = false;
 
     const landscape = setupStartLandscape();
@@ -119,12 +120,8 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
 
         const width = mobile.matches ? space.width : fit(fields.width, space.width);
         fit(fields.height, space.height);
-        if (space.gridWidth !== width) {
-            space.gridWidth = width;
-            const caption = options.showNames ? core.layoutRanges.labelSize.min * space.lineHeight : 0;
-            space.maxIcon = Math.min(core.maxIconSize(width), space.room - caption);
-        }
-        const size = fit(fields.size, space.maxIcon);
+        const caption = options.showNames ? core.layoutRanges.labelSize.min * space.lineHeight : 0;
+        const size = fit(fields.size, Math.min(core.maxIconSize(width), space.room - caption));
         const { capacity, button, pencil } = core.gridMetrics(width, size);
         const count = fit(fields.columns, capacity);
         // Leave room for one full-width character and the ellipsis.
@@ -154,17 +151,18 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
         if (entry.contentRect.width !== space.width) scheduleLayout();
     }).observe(main);
 
-    function beginDraft(imported) {
-        draft = imported || { ...settings, layout: { ...settings.layout } };
+    function beginDraft(backup) {
+        importing = !!backup;
+        draft = backup || { ...settings, layout: { ...settings.layout } };
         themes.querySelector(`input[value="${draft.theme}"]`).checked = true;
         landscape.setTheme(draft.theme);
-        if (imported) renderSites(draft);
+        if (importing) renderSites(draft);
         applyLayout();
-        const saveLabel = imported ? "保存并替换" : "保存";
+        const saveLabel = importing ? "保存并替换" : "保存";
         byId("save-settings").textContent = saveLabel;
         byId("confirm-save").textContent = saveLabel;
-        byId("confirm-title").textContent = imported ? "用备份替换当前配置吗？" : "保存本次更改吗？";
-        status.textContent = imported ? "正在预览备份中的 " + draft.sites.length + " 个网站。保存后将替换当前配置。" : "";
+        byId("confirm-title").textContent = importing ? "用备份替换当前配置吗？" : "保存本次更改吗？";
+        status.textContent = importing ? "正在预览备份中的 " + draft.sites.length + " 个网站。保存后将替换当前配置。" : "";
     }
 
     function previewPage(show) {
@@ -204,7 +202,6 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     };
 
     function finishSettings(save) {
-        const importing = draft.sites !== settings.sites;
         if (save) {
             const networkChanged = draft.layout.showNetwork !== settings.layout.showNetwork;
             Object.assign(settings, draft);

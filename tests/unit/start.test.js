@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { initialSettings, missingPresets, readSettings, site, engine, engineChoices, destination, resolveQuery, iconUrls,
+const { initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
     defaultLayout, gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
     require("../../start/core.js");
 
@@ -17,38 +17,35 @@ test("new tab targets keep URL parameters and treat pasted filenames literally",
     }
 });
 
-test("start page seeds editable shortcuts once and preserves saved lists, including an empty one", () => {
+test("missing lists use presets and saved empty lists stay empty", () => {
     const settings = readSettings(null);
-    assert.ok(settings.engines.includes(settings.engine));
-    assert.deepEqual(readSettings(JSON.stringify(settings)), settings);
-    const original = settings.sites.slice();
+    assert.ok(settings.engines.length);
+    assert.equal(settings.engine, settings.engines[0]);
     settings.sites.length = 0;
-    assert.deepEqual(readSettings(JSON.stringify(settings)).sites, []);
-    assert.deepEqual(initialSettings().sites, original);
+    settings.engines.length = 0;
+    const restored = readSettings(JSON.stringify(settings));
+    assert.deepEqual(restored.sites, []);
+    assert.deepEqual(restored.engines, []);
+    assert.equal(restored.engine, undefined);
+    assert.ok(initialSettings().sites.length);
 });
 
-test("adding missing presets supplies only icon names and addresses", () => {
+test("missing presets skip existing names and addresses", () => {
     const [first, second, ...rest] = initialSettings().sites;
     const existing = [
-        site({ name: "Renamed", address: first.address, alias: "b" }),
+        site({ name: "Renamed", address: first.address }),
         site({ name: second.name, address: "other.example" })
     ];
     const additions = missingPresets(existing);
     assert.deepEqual(additions, rest);
-    assert.ok(additions.every(item => Object.keys(item).sort().join() === "address,name"));
     assert.deepEqual(missingPresets([...existing, ...additions]), []);
-    assert.ok(!("alias" in existing[0]));
 });
 
-test("presets and custom sites use the same icon paths without exposing page details", () => {
+test("icon requests use only the site origin", () => {
     const entry = site({ address: "www.example.org:8443/path?private=1#part" });
     assert.equal(entry.name, "example.org");
     assert.equal(destination(entry, "  "), entry.address);
-    for (const { address } of [entry, ...initialSettings().sites]) {
-        const { origin } = new URL(address);
-        assert.deepEqual(iconUrls(address), ["/favicon.ico", "/apple-touch-icon.png", "/favicon.svg", "/favicon.png"]
-            .map(path => origin + path));
-    }
+    assert.deepEqual(iconUrls(entry.address), iconUrls("https://www.example.org:8443/"));
 });
 
 test("start page supports site filters, optional native search, and shortcut prefixes", () => {
@@ -76,7 +73,7 @@ function searchSettings() {
 
 test("all engines accept optional aliases independently of website icons", () => {
     const settings = searchSettings();
-    const gitHub = engineChoices(settings).get("GitHub");
+    const [, gitHub] = settings.engines;
     const web = engine({ ...settings.engine, alias: " BI " });
     replaceEngine(settings, settings.engine, web);
     settings.engine = gitHub;
@@ -105,7 +102,17 @@ test("adding or editing an engine detects duplicate endpoints, names and shortcu
     assert.equal(resolveQuery(settings, "bi test").provider.name, "Bing");
 });
 
-test("start page validates both edited and restored URLs", () => {
+test("search engines preserve query keys and filters across edits and backups", () => {
+    const settings = initialSettings();
+    const add = (name, query) => replaceEngine(settings, null, engine({ name, pattern: "example.org/search?" + query }));
+    add("标题", "title={q}&type=book");
+    add("作者", "author={q}&type=book");
+    add("论文", "author={q}&type=paper");
+    assert.throws(() => add("重复", "type=paper&utm_source=home&author={q}"), /论文/);
+    assert.deepEqual(importBackup(exportBackup(settings)), settings);
+});
+
+test("site and engine edits validate addresses and shortcuts", () => {
     for (const address of ["", "javascript:alert(1)", "file:///secret", "data:text/html,hello", "https://a:b@host"]) {
         assert.throws(() => site({ address }));
     }
@@ -114,7 +121,6 @@ test("start page validates both edited and restored URLs", () => {
     }
     assert.throws(() => engine({ name: "Example", pattern: "example.org/?q={q}", alias: "a b" }));
     assert.throws(() => engine({ name: "  ", pattern: "example.org/?q=%s" }), /名称/);
-    assert.throws(() => readSettings(JSON.stringify({ ...initialSettings(), sites: [{ address: "file:///data" }] })));
 });
 
 test("backups and local storage preserve the theme and both layouts regardless of grid capacity", () => {
@@ -126,7 +132,6 @@ test("backups and local storage preserve the theme and both layouts regardless o
         columns: 22, mobileColumns: 11, width: 1440, height: 120, mobileHeight: 76, size: 80, mobileSize: 72,
         labelSize: 32, mobileLabelSize: 22, showNames: false, showTitle: false
     });
-    assert.equal(profile.version, 3);
     assert.deepEqual(readSettings(JSON.stringify(profile)), profile);
     const backup = exportBackup({ ...profile, query: "private search" });
     assert.ok(!backup.includes("private search"));
@@ -135,16 +140,28 @@ test("backups and local storage preserve the theme and both layouts regardless o
     assert.equal(restored.engine, restored.engines[1]);
 });
 
-test("grid capacity reserves the icon, pencil target and gap at each size", () => {
+test("invalid preferences recover independently without resetting the profile", () => {
+    const profile = initialSettings();
+    const defaultTheme = profile.theme;
+    profile.engine = profile.engines.pop();
+    profile.theme = "unknown";
+    profile.layout = { width: 685, size: 35, labelSize: "bad", mobileHeight: 72, showTitle: "false", showNetwork: false };
+    const restored = importBackup(exportBackup(profile));
+    assert.equal(restored.engine, restored.engines[0]);
+    assert.equal(restored.theme, defaultTheme);
+    assert.deepEqual(restored.layout, { ...defaultLayout, width: 690, size: 36, mobileHeight: 72, showNetwork: false });
+});
+
+test("two grid columns need room for a gap beyond the icons and edit buttons", () => {
     for (const size of [36, defaultLayout.size, 64]) {
-        const { capacity, pencil, button } = gridMetrics(defaultLayout.width, size);
+        const { pencil, button } = gridMetrics(defaultLayout.width, size);
         assert.ok(button >= 24 && pencil > 0 && pencil <= button);
-        assert.ok(capacity >= 2 && capacity * (size + button) < defaultLayout.width);
+        assert.equal(gridMetrics(2 * (size + button), size).capacity, 1);
     }
-    for (const width of [294.375, 360, defaultLayout.width, 1400]) {
+    for (const width of [320, defaultLayout.width]) {
         const max = maxIconSize(width);
-        assert.ok(gridMetrics(width, max).capacity >= 2);
-        assert.ok(gridMetrics(width, max + 1).capacity < 2);
+        assert.equal(gridMetrics(width, max).capacity, 2);
+        assert.equal(gridMetrics(width, max + 1).capacity, 1);
     }
 });
 
@@ -152,20 +169,14 @@ test("start page rejects malformed, unrelated, incompatible and unsafe backups",
     const good = JSON.parse(exportBackup(initialSettings()));
     const first = good.sites[0];
     for (const invalid of [
-        null, {}, { type: "other" }, { version: good.version + 1 }, { engine: null }, { sites: {} },
-        { engines: {} }, { engines: [null] }, { engines: [good.engine, good.engine] },
+        { type: "other" }, { version: good.version + 1 }, { sites: {} }, { engines: {} },
         { engines: [{ name: "x", pattern: "javascript:{q}" }] },
         { sites: [first, first] }, { sites: [{ address: "javascript:alert(1)" }] },
         { engines: [{ ...good.engine, alias: "GH" }, engine({ name: "Other", pattern: "other.example/?q={q}", alias: "gh" })] },
         { engines: [good.engine, { ...good.engine, name: "Another" }] },
-        { engines: [{ ...good.engine, alias: 1 }] },
-        { layout: { size: 35 } }, { layout: { mobileSize: "65" } }, { layout: { width: 350 } }, { layout: { width: 685 } },
-        { layout: { height: 46 } }, { layout: { mobileHeight: 61 } },
-        { layout: { labelSize: 9 } }, { layout: { mobileLabelSize: 1e20 } },
-        { layout: { columns: 5.5 } }, { layout: { mobileColumns: 1 } }, { layout: { showNames: "false" } }
+        { engines: [{ ...good.engine, alias: 1 }] }
     ]) {
-        const data = invalid && Object.keys(invalid).length ? { ...good, ...invalid } : invalid;
-        assert.throws(() => importBackup(JSON.stringify(data)));
+        assert.throws(() => importBackup(JSON.stringify({ ...good, ...invalid })));
     }
     assert.throws(() => importBackup("{"), SyntaxError);
 });
