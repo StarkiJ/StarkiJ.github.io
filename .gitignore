@@ -13,7 +13,7 @@ Thumbs.db
 !/tools/offer-compare/data/README.md
 !/tools/offer-compare/data/examples.json
 
-/docs/Interview/
+/docs/
 
 # The local notebook lives in a separate repository beside this one.
 /notes/
