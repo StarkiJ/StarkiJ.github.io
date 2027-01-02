@@ -24,42 +24,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     let importing;
     let manageAfterClose = false;
 
-    const landscape = setupStartLandscape(mobile);
-    const series = byId("theme-series");
-    const themes = byId("themes");
-    themes.onchange = event => {
-        draft.theme = event.target.value;
-        landscape.setTheme(draft.theme);
-    };
-
-    function showSeries(name) {
-        for (const button of series.children) button.setAttribute("aria-pressed", button.value === name);
-        for (const option of themes.children) {
-            const input = option.querySelector("input");
-            option.hidden = input.name !== name;
-            input.checked = !option.hidden && input.value === draft.theme;
-            if (!option.hidden) landscape.drawPreview(option.querySelector("canvas"), input.value);
-        }
-    }
-
-    function renderThemes() {
-        const template = byId("theme-option").content.firstElementChild;
-        for (const [name, group] of Object.entries(core.themeSeries)) {
-            const button = document.createElement("button");
-            button.value = button.textContent = name;
-            button.onclick = () => showSeries(name);
-            series.append(button);
-            for (const [id, title] of Object.entries(group)) {
-                const option = template.cloneNode(true);
-                // A hidden radio in another series must not take this group's Tab stop.
-                const input = option.querySelector("input");
-                input.name = name;
-                input.value = id;
-                option.querySelector("span").textContent = title;
-                themes.append(option);
-            }
-        }
-    }
+    const picker = setupStartThemePicker(mobile, settings);
 
     function persist(changes) {
         const key = core.storageKeys.settings;
@@ -184,8 +149,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     function beginDraft(backup) {
         importing = !!backup;
         draft = backup || { ...settings, layout: { ...settings.layout } };
-        showSeries(themes.querySelector(`input[value="${draft.theme}"]`).name);
-        landscape.setTheme(draft.theme);
+        picker.begin(draft, importing);
         if (importing) renderSites(draft);
         applyLayout();
         const saveLabel = importing ? "保存并替换" : "保存";
@@ -195,11 +159,15 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
         status.textContent = importing ? "正在预览备份中的 " + draft.sites.length + " 个网站。保存后将替换当前配置。" : "";
     }
 
+    let settingsScroll = 0;
     function previewPage(show) {
+        if (show) settingsScroll = manager.scrollTop;
         manager.classList.toggle("previewing", show);
         byId("preview").textContent = show ? "返回设置" : "查看效果";
+        if (!show) manager.scrollTop = settingsScroll;
     }
     byId("preview").onclick = () => previewPage(!manager.classList.contains("previewing"));
+
     function updateOption(input) {
         draft.layout[input.name] = input.type === "checkbox" ? input.checked : input.valueAsNumber;
         applyLayout(input);
@@ -228,7 +196,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     };
     layout.onsubmit = event => {
         event.preventDefault();
-        finishSettings(true);
+        if (!byId("save-settings").disabled) finishSettings(true);
     };
 
     function changesSince(original, edited) {
@@ -237,6 +205,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     }
 
     function finishSettings(save) {
+        picker.finish(save);
         if (save) {
             const changes = importing ? null : changesSince(settings, draft);
             if (changes?.layout) changes.layout = changesSince(settings.layout, draft.layout);
@@ -249,10 +218,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
         confirmation.close();
         manager.close();
         if (importing) renderSites();
-        if (!save) {
-            landscape.setTheme(settings.theme);
-            applyLayout();
-        }
+        if (!save) applyLayout();
     }
 
     function requestClose() {
@@ -310,7 +276,6 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     extensionHelp.onclick = () => showExtensionGuide(extensionGuide.hidden);
     byId("settings").onclick = () => {
         manageAfterClose = false;
-        if (!themes.childElementCount) renderThemes();
         beginDraft();
         showExtensionGuide(false);
         previewPage(false);

@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
-    themeSeries, defaultLayout, gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
+    themeSchedule, defaultLayout, gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
     require("../../start/core.js");
 
 test("new tab targets keep URL parameters and treat pasted filenames literally", async () => {
@@ -123,9 +123,26 @@ test("site and engine edits validate addresses and shortcuts", () => {
     assert.throws(() => engine({ name: "  ", pattern: "example.org/?q=%s" }), /名称/);
 });
 
-test("backups and local storage preserve the theme and both layouts regardless of grid capacity", () => {
+test("winter snow replaces the morning theme until sunset", () => {
+    const night = themeSchedule("海岸", new Date(2026, 10, 30, 21));
+    assert.equal(night.theme, "lighthouse");
+    assert.deepEqual(night.next, new Date(2026, 11, 1, 6));
+    const snow = themeSchedule("海岸", night.next);
+    assert.equal(snow.theme, "coastSnow");
+    assert.deepEqual(snow.next, new Date(2026, 11, 1, 15));
+    assert.equal(themeSchedule("海岸", snow.next).theme, "sunset");
+    assert.equal(themeSchedule("极简", night.next).theme, "mint");
+
+    const at = hour => themeSchedule("城市", new Date(2027, 2, 1, hour)).theme;
+    assert.deepEqual([5, 6, 15, 18, 21].map(at), ["neon", "riverside", "afterglow", "cityDusk", "neon"]);
+});
+
+test("backups and local storage preserve all theme preferences and both layouts", () => {
     const profile = initialSettings();
-    profile.theme = Object.keys(themeSeries.海岸)[0];
+    profile.theme = "sail";
+    profile.themeMode = "random";
+    profile.randomThemes = ["forest", "skyBlue"];
+    profile.syncSeries = ["海岸", "城市"];
     profile.sites.reverse();
     profile.engine = profile.engines[1];
     Object.assign(profile.layout, {

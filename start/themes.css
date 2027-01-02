@@ -36,17 +36,6 @@
     --line: #ebdbc9;
 }
 
-[data-theme="snow"] {
-    --sky: #a9c9e4;
-    --page: #f3f8fc;
-    --ink: #203e5b;
-    --accent: #37688f;
-    --dot: #d88669;
-    --muted: #506e86;
-    --mist: #ebf3fa;
-    --line: #d2e2ef;
-}
-
 [data-theme="dusk"] {
     --sky: #948dcc;
     --page: #fbf5fa;
@@ -58,7 +47,7 @@
     --line: #e8d9e9;
 }
 
-[data-theme="night"], [data-theme="lighthouse"], [data-theme="neon"] {
+[data-theme="night"], [data-theme="lighthouse"], [data-theme="neon"], [data-theme="graphite"] {
     color-scheme: dark;
     --danger: #ffa9a1;
     --shadow: #000815;
@@ -77,6 +66,17 @@
     --surface: #192b41;
     --on-accent: #0e2e43;
     --accent-hover: #b8eaff;
+}
+
+[data-theme="snow"] {
+    --sky: #a9c9e4;
+    --page: #f3f8fc;
+    --ink: #203e5b;
+    --accent: #37688f;
+    --dot: #d88669;
+    --muted: #506e86;
+    --mist: #ebf3fa;
+    --line: #d2e2ef;
 }
 
 [data-theme="sail"] {
@@ -195,6 +195,28 @@
     --line: #d5dfee;
 }
 
+[data-theme="mint"] {
+    --sky: #bce9db;
+    --page: #f2fbf7;
+    --ink: #143e36;
+    --accent: #116b58;
+    --dot: #3aa98b;
+    --muted: #506f66;
+    --mist: #e8f6ef;
+    --line: #cfe7dd;
+}
+
+[data-theme="skyBlue"] {
+    --sky: #b5dcff;
+    --page: #f2f8ff;
+    --ink: #163a5d;
+    --accent: #1767ad;
+    --dot: #4099eb;
+    --muted: #4d6781;
+    --mist: #e8f3ff;
+    --line: #d2e4f4;
+}
+
 [data-theme="minimal"] {
     --sky: #e6e9f1;
     --page: #f8f9fb;
@@ -204,4 +226,41 @@
     --muted: #5e6a7f;
     --mist: #eef1f6;
     --line: #dde2eb;
+}
+
+[data-theme="apricot"] {
+    --sky: #ffe0ab;
+    --page: #fffbf2;
+    --ink: #50331e;
+    --accent: #975315;
+    --dot: #e79630;
+    --muted: #796049;
+    --mist: #fcf2e1;
+    --line: #efdfc7;
+}
+
+[data-theme="sakura"] {
+    --sky: #f8cddc;
+    --page: #fff6f9;
+    --ink: #502939;
+    --accent: #a03d61;
+    --dot: #e77d9c;
+    --muted: #825a69;
+    --mist: #fbedf2;
+    --line: #efd9e1;
+}
+
+[data-theme="graphite"] {
+    --sky: #303237;
+    --page: #161719;
+    --ink: #f1f2f4;
+    --accent: #d5d9e0;
+    --dot: #9ca5b3;
+    --muted: #b4b8c1;
+    --mist: #37393f;
+    --line: #484b51;
+    --surface: #2c2e33;
+    --on-accent: #222429;
+    --accent-hover: #f4f5f7;
+    & #shortcuts .icon { background: var(--accent); }
 }

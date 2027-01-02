@@ -338,71 +338,129 @@ label { display: block; font-size: 14px; font-weight: 500; margin-top: 14px; }
 }
 #manager.previewing::backdrop { background: transparent; }
 #manager.previewing > :not(.actions) { display: none; }
-#manager.previewing .actions { border: 0; padding: 4px 0; margin: 0; }
+#manager.previewing .actions { flex-wrap: wrap; border: 0; padding: 4px 0; margin: 0; }
 #manager.previewing button { min-height: 38px; }
+#manager:not(.previewing) #shuffle-theme { display: none; }
+#shuffle-theme { padding: 0 5px; gap: 5px; }
+#shuffle-theme::before { content: ""; height: 14px; border-left: 1px solid var(--line); margin-right: 8px; }
 body:has(#manager[open]) #settings { visibility: hidden; }
-#theme-series {
+#manager button:disabled, #confirm-save:disabled { opacity: .45; cursor: default; }
+#theme-tools { min-height: 36px; gap: 5px; margin-right: -8px; }
+#theme-tools button { color: var(--accent); padding: 0 8px; height: 36px; font-size: 13px; border-radius: 7px; }
+#theme-tools button:enabled:hover { background: var(--tint); }
+#theme-status { margin: 0 auto 0 5px; color: var(--muted); font-size: 12px; }
+#theme-status.empty { color: var(--danger); }
+#theme-mode {
     display: flex;
-    margin-top: 9px;
+    margin-top: 5px;
     padding: 3px;
-    border-radius: 10px;
+    border-radius: 12px;
     background: var(--mist);
 }
-#theme-series button {
+#theme-mode button, #theme-series button {
     flex: 1;
-    height: 32px;
+    gap: 5px;
+    height: 36px;
     border-radius: 8px;
     font-size: 14px;
     color: var(--muted);
 }
-#theme-series button:hover { color: var(--accent); }
+#theme-mode svg { width: 16px; height: 16px; }
+#theme-mode button:hover, #theme-series button:hover { color: var(--accent); }
+#theme-mode button[aria-pressed=true] {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+}
+#theme-series { display: flex; margin-top: 4px; border-bottom: 1px solid var(--line); }
+#theme-series button { position: relative; }
 #theme-series button[aria-pressed=true] {
-    background: var(--surface);
     color: var(--accent);
     font-weight: 600;
-    box-shadow: 0 1px 4px var(--panel-shadow);
+    border-radius: 0;
+    box-shadow: 0 2px var(--accent);
 }
-#themes {
+#theme-series button.has-selection::after {
+    content: "";
+    position: absolute;
+    left: calc(50% + 19px);
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+#appearance[data-mode=fixed] #theme-tools button,
+#appearance:not([data-mode=random]) #series-selection,
+#appearance[data-mode=sync] :is(#theme-series, #themes),
+#appearance:not([data-mode=sync]) #sync-series { display: none; }
+#series-selection {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    margin-top: 3px;
+    cursor: pointer;
+    font-size: 13px;
+}
+#select-series { margin: 0; width: 16px; height: 16px; cursor: pointer; }
+.theme-grid {
+    --caption-height: 28px;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(28%, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
-    margin: 12px 2px 4px;
+    margin: 12px 2px 6px;
 }
-#themes label:not([hidden]) {
-    display: grid;
+#appearance[data-mode=random] #themes { margin-top: 4px; }
+#sync-series { --caption-height: 34px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.theme-grid label:not([hidden]) {
     position: relative;
-    max-width: 160px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
     margin: 0;
     border-radius: 10px;
     box-shadow: 0 0 0 1px var(--line);
-    cursor: pointer;
-    text-align: center;
     font-size: 13px;
-    line-height: 28px;
+    line-height: var(--caption-height);
+    cursor: pointer;
 }
-#themes canvas { width: 100%; border-radius: 10px 10px 0 0; background: linear-gradient(var(--sky), var(--page)); }
-#themes label:hover { box-shadow: 0 0 0 1px var(--accent); }
-#themes label:has(:checked) { box-shadow: 0 0 0 2px var(--accent); color: var(--accent); font-weight: 600; }
-#themes label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 4px; }
-#themes input {
+.theme-grid canvas { width: 100%; border-radius: 10px 10px 0 0; background: linear-gradient(var(--sky), var(--page)); }
+#sync-series span { margin-left: 10px; font-size: 14px; font-weight: 600; }
+#sync-series small { margin: 0 10px 0 auto; color: var(--muted); font-size: 12px; }
+.theme-grid label:hover, .theme-grid label:has(:checked) { box-shadow: 0 0 0 1px var(--accent); }
+.theme-grid label:has([type=radio]:checked) { box-shadow: 0 0 0 2px var(--accent); color: var(--accent); font-weight: 600; }
+.theme-grid label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 4px; }
+.theme-grid input {
     appearance: none;
     position: absolute;
-    bottom: 33px;
-    left: 5px;
-    width: 17px;
-    height: 17px;
+    bottom: calc(var(--caption-height) + 3px);
+    right: 4px;
+    width: 15px;
+    height: 15px;
     margin: 0;
-    border-radius: 50%;
-    cursor: pointer;
+    border-radius: 5px;
     outline: none;
+    cursor: pointer;
 }
-#themes input:checked { background: var(--accent); box-shadow: 0 0 0 1px var(--surface); }
-#themes input:checked::after {
+#sync-series input { width: 17px; height: 17px; right: 6px; bottom: calc(var(--caption-height) + 6px); }
+.theme-grid input[type=radio] { border-radius: 50%; }
+.theme-grid input[type=checkbox] {
+    background: #ffffffa6;
+    border: 1px solid #0004;
+}
+.theme-grid input:checked {
+    display: grid;
+    place-items: center;
+    border: none;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--surface), 0 1px 4px #0003;
+}
+.theme-grid input:checked::after {
     content: "";
-    display: block;
     width: 7px;
     height: 3px;
-    margin: 5px auto;
+    margin-bottom: 2px;
     border: solid var(--on-accent);
     border-width: 0 0 2px 2px;
     transform: rotate(-45deg);
@@ -470,6 +528,9 @@ body:has(#manager[open]) #settings { visibility: hidden; }
     dialog { padding: 14px 17px 20px; }
 }
 @media (max-width: 360px) {
+    #manager.previewing .actions { gap: 6px; }
+    #manager.previewing :is(.primary, .secondary) { padding-inline: 9px; }
+    #themes label:not([hidden]) { font-size: 12px; }
     #extension .heading { gap: 6px; }
     #extension .link-button { font-size: 13px; gap: 2px; }
 }

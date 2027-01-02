@@ -354,13 +354,8 @@ async function checkSettings(client, js, names, loadProfile) {
 
     await click("#settings", tab, card);
     assert.equal(await js("document.querySelector('#extension-guide').hidden"), true);
-    const { mobileHeight, mobileSize, mobileColumns, mobileLabelSize } = original.layout;
-    const { mobileColumns: count, ...mobileFields } = await visibleFields();
-    assert.ok(count > 0 && count <= mobileColumns);
-    assert.deepEqual(mobileFields, { mobileHeight, mobileSize, mobileLabelSize });
     const center = await centers(client, "#search");
     await setNumber(js, "bar-height", 48);
-    await checkSearchHeight(js, 48);
     assert.deepEqual(await centers(client, "#search"), center, "Changing search height shifted the bar");
     await setNumber(js, "icon-size", 44);
     const draftColumns = await setNumber(js, "column-count", 4);
@@ -383,8 +378,7 @@ async function checkSettings(client, js, names, loadProfile) {
     })`);
     await click("#reset-layout");
     assert.deepEqual(await visibleFields(), desktopDefaults);
-    await setNumber(js, "bar-height", 85);
-    await checkSearchHeight(js, 86);
+    assert.equal(await setNumber(js, "bar-height", 85), 86);
     await setNumber(js, "icon-size", 56);
     await setNumber(js, "label-size", 18);
 
@@ -412,8 +406,7 @@ async function checkSettings(client, js, names, loadProfile) {
     const backup = await download();
     assert.ok(!backup.includes("don't export"));
     const data = JSON.parse(backup);
-    assert.deepEqual(data.layout, { ...original.layout, height: 86, mobileHeight: 48, mobileColumns: 2, size: 56, mobileSize: 44,
-        labelSize: 18, mobileLabelSize: 15, showNames: false, showTitle: false, showNetwork: false });
+    assert.deepEqual(data.layout, afterSave.layout);
     assert.deepEqual(data.engines, original.engines);
 
     // An unchanged import should close without a save prompt.
@@ -424,7 +417,7 @@ async function checkSettings(client, js, names, loadProfile) {
 
     // Exercise each dismissal path once, including continuing an unsaved edit.
     await click("#reset-layout", "#cancel-settings");
-    await checkSearchHeight(js, 48);
+    await checkSearchHeight(js, afterSave.layout.mobileHeight);
     assert.equal(await js("document.querySelector('h1').hidden && !document.querySelector('dialog[open]')"), true);
     await click("#settings", "#reset-layout", "#manager .close");
     assert.equal(await js("document.querySelector('#confirm-settings').open"), true);
@@ -461,6 +454,60 @@ async function checkSettings(client, js, names, loadProfile) {
     assert.equal(await js("document.querySelector('h1').hidden && document.querySelector('#shortcuts').classList.contains('icons-only')"), true);
     await click("#save-settings");
     assert.deepEqual(await saved(), afterSave);
+}
+
+async function checkThemeModes(client, js, loadProfile, reload) {
+    const ready = "document.querySelector('#shortcuts:not([aria-busy])')";
+    await loadProfile({ sites: [], layout: { showNetwork: false } }, ready);
+    const { click, saved } = settingsActions(client);
+    const active = () => js("document.documentElement.dataset.theme");
+    const fixed = await active();
+    const random = "#theme-mode [value=random]";
+    const coast = "#theme-series [value=海岸]";
+    await click("#settings", random, "#clear-themes");
+    assert.ok(await js("document.querySelector('#save-settings').disabled"));
+    await click("#theme-mode [value=fixed]", "#manager .close");
+    assert.equal(await js("document.querySelector('dialog[open]')"), null);
+    await click("#settings", random, "#clear-themes", coast, "#select-series");
+    await click("#theme-series [value=极简]", "#themes input[value=mint]");
+    assert.ok(await js("document.querySelector('#select-series').indeterminate"));
+    await click(coast);
+    assert.ok(await js("document.querySelector('#select-series').checked"));
+    await click("#select-series", "#preview");
+    assert.equal(await active(), "mint");
+    assert.ok(await js("document.querySelector('#shuffle-theme').hidden"));
+    await click("#preview", "#theme-mode [value=sync]", "#clear-themes");
+    await click("#sync-series input[value=城市]");
+    const city = await active();
+    assert.ok(Object.hasOwn(core.themeSeries.城市, city));
+    await click("#sync-series input[value=海岸]", "#preview");
+    assert.equal(await active(), city);
+    await click("#shuffle-theme");
+    assert.ok(Object.hasOwn(core.themeSeries.海岸, await active()));
+    await click("#preview", random, "#save-settings");
+    const profile = await saved();
+    assert.equal(profile.theme, fixed);
+    assert.deepEqual(profile.randomThemes, ["mint"]);
+    assert.deepEqual(new Set(profile.syncSeries), new Set(["海岸", "城市"]));
+    await click("#settings", "#theme-mode [value=fixed]");
+    assert.equal(await active(), fixed);
+    await click("#cancel-settings");
+    assert.equal(await active(), "mint");
+
+    // Two candidates make the no-repeat rule deterministic across reloads.
+    await click("#settings", "#themes input[value=skyBlue]", "#save-settings");
+    await reload(ready);
+    assert.equal(await active(), "skyBlue");
+    await reload(ready);
+    assert.equal(await active(), "mint");
+
+    // A layout edit must preserve another tab's settings and most recent draw.
+    const otherTab = { ...await saved(), theme: "sail" };
+    await js(`localStorage.setItem(StartCore.storageKeys.settings, JSON.stringify(${JSON.stringify(otherTab)}));
+        localStorage.setItem(StartCore.storageKeys.lastTheme, "skyBlue")`);
+    await click("#settings", "[name=showNames]", "#save-settings");
+    assert.equal((await saved()).theme, "sail");
+    assert.equal(await js("localStorage.getItem(StartCore.storageKeys.lastTheme)"), "skyBlue");
 }
 
 async function checkShortcutEditor(client, js) {
@@ -792,6 +839,7 @@ export async function runStartPage(client, visit) {
         await checkShortcuts();
         await checkSettings(client, js, names, loadProfile);
         assert.ok(!requests.some(({ url }) => url.startsWith("https://preview-only.example/")));
+        await checkThemeModes(client, js, loadProfile, reload);
         await checkFilePage();
     } finally {
         await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });

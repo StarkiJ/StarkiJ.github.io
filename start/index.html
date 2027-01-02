@@ -13,22 +13,36 @@
     <script src="core.js"></script>
     <script>
         // Load the profile once and apply its palette before the first paint.
-        let startProfile;
+        let startProfile, lastTheme;
         try {
             startProfile = StartCore.readSettings(localStorage.getItem(StartCore.storageKeys.settings));
+            lastTheme = localStorage.getItem(StartCore.storageKeys.lastTheme);
         } catch {
             startProfile = StartCore.initialSettings();
             document.addEventListener("DOMContentLoaded", () => {
                 document.getElementById("notice").textContent = "无法读取本地设置，已使用初始配置。";
             });
         }
-        document.documentElement.dataset.theme = startProfile.theme;
+        const startTheme = StartCore.resolveTheme(startProfile, { exclude: lastTheme });
+        document.documentElement.dataset.theme = startTheme.theme;
+        function rememberTheme(theme, previous) {
+            try {
+                const key = StartCore.storageKeys.lastTheme;
+                // A clock tick in an older tab must not replace a more recent draw.
+                if (previous && localStorage.getItem(key) !== previous) return;
+                localStorage.setItem(key, theme);
+            } catch {
+                // Theme selection also works without persistent storage.
+            }
+        }
+        if (startProfile.themeMode !== "fixed") rememberTheme(startTheme.theme);
     </script>
     <script defer src="../shared/download.js"></script>
     <script defer src="landscapes/mountains.js"></script>
     <script defer src="landscapes/coast.js"></script>
     <script defer src="landscapes/city.js"></script>
     <script defer src="landscape.js"></script>
+    <script defer src="theme-picker.js"></script>
     <script defer src="icons.js"></script>
     <script defer src="reorder.js"></script>
     <script defer src="settings.js"></script>
@@ -127,10 +141,31 @@
             <p class="hint" id="layout-mode"></p>
             <button id="manage-shortcuts" class="link-button" type="button">管理快捷方式</button>
         </div>
-        <section aria-labelledby="theme-title">
-            <h3 id="theme-title">外观主题</h3>
+        <section id="appearance" aria-labelledby="theme-title">
+            <div class="heading" id="theme-tools">
+                <h3 id="theme-title">外观主题</h3>
+                <span id="theme-status" role="status"></span>
+                <button type="button" id="select-all-themes">全选</button>
+                <button type="button" id="clear-themes">清空</button>
+            </div>
+            <div id="theme-mode" role="group" aria-label="主题模式">
+                <button type="button" value="fixed">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4 6 6m-5-5-6 5-3 0-2 2 8 8 2-2v-3l5-6M8 16l-5 5"></path></svg>
+                    固定
+                </button>
+                <button type="button" value="random">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2c2 0 3-1 4-2.5M15 8c1-1.5 2-2 4-2h2m-3-3 3 3-3 3"></path></svg>
+                    随机
+                </button>
+                <button type="button" value="sync">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3.5 2"></path></svg>
+                    实时
+                </button>
+            </div>
             <div id="theme-series" role="group" aria-label="主题系列"></div>
-            <div id="themes" role="radiogroup" aria-labelledby="theme-title"></div>
+            <label id="series-selection"><input id="select-series" type="checkbox">全选本系列</label>
+            <div id="themes" class="theme-grid" role="radiogroup" aria-labelledby="theme-title"></div>
+            <div id="sync-series" class="theme-grid" role="group" aria-label="实时模式的主题系列"></div>
             <template id="theme-option">
                 <label>
                     <input type="radio">
@@ -210,6 +245,7 @@
         </section>
         <div class="actions">
             <button id="preview" class="link-button" type="button">查看效果</button>
+            <button id="shuffle-theme" class="link-button" type="button" hidden>换一张</button>
             <button class="secondary" id="cancel-settings" type="button">取消</button>
             <button id="save-settings" class="primary" type="submit" form="layout">保存</button>
         </div>

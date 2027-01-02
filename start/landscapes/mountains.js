@@ -19,14 +19,6 @@ function createMountainLandscape() {
             fog: ["#ffdea300", "#ffe3accc"],
             lake: ["#ffc27866", "#ffe7c2d9"], ripple: "#fff2c4a8"
         },
-        snow: {
-            seed: 63958,
-            sky: [[.21, "#e7f1fc"], [.4, "#ffede0"]],
-            sun: ["#fffef9", "#ffe4c9"], glow: "#fff5e3",
-            peaks: ["#aac2dc", "#95b2d1", "#7b9dbb", "#5e83a3", "#386080", "#274866"],
-            fog: ["#f3faff00", "#edf6ffdf"],
-            lake: ["#aacce98c", "#d9eaf9dc"], ripple: "#ffffffa6"
-        },
         dusk: {
             seed: 72430,
             sky: [[.14, "#cba3d6"], [.27, "#f8bbca"], [.43, "#ffcfbc"]],
@@ -41,6 +33,14 @@ function createMountainLandscape() {
             peaks: ["#345d82", "#284d71", "#1b3b61", "#102e4c", "#0a223e", "#07142a"],
             fog: ["#7dbfda00", "#79bfd6a8"],
             lake: ["#2c577a80", "#16324ed4"], ripple: "#99d4ee50"
+        },
+        snow: {
+            seed: 63958,
+            sky: [[.21, "#e7f1fc"], [.4, "#ffede0"]],
+            sun: ["#fffef9", "#ffe4c9"], glow: "#fff5e3",
+            peaks: ["#aac2dc", "#95b2d1", "#7b9dbb", "#5e83a3", "#386080", "#274866"],
+            fog: ["#f3faff00", "#edf6ffdf"],
+            lake: ["#aacce98c", "#d9eaf9dc"], ripple: "#ffffffa6"
         }
     };
 

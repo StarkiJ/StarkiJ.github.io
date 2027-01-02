@@ -2,24 +2,71 @@
     "use strict";
 
     const configVersion = 3;
-    const storageKeys = Object.freeze({ settings: "starki.start.settings", icon: "starki.start.icon:" });
+    const storageKeys = Object.freeze({
+        settings: "starki.start.settings", lastTheme: "starki.start.lastTheme", icon: "starki.start.icon:"
+    });
+    // Key order controls the picker. Winter variants share the morning slot.
     const themeSeries = Object.freeze({
         山水: {
-            forest: "青山晨雾", autumn: "秋山落日", dusk: "暮色山岚",
-            night: "月夜松林", snow: "雪山冬晨"
+            forest: { title: "青山晨雾", hour: 6, winterTheme: "snow" },
+            autumn: { title: "秋山落日", hour: 15 },
+            dusk: { title: "暮色山岚", hour: 18 },
+            night: { title: "月夜松林", hour: 21 },
+            snow: { title: "雪山冬晨" }
         },
         海岸: {
-            sail: "晴海白帆", sunset: "落日归帆", coastDusk: "暮海初灯",
-            lighthouse: "月海灯塔", coastSnow: "雪岸听潮"
+            sail: { title: "晴海白帆", hour: 6, winterTheme: "coastSnow" },
+            sunset: { title: "落日归帆", hour: 15 },
+            coastDusk: { title: "暮海初灯", hour: 18 },
+            lighthouse: { title: "月海灯塔", hour: 21 },
+            coastSnow: { title: "雪岸听潮" }
         },
         城市: {
-            riverside: "江城晨光", afterglow: "长桥晚照", cityDusk: "华灯初上",
-            neon: "霓虹夜航", citySnow: "江城初雪"
+            riverside: { title: "江城晨光", hour: 6, winterTheme: "citySnow" },
+            afterglow: { title: "长桥晚照", hour: 15 },
+            cityDusk: { title: "华灯初上", hour: 18 },
+            neon: { title: "霓虹夜航", hour: 21 },
+            citySnow: { title: "江城初雪" }
         },
-        极简: { minimal: "纯净极简" }
+        极简: {
+            mint: { title: "薄荷青绿", hour: 6 },
+            skyBlue: { title: "晴空浅蓝", hour: 9 },
+            minimal: { title: "云雾浅灰", hour: 12 },
+            apricot: { title: "奶油杏黄", hour: 15 },
+            sakura: { title: "樱花浅粉", hour: 18 },
+            graphite: { title: "石墨深灰", hour: 21 }
+        }
     });
-    const themeIds = Object.values(themeSeries).flatMap(Object.keys);
+    const seriesNames = Object.freeze(Object.keys(themeSeries));
+    const themeIds = Object.freeze(Object.values(themeSeries).flatMap(Object.keys));
     const defaultTheme = "forest";
+
+    function themeSchedule(series, now = new Date()) {
+        const winter = now.getMonth() === 11 || now.getMonth() < 2;
+        const slots = [];
+        for (const [theme, { hour, winterTheme = theme }] of Object.entries(themeSeries[series])) {
+            if (hour !== undefined) slots.push([hour, winter ? winterTheme : theme]);
+        }
+        slots.sort(([a], [b]) => a - b);
+        // Before the first slot, index -1 selects last night's theme.
+        const index = slots.findLastIndex(([hour]) => hour <= now.getHours());
+        const next = new Date(now);
+        next.setHours(slots[index + 1]?.[0] ?? slots[0][0] + 24, 0, 0, 0);
+        return { series, theme: slots.at(index)[1], next };
+    }
+
+    function resolveTheme({ themeMode, theme, randomThemes, syncSeries }, { current, exclude, now = new Date() } = {}) {
+        if (themeMode === "fixed") return { theme };
+        const sync = themeMode === "sync";
+        if (sync && syncSeries.includes(current?.series)) return themeSchedule(current.series, now);
+        if (!sync && randomThemes.includes(current?.theme)) return { theme: current.theme };
+
+        // Exclude the previous picture, even when choosing among time-based series.
+        const options = sync ? syncSeries.map(name => themeSchedule(name, now)) : randomThemes.map(theme => ({ theme }));
+        const choices = options.length > 1 ? options.filter(item => item.theme !== exclude) : options;
+        return choices[Math.floor(Math.random() * choices.length)];
+    }
+
     const defaultLayout = Object.freeze({
         width: 700, height: 60, mobileHeight: 60,
         columns: 8, mobileColumns: 5, size: 50, mobileSize: 44,
@@ -231,12 +278,21 @@
         });
     }
 
+    function readSelection(choices, value) {
+        const selected = Array.isArray(value) ? choices.filter(item => value.includes(item)) : [];
+        return selected.length ? selected : [...choices];
+    }
+
     function validateSettings(data) {
         if (data?.version !== configVersion) throw new Error("不支持该配置版本。");
         const theme = themeIds.includes(data.theme) ? data.theme : defaultTheme;
+        const themeMode = ["random", "sync"].includes(data.themeMode) ? data.themeMode : "fixed";
         return {
             version: configVersion, ...readProviders(data), sites: readSites(data.sites),
-            theme, layout: layoutSettings(data.layout)
+            theme, themeMode,
+            randomThemes: readSelection(themeIds, data.randomThemes),
+            syncSeries: readSelection(seriesNames, data.syncSeries),
+            layout: layoutSettings(data.layout)
         };
     }
 
@@ -244,8 +300,10 @@
         return value == null ? initialSettings() : validateSettings(JSON.parse(value));
     }
 
-    function exportBackup({ version, engine, engines, sites, theme, layout }) {
-        return JSON.stringify({ type: "starki.start", version, engine, engines, sites, theme, layout }, null, 2);
+    function exportBackup({ version, engine, engines, sites, theme, themeMode, randomThemes, syncSeries, layout }) {
+        return JSON.stringify({
+            type: "starki.start", version, engine, engines, sites, theme, themeMode, randomThemes, syncSeries, layout
+        }, null, 2);
     }
 
     function importBackup(text) {
@@ -278,7 +336,8 @@
     }
 
     const api = {
-        storageKeys, themeSeries, initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
+        storageKeys, themeSeries, seriesNames, themeIds, themeSchedule, resolveTheme, initialSettings, missingPresets, readSettings,
+        site, engine, destination, resolveQuery, iconUrls,
         defaultLayout, gridMetrics, maxIconSize, layoutRanges, replaceEngine, exportBackup, importBackup
     };
     if (typeof module === "object" && module.exports) module.exports = api;
