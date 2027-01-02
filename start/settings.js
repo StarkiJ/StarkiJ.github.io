@@ -24,21 +24,40 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     let importing;
     let manageAfterClose = false;
 
-    const landscape = setupStartLandscape();
+    const landscape = setupStartLandscape(mobile);
+    const series = byId("theme-series");
     const themes = byId("themes");
     themes.onchange = event => {
         draft.theme = event.target.value;
         landscape.setTheme(draft.theme);
     };
 
+    function showSeries(name) {
+        for (const button of series.children) button.setAttribute("aria-pressed", button.value === name);
+        for (const option of themes.children) {
+            const input = option.querySelector("input");
+            option.hidden = input.name !== name;
+            input.checked = !option.hidden && input.value === draft.theme;
+            if (!option.hidden) landscape.drawPreview(option.querySelector("canvas"), input.value);
+        }
+    }
+
     function renderThemes() {
         const template = byId("theme-option").content.firstElementChild;
-        for (const [id, name] of Object.entries(core.themes)) {
-            const option = template.cloneNode(true);
-            option.querySelector("input").value = id;
-            option.querySelector("span").textContent = name;
-            themes.append(option);
-            landscape.drawPreview(option.querySelector("canvas"), id);
+        for (const [name, group] of Object.entries(core.themeSeries)) {
+            const button = document.createElement("button");
+            button.value = button.textContent = name;
+            button.onclick = () => showSeries(name);
+            series.append(button);
+            for (const [id, title] of Object.entries(group)) {
+                const option = template.cloneNode(true);
+                // A hidden radio in another series must not take this group's Tab stop.
+                const input = option.querySelector("input");
+                input.name = name;
+                input.value = id;
+                option.querySelector("span").textContent = title;
+                themes.append(option);
+            }
         }
     }
 
@@ -154,7 +173,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     function beginDraft(backup) {
         importing = !!backup;
         draft = backup || { ...settings, layout: { ...settings.layout } };
-        themes.querySelector(`input[value="${draft.theme}"]`).checked = true;
+        showSeries(themes.querySelector(`input[value="${draft.theme}"]`).name);
         landscape.setTheme(draft.theme);
         if (importing) renderSites(draft);
         applyLayout();

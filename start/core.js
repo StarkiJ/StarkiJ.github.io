@@ -3,10 +3,22 @@
 
     const configVersion = 3;
     const storageKeys = Object.freeze({ settings: "starki.start.settings", icon: "starki.start.icon:" });
-    const themes = Object.freeze({
-        forest: "青山晨雾", autumn: "秋山落日", snow: "雪山冬晨",
-        dusk: "暮色山岚", night: "月夜松林", minimal: "纯净极简"
+    const themeSeries = Object.freeze({
+        山水: {
+            forest: "青山晨雾", autumn: "秋山落日", dusk: "暮色山岚",
+            night: "月夜松林", snow: "雪山冬晨"
+        },
+        海岸: {
+            sail: "晴海白帆", sunset: "落日归帆", coastDusk: "暮海初灯",
+            lighthouse: "月海灯塔", coastSnow: "雪岸听潮"
+        },
+        城市: {
+            riverside: "江城晨光", afterglow: "长桥晚照", cityDusk: "华灯初上",
+            neon: "霓虹夜航", citySnow: "江城初雪"
+        },
+        极简: { minimal: "纯净极简" }
     });
+    const themeIds = Object.values(themeSeries).flatMap(Object.keys);
     const defaultTheme = "forest";
     const defaultLayout = Object.freeze({
         width: 700, height: 60, mobileHeight: 60,
@@ -221,7 +233,7 @@
 
     function validateSettings(data) {
         if (data?.version !== configVersion) throw new Error("不支持该配置版本。");
-        const theme = Object.keys(themes).includes(data.theme) ? data.theme : defaultTheme;
+        const theme = themeIds.includes(data.theme) ? data.theme : defaultTheme;
         return {
             version: configVersion, ...readProviders(data), sites: readSites(data.sites),
             theme, layout: layoutSettings(data.layout)
@@ -266,7 +278,7 @@
     }
 
     const api = {
-        storageKeys, themes, initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
+        storageKeys, themeSeries, initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
         defaultLayout, gridMetrics, maxIconSize, layoutRanges, replaceEngine, exportBackup, importBackup
     };
     if (typeof module === "object" && module.exports) module.exports = api;

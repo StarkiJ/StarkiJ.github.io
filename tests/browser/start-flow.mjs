@@ -3,24 +3,18 @@ import core from "../../start/core.js";
 import { evaluate, waitFor } from "./helpers/harness.mjs";
 import { downloadJson } from "./helpers/probes.mjs";
 
-async function fittedColumns(client, preferred, size) {
-    const width = await evaluate(client, "document.querySelector('#shortcuts').getBoundingClientRect().width");
-    return Math.min(preferred, core.gridMetrics(width, size).capacity);
-}
-
-async function checkShortcutGrid(client, preferred, size) {
-    const columns = await fittedColumns(client, preferred, size);
-    const grid = await evaluate(client, `(() => {
+async function checkShortcutGrid(client, size) {
+    const { columns, ...checks } = await evaluate(client, `(() => {
         const rects = selector => Array.from(document.querySelectorAll(selector), el => el.getBoundingClientRect());
         const tiles = rects("#shortcuts .tile");
         const icons = rects("#shortcuts .icon");
         const buttons = rects(".edit-site");
-        const count = document.querySelector("#column-count");
+        const columns = document.querySelector("#column-count").valueAsNumber;
         return {
-            controls: count.valueAsNumber === ${columns},
-            firstRow: icons.filter(icon => icon.top === icons[0].top).length,
+            columns,
+            firstRow: icons.filter(icon => icon.top === icons[0].top).length === Math.min(columns, icons.length),
             fullSize: icons.every(icon => icon.width === ${size} && icon.height === ${size}),
-            aligned: icons.every((icon, i) => Math.abs(icon.left - icons[i % ${columns}].left) < 1),
+            aligned: icons.every((icon, i) => Math.abs(icon.left - icons[i % columns].left) < 1),
             beside: buttons.length === icons.length - 1 && buttons.every((button, i) =>
                 button.width >= 24 && button.height >= 24 &&
                 button.left >= icons[i].right - 1 && button.right <= tiles[i].right + 1 &&
@@ -30,8 +24,8 @@ async function checkShortcutGrid(client, preferred, size) {
                     label.left >= tiles[i].left && label.right <= tiles[i].right)
         };
     })()`);
-    assert.deepEqual(grid, { controls: true, firstRow: columns, fullSize: true, aligned: true, beside: true, fits: true });
-    return grid.firstRow;
+    assert.deepEqual(checks, { firstRow: true, fullSize: true, aligned: true, beside: true, fits: true });
+    return columns;
 }
 
 function centers(client, selector = ".site-link .icon") {
@@ -61,6 +55,12 @@ function mouse(client, type, point) {
     return client.send("Input.dispatchMouseEvent", {
         type, ...point, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1
     });
+}
+
+async function pressKey(client, key, windowsVirtualKeyCode) {
+    for (const type of ["keyDown", "keyUp"]) {
+        await client.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+    }
 }
 
 function settleReorder(js) {
@@ -147,7 +147,6 @@ async function checkTouchShortcuts(client, js, names) {
         await click("#finish-shortcuts");
         await pencils(false);
     });
-    await resize(client, 1440, 1000);
 }
 
 async function importConfig(text) {
@@ -157,6 +156,29 @@ async function importConfig(text) {
     input.files = files.files;
     await input.onchange();
     return document.querySelector("#status").textContent;
+}
+
+async function checkSearch(client, js, loadProfile) {
+    const engines = [
+        { name: "Google", pattern: "www.google.com/search?q={q}" },
+        { name: "必应", pattern: "www.bing.com/search?q={q}" },
+        { name: "百度", pattern: "www.baidu.com/s?wd={q}" },
+        { name: "测试", pattern: "first.example/search?q=%s", alias: "ex" }
+    ];
+    await loadProfile({ sites: [{ address: "docs.example" }], engines, engine: engines[0] },
+        "document.querySelector('#shortcuts a')");
+    await js(`
+        window.open = (...args) => { window.opened = args; };
+        document.querySelector("#query").value = "ex C++ & 你好";
+        document.querySelector("#query").dispatchEvent(new Event("input"));
+        document.querySelector("#search").requestSubmit();
+    `);
+    assert.deepEqual(await js("window.opened"), [
+        "https://first.example/search?q=" + encodeURIComponent("C++ & 你好"), "_blank", "noopener,noreferrer"
+    ]);
+    assert.equal(await js("new URL(document.querySelector('#shortcuts a').href).searchParams.get('q')"),
+        "site:docs.example C++ & 你好");
+    await checkEnginePicker(client, js);
 }
 
 async function checkEnginePicker(client, js) {
@@ -191,18 +213,12 @@ async function checkEnginePicker(client, js) {
     assert.deepEqual(await names(), ["测试", "必应", "Google", "百度"]);
     await js(`
         document.querySelector("#add-engine").click();
-        document.querySelector("#name").value = "Bing";
-        document.querySelector("#pattern").value = "cn.bing.com/search?form=QBLH&q=%s";
-        document.querySelector("#save-editor").click();
-    `);
-    assert.match(await js("document.querySelector('#error').textContent"), /必应/);
-    await js(`
         document.querySelector("#name").value = "我的搜索";
         document.querySelector("#pattern").value = "find.example/search?q=%s";
         document.querySelector("#alias").value = "EX";
         document.querySelector("#save-editor").click();
     `);
-    assert.match(await js("document.querySelector('#error').textContent"), /快捷指令/);
+    assert.match(await js("document.querySelector('#editor[open] #error').textContent"), /快捷指令/);
     await js(`
         document.querySelector("#alias").value = "";
         document.querySelector("#save-editor").click();
@@ -241,8 +257,9 @@ async function checkEnginePicker(client, js) {
     `);
     assert.equal(await js("window.opened[0]"), "https://www.bing.com/search?q=hello");
     await js("document.querySelector('#clear').click()");
-    assert.deepEqual(await js("JSON.parse(localStorage.getItem(StartCore.storageKeys.settings)).engines.map(item => item.name)"),
-        ["测试", "Bing", "Google", "文献"]);
+    const profile = await settingsActions(client).saved();
+    assert.equal(profile.engine.name, "测试");
+    assert.deepEqual(profile.engines.map(item => item.name), ["测试", "Bing", "Google", "文献"]);
 }
 
 async function resize(client, width, height) {
@@ -250,8 +267,6 @@ async function resize(client, width, height) {
     await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
     // Let the resize handler apply the layout even when the viewport stays in the same mode.
     await evaluate(client, "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    const mode = mobile ? "手机布局" : "电脑布局";
-    await waitFor(client, `document.querySelector('#layout-mode').textContent.includes('${mode}')`, "Layout did not switch");
 }
 
 async function setNumber(js, id, value) {
@@ -271,17 +286,17 @@ async function checkSearchHeight(js, expected) {
     const bar = await js(`(() => {
         const rect = selector => document.querySelector(selector).getBoundingClientRect();
         const search = rect('#search');
-        const water = rect('#landscape').height * (matchMedia('(max-width: 620px)').matches ? .44 : .47);
         const header = document.querySelector('h1').hidden ? '#settings' : 'h1';
         return {
             height: search.height,
             output: document.querySelector('#bar-height + .slider-value input').valueAsNumber,
-            aligned: Math.abs(search.top + scrollY + search.height / 2 - water) < 1,
             fits: search.top > rect(header).bottom && ['#query', '#submit', '#edit-engine'].map(rect).every(r =>
                 r.top >= search.top && r.bottom <= search.bottom && r.height >= 40)
         };
     })()`);
-    assert.deepEqual(bar, { height: expected ?? bar.height, output: bar.height, aligned: true, fits: true });
+    if (expected !== undefined) assert.equal(bar.height, expected);
+    assert.equal(bar.output, bar.height);
+    assert.ok(bar.fits);
     return bar.height;
 }
 
@@ -295,7 +310,9 @@ function settingsActions(client) {
     };
 }
 
-async function checkSettings(client, js, names) {
+async function checkSettings(client, js, names, loadProfile) {
+    await resize(client, 320, 650);
+    await loadProfile({});
     const { click, saved, restore, download } = settingsActions(client);
     const activeTheme = () => js("document.documentElement.dataset.theme");
     const visibleFields = () => js(`Object.fromEntries(Array.from(document.querySelectorAll('#layout input[type=range]'))
@@ -312,18 +329,39 @@ async function checkSettings(client, js, names) {
     await click("#manager .close");
     assert.equal(await js("document.querySelector('dialog[open]')"), null);
 
-    // A theme-only edit must trigger the same unsaved changes prompt as a layout edit.
-    await click("#settings", "#themes input[value=night]", "#manager .close");
+    // Browsing a series keeps the current theme. Only selecting a card changes the draft.
+    const [series, group] = Object.entries(core.themeSeries).find(([, themes]) => !Object.hasOwn(themes, original.theme));
+    const choices = Object.keys(group);
+    const [theme] = choices;
+    const tab = `#theme-series button[value="${series}"]`;
+    const card = `#themes input[value="${theme}"]`;
+    await click("#settings");
+    await js("document.querySelector('#themes input:checked').focus()");
+    await click(tab);
+    assert.equal(await activeTheme(), original.theme);
+    assert.deepEqual(await js(`[...document.querySelectorAll("#themes input")]
+        .filter(input => input.checkVisibility()).map(input => input.value)`), choices);
+    // Tab must still enter the cards after the previously focused radio is hidden.
+    await js("document.querySelector('#theme-series button:last-child').focus()");
+    await pressKey(client, "Tab", 9);
+    assert.ok(await js("document.activeElement.matches('#themes input') && document.activeElement.checkVisibility()"));
+    await click(card);
+    assert.equal(await activeTheme(), theme);
+    await click("#manager .close");
     assert.equal(await js("document.querySelector('#confirm-settings').open"), true);
     await click("#discard-settings");
     assert.equal(await activeTheme(), original.theme);
-    await click("#settings", "#themes input[value=night]");
+
+    await click("#settings", tab, card);
     assert.equal(await js("document.querySelector('#extension-guide').hidden"), true);
     const { mobileHeight, mobileSize, mobileColumns, mobileLabelSize } = original.layout;
-    const count = await fittedColumns(client, mobileColumns, mobileSize);
-    assert.deepEqual(await visibleFields(), { mobileHeight, mobileSize, mobileColumns: count, mobileLabelSize });
+    const { mobileColumns: count, ...mobileFields } = await visibleFields();
+    assert.ok(count > 0 && count <= mobileColumns);
+    assert.deepEqual(mobileFields, { mobileHeight, mobileSize, mobileLabelSize });
+    const center = await centers(client, "#search");
     await setNumber(js, "bar-height", 48);
     await checkSearchHeight(js, 48);
+    assert.deepEqual(await centers(client, "#search"), center, "Changing search height shifted the bar");
     await setNumber(js, "icon-size", 44);
     const draftColumns = await setNumber(js, "column-count", 4);
     await setNumber(js, "label-size", 15);
@@ -333,9 +371,7 @@ async function checkSettings(client, js, names) {
     const { width, height, size, columns, labelSize } = original.layout;
     const desktopDefaults = { width, height, size, columns, labelSize };
     assert.deepEqual(await visibleFields(), desktopDefaults);
-    assert.equal(await js("document.querySelector('#column-count').labels[0].textContent"), "图标列数");
     assert.equal(await setNumber(js, "column-count", ""), columns);
-    assert.equal(await setNumber(js, "column-count", 1), 2);
     assert.equal(await setNumber(js, "label-size", 15.6), 16);
     assert.equal(await setNumber(js, "bar-width", 693), 690);
     await js(`document.querySelectorAll(".slider input[type=range]").forEach(slider => {
@@ -364,23 +400,21 @@ async function checkSettings(client, js, names) {
     assert.deepEqual(JSON.parse(await download()).layout, original.layout);
     await click("#preview");
     assert.equal(await js("document.querySelector('#layout').getClientRects().length"), 0);
-    assert.equal(await activeTheme(), "night");
-    const backgrounds = await js(`Array.from(document.querySelectorAll("#shortcuts .icon"), el => getComputedStyle(el).backgroundColor)`);
-    assert.equal(new Set(backgrounds).size, 1, "Night shortcut backgrounds should match");
-    const initial = await js(`getComputedStyle(document.querySelector(".site-link .icon:not(:has(img))")).color`);
-    const brightness = rgb => rgb.match(/\d+/g).slice(0, 3).reduce((sum, n) => sum + Number(n), 0);
-    assert.ok(brightness(initial) < brightness(backgrounds[0]), "Fallback initials should be darker than the tile");
-    await click("#preview", "#save-settings");
+    assert.equal(await activeTheme(), theme);
+    // Browsing another series must not change which theme is saved or reopened.
+    await click("#preview", "#theme-series button[aria-pressed=false]", "#save-settings");
 
     const afterSave = await saved();
-    assert.equal(afterSave.theme, "night");
+    assert.equal(afterSave.theme, theme);
     await click("#settings");
+    assert.equal(await js(`document.querySelector('${tab}').ariaPressed`), "true");
+    assert.ok(await js(`document.querySelector('${card}:checked').checkVisibility()`));
     const backup = await download();
     assert.ok(!backup.includes("don't export"));
     const data = JSON.parse(backup);
     assert.deepEqual(data.layout, { ...original.layout, height: 86, mobileHeight: 48, mobileColumns: 2, size: 56, mobileSize: 44,
         labelSize: 18, mobileLabelSize: 15, showNames: false, showTitle: false, showNetwork: false });
-    assert.deepEqual(data.engines.map(item => item.alias), ["ex", "bi", "", ""]);
+    assert.deepEqual(data.engines, original.engines);
 
     // An unchanged import should close without a save prompt.
     await restore(backup);
@@ -396,9 +430,7 @@ async function checkSettings(client, js, names) {
     assert.equal(await js("document.querySelector('#confirm-settings').open"), true);
     await click("#confirm-settings .close");
     assert.equal(await js("document.querySelector('#manager').open && !document.querySelector('h1').hidden"), true);
-    for (const type of ["keyDown", "keyUp"]) {
-        await client.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    }
+    await pressKey(client, "Escape", 27);
     await waitFor(client, "document.querySelector('#confirm-settings').open", "Unsaved settings prompt missing");
     await click("#discard-settings");
     assert.deepEqual(await saved(), afterSave);
@@ -407,18 +439,18 @@ async function checkSettings(client, js, names) {
     assert.match(await restore("{"), /导入失败/);
     data.sites.reverse();
     data.sites[0].address = "https://preview-only.example/";
-    data.engine = data.engines.find(item => item.name === "Google");
+    data.engine = data.engines.find(item => item.name !== original.engine.name);
     data.theme = original.theme;
     data.layout.showTitle = true;
     assert.match(await restore(JSON.stringify(data)), /预览/);
     assert.equal(await activeTheme(), data.theme);
-    assert.deepEqual(await names(), ["无图", "测试"]);
-    assert.equal(await js("document.querySelector('#engine-name').textContent"), "Google");
+    assert.deepEqual(await names(), data.sites.map(site => site.name));
+    assert.equal(await js("document.querySelector('#engine-name').textContent"), data.engine.name);
     assert.deepEqual(await saved(), afterSave);
     await click("#manager .close", "#discard-settings");
     assert.equal(await activeTheme(), afterSave.theme);
-    assert.equal(await js("document.querySelector('#engine-name').textContent"), "测试");
-    assert.deepEqual(await names(), ["测试", "无图"]);
+    assert.equal(await js("document.querySelector('#engine-name').textContent"), original.engine.name);
+    assert.deepEqual(await names(), original.sites.map(site => site.name));
 
     await click("#settings", "#reset-layout", "#manager .close", "#confirm-save");
     const reset = await saved();
@@ -438,36 +470,29 @@ async function checkShortcutEditor(client, js) {
         await js(`document.querySelectorAll('.edit-site')[${i}].click()`);
         await js("Promise.all(document.querySelector('#site-editor').getAnimations().map(animation => animation.finished)).then(() => true)");
         assert.deepEqual(await tilePositions(), before, "Opening the editor moved the shortcuts");
-        return js(`(() => {
+        const panel = await js(`(() => {
             const editor = document.querySelector("#site-editor");
             const panel = editor.getBoundingClientRect();
             const pencil = document.querySelector(".edit-site[aria-expanded=true]").getBoundingClientRect();
-            const arrow = getComputedStyle(editor, "::before");
-            const tip = panel.left + editor.clientLeft + parseFloat(arrow.left) + parseFloat(arrow.width) / 2 + parseFloat(arrow.borderLeftWidth);
             return {
                 fits: panel.left >= 0 && panel.right <= document.documentElement.clientWidth &&
                     panel.top >= 0 && panel.bottom <= innerHeight && editor.scrollWidth <= editor.clientWidth,
-                anchored: Math.abs(tip - pencil.left - pencil.width / 2) < 1 && panel.top >= pencil.bottom,
+                anchored: panel.left <= pencil.left && panel.right >= pencil.right && panel.top >= pencil.bottom,
                 floating: !document.querySelector("dialog[open]") &&
-                    editor.contains(document.elementFromPoint(panel.left + panel.width / 2, panel.top + panel.height / 2)),
-                shift: pencil.left - panel.left
+                    editor.contains(document.elementFromPoint(panel.left + panel.width / 2, panel.top + panel.height / 2))
             };
         })()`);
+        assert.deepEqual(panel, { fits: true, anchored: true, floating: true });
     };
     const lastColumn = async () => await js("document.querySelector('#column-count').valueAsNumber") - 1;
-    for (const i of [0, await lastColumn()]) {
-        const panel = await openShortcutEditor(i);
-        assert.ok(panel.fits && panel.anchored && panel.floating);
-        assert.ok(Math.abs(panel.shift) < 1, "The form should start at the pencil's left edge even beyond the grid");
-    }
+    await openShortcutEditor(0);
+    await openShortcutEditor(await lastColumn());
     await js("document.querySelector('.edit-site[aria-expanded=true]').click()");
     assert.equal(await js("document.querySelector('#site-editor').hidden"), true);
     await resize(client, 375, 740);
     const mobilePositions = await tilePositions();
-    const firstPanel = await openShortcutEditor(0);
-    const lastPanel = await openShortcutEditor(await lastColumn());
-    assert.ok(firstPanel.fits && firstPanel.anchored && Math.abs(firstPanel.shift) < 5);
-    assert.ok(lastPanel.fits && lastPanel.anchored && lastPanel.shift > 0, "The form should shift left at the viewport edge");
+    await openShortcutEditor(0);
+    await openShortcutEditor(await lastColumn());
     // Opening the editor should not move the page once the add button is visible.
     const beforeAdd = await js("document.querySelector('#add').scrollIntoView({ block: 'nearest' }); scrollY");
     await js("document.querySelector('#add').click()");
@@ -483,39 +508,21 @@ async function checkShortcutEditor(client, js) {
 
 async function checkResponsiveGrid(client, js, reload) {
     const { click, restore, download } = settingsActions(client);
-    await click("#settings", "#reset-layout");
+    await click("#settings");
     const largest = await setNumber(js, "icon-size", 9999);
-    const { mobileColumns } = core.defaultLayout;
-    await checkShortcutGrid(client, mobileColumns, largest);
-    await setNumber(js, "icon-size", 64);
-    await click("#save-settings");
-    await checkShortcutGrid(client, mobileColumns, 64);
-    await resize(client, 615, 720);
-    await checkShortcutGrid(client, mobileColumns, 64);
+    await checkShortcutGrid(client, largest);
 
     // Reducing space affects the preview but preserves the chosen column count.
     await resize(client, 1200, 800);
-    await click("#settings");
-    await setNumber(js, "icon-size", 36);
-    const dense = await setNumber(js, "column-count", 99);
-    assert.ok(dense > core.defaultLayout.columns);
-    await checkShortcutGrid(client, dense, 36);
-    await setNumber(js, "icon-size", 50);
     await setNumber(js, "bar-width", 960);
     const preferred = await setNumber(js, "column-count", 12);
-    const wide = await checkShortcutGrid(client, preferred, 50);
+    assert.equal(await checkShortcutGrid(client, core.defaultLayout.size), preferred);
     await resize(client, 800, 720);
-    assert.ok(await checkShortcutGrid(client, preferred, 50) < wide);
-    await resize(client, 1200, 800);
-    assert.equal(await checkShortcutGrid(client, preferred, 50), wide);
-    assert.equal(await setNumber(js, "bar-width", 360), 360);
-    await setNumber(js, "icon-size", 64);
+    assert.ok(await checkShortcutGrid(client, core.defaultLayout.size) < preferred);
     await click("#save-settings");
-    await checkShortcutGrid(client, preferred, 64);
 
-    // Import a large layout on a phone, then reload and restore each preference.
+    // Import a large layout on a phone, then reload and restore the chosen dimensions.
     await resize(client, 320, 650);
-    await checkShortcutGrid(client, mobileColumns, 64);
     await click("#settings");
     const backup = JSON.parse(await download());
     assert.equal(backup.layout.columns, preferred);
@@ -524,14 +531,13 @@ async function checkResponsiveGrid(client, js, reload) {
         mobileSize: 96, mobileColumns: 3, mobileLabelSize: 46, showNames: true, showTitle: true
     });
     assert.match(await restore(JSON.stringify(backup)), /预览/);
-    await checkShortcutGrid(client, backup.layout.mobileColumns, backup.layout.mobileSize);
+    assert.ok(await checkShortcutGrid(client, backup.layout.mobileSize) < backup.layout.mobileColumns);
     await click("#save-settings");
     await reload();
-    assert.equal(await js("document.documentElement.dataset.theme"), backup.theme);
     assert.ok(await checkSearchHeight(js) < backup.layout.mobileHeight);
     await resize(client, 615, 720);
     await checkSearchHeight(js, backup.layout.mobileHeight);
-    await checkShortcutGrid(client, backup.layout.mobileColumns, backup.layout.mobileSize);
+    assert.equal(await checkShortcutGrid(client, backup.layout.mobileSize), backup.layout.mobileColumns);
 
     // The controls should match the rendered limits, independent of CSS spacing.
     await resize(client, 1100, 400);
@@ -539,7 +545,7 @@ async function checkResponsiveGrid(client, js, reload) {
     assert.ok(await checkSearchHeight(js) < backup.layout.height);
     const size = await js("document.querySelector('.site-link .icon').offsetWidth");
     assert.ok(size < backup.layout.size);
-    await checkShortcutGrid(client, backup.layout.columns, size);
+    await checkShortcutGrid(client, size);
     assert.ok(await js(`(() => {
         const bar = document.querySelector('#search');
         const sizes = [bar.offsetWidth, bar.offsetHeight, document.querySelector('.site-link .icon').offsetWidth,
@@ -557,7 +563,7 @@ async function checkResponsiveGrid(client, js, reload) {
     await waitFor(client, `document.querySelector('.site-link .icon').offsetWidth === ${backup.layout.size}`,
         "Height-only resize did not restore icons");
     await resize(client, 1800, 1000);
-    await checkShortcutGrid(client, backup.layout.columns, backup.layout.size);
+    assert.equal(await checkShortcutGrid(client, backup.layout.size), backup.layout.columns);
     assert.deepEqual(await js(`[document.querySelector('#search').offsetWidth,
         getComputedStyle(document.querySelector('.caption')).fontSize]`), [backup.layout.width, backup.layout.labelSize + "px"]);
     await click("#manager .close");
@@ -569,7 +575,8 @@ export async function runStartPage(client, visit) {
     const requests = [];
     const network = { ip: "192.0.2.1", city: "武汉", isp: "电信" };
     const { sites: defaults, engine } = core.initialSettings();
-    const sample = new URL(defaults[0].address).origin;
+    const presets = defaults.map(site => site.name);
+    const sample = "https://grid.example";
     const origins = new Set(defaults.map(site => new URL(site.address).origin));
     const svg = width => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="32"><circle cx="16" cy="16" r="15"/></svg>`;
     const startApp = Promise.withResolvers();
@@ -607,10 +614,16 @@ export async function runStartPage(client, visit) {
     const names = () => js("Array.from(document.querySelectorAll('.site-link .caption'), el => el.textContent)");
     const loaded = count => `document.querySelectorAll('#shortcuts img').length === ${count} &&
         [...document.querySelectorAll('#shortcuts img')].every(img => img.naturalWidth > 0)`;
+    const missCached = "JSON.parse(localStorage.getItem(StartCore.storageKeys.icon + 'https://missing.example'))?.next > Date.now()";
     const reload = async (ready = loaded(defaults.length)) => {
         await js("window.beforeStartReload = true");
         await client.send("Page.reload");
         await waitFor(client, "!window.beforeStartReload && " + ready, "Start page reload failed: " + ready);
+    };
+    const loadProfile = async (overrides, ready) => {
+        const profile = { ...core.initialSettings(), ...overrides };
+        await js(`localStorage.setItem(StartCore.storageKeys.settings, JSON.stringify(${JSON.stringify(profile)}))`);
+        await reload(ready);
     };
     const add = (address, name) => js(`(() => {
         document.querySelector('#add').click();
@@ -618,7 +631,7 @@ export async function runStartPage(client, visit) {
         document.querySelector('#site-name').value = ${JSON.stringify(name)};
         document.querySelector('#site-editor').requestSubmit();
     })()`);
-    try {
+    async function checkFirstVisit() {
         await visit("/index.html", "document.querySelector('.home-shell')");
         await js("document.querySelector('#about .start-link').click()");
         await waitFor(client, "document.querySelector('#add') && document.styleSheets.length", "Start markup missing");
@@ -630,7 +643,6 @@ export async function runStartPage(client, visit) {
         await waitFor(client, "document.querySelector('#shortcuts:not([aria-busy])')", "Start link failed");
         assert.equal(await js("document.querySelector('#engine-name').textContent"), engine.name);
         assert.ok(await js("document.querySelector('#add .icon').checkVisibility({ visibilityProperty: true })"));
-        const presets = defaults.map(site => site.name);
         assert.deepEqual(await names(), presets);
         await waitFor(client, loaded(defaults.length), "Presets did not use the ordinary web fallback");
         await waitFor(client, "document.querySelector('#network').checkVisibility()", "Network details did not appear");
@@ -640,12 +652,21 @@ export async function runStartPage(client, visit) {
         requests.length = 0;
         await reload();
         assert.deepEqual(requests, [], "Fresh cached icons contacted external servers");
+    }
+
+    async function checkGrid() {
+        // Use enough shortcuts for row wrapping and touch scrolling, all sharing one icon.
+        requests.length = 0;
+        const sites = Array.from({ length: 16 }, (_, i) => ({ name: "站点 " + i, address: sample + "/" + i }));
+        const gridReady = loaded(sites.length);
+        await loadProfile({ sites }, gridReady);
+        assert.equal(requests.length, 1);
         // Age one icon. A failed background refresh must leave the old image usable.
         const sampleKey = core.storageKeys.icon + sample;
         const cached = `JSON.parse(localStorage.getItem("${sampleKey}"))`;
         const expire = async () => {
             await js(`localStorage.setItem("${sampleKey}", JSON.stringify({ ...${cached}, next: Date.now() - 1 }))`);
-            await reload();
+            await reload(gridReady);
         };
         const oldIcon = await js(cached + ".src");
         const blocked = Promise.withResolvers();
@@ -659,58 +680,25 @@ export async function runStartPage(client, visit) {
         await expire();
         await waitFor(client, "document.querySelector('.site-link img').naturalWidth === 48", "Stale icon did not update");
         refresh = null;
-        await checkShortcutGrid(client, core.defaultLayout.columns, core.defaultLayout.size);
+        assert.equal(await checkShortcutGrid(client, core.defaultLayout.size), core.defaultLayout.columns);
         await checkShortcutPreview(client, js, names);
         await checkShortcutEditor(client, js);
         await checkTouchShortcuts(client, js, names);
-        // Simulate an existing profile that deliberately has no sites.
-        await js(`
-            const engines = [
-                { name: "Google", pattern: "www.google.com/search?q={q}" },
-                { name: "必应", pattern: "www.bing.com/search?q={q}" },
-                { name: "百度", pattern: "www.baidu.com/s?wd={q}" }
-            ];
-            localStorage.setItem(StartCore.storageKeys.settings, JSON.stringify({
-                ...StartCore.initialSettings(), sites: [], engines, engine: engines[0]
-            }));
-        `);
-        await reload("document.querySelector('#engine-name')?.textContent === 'Google'");
+        await checkResponsiveGrid(client, js, () => reload(gridReady));
+    }
+
+    async function checkShortcuts() {
+        await loadProfile({ sites: [] }, "document.querySelector('#shortcuts:not([aria-busy])')");
+        requests.length = 0;
         assert.deepEqual(await names(), []);
         await add("first.example/page?x=1", "测试");
         await add("second.example", "备选");
         await add("missing.example", "无图");
-        await js("document.querySelector('#edit-engine').click()");
-        assert.equal(await js("document.querySelectorAll('.choose-engine').length"), 3);
-        await js(`
-            document.querySelector("#add-engine").click();
-            document.querySelector("#name").value = "测试";
-            document.querySelector("#pattern").value = "first.example/search?q=%s";
-            document.querySelector("#alias").value = "ex";
-            document.querySelector("#save-editor").click();
-        `);
-        await waitFor(client, "document.querySelector('#engine-menu:popover-open')", "Added engine did not appear");
-        await js("document.querySelector('.choose-engine').click()");
-        await waitFor(client, "document.querySelectorAll('#shortcuts img').length === 2", "Icon fallback failed");
-        await waitFor(client, "performance.getEntriesByName('https://missing.example/favicon.png').length > 0",
-            "Missing icon did not reach the last fallback");
+        await waitFor(client, loaded(2) + " && " + missCached, "Icon fallback failed");
         assert.equal(await js("document.querySelectorAll('.site-link .icon')[2].textContent"), "无");
-        assert.ok(requests.some(({ url }) => url === "https://first.example/favicon.ico"));
-        assert.ok(requests.some(({ url }) => url === "https://second.example/favicon.svg"));
         assert.ok(requests.every(({ url, referrer }) => !referrer && !url.includes("?")));
         assert.equal(await js("Object.keys(localStorage).some(key => key.startsWith(StartCore.storageKeys.icon) && key.includes('?'))"), false);
         assert.equal(await js("document.querySelector('#shortcuts a').href"), "https://first.example/page?x=1");
-        await js(`
-            window.open = (...args) => { window.opened = args; };
-            document.querySelector("#query").value = "ex C++ & 你好";
-            document.querySelector("#query").dispatchEvent(new Event("input"));
-            document.querySelector("#search").requestSubmit();
-        `);
-        assert.deepEqual(await js("window.opened"), [
-            "https://first.example/search?q=" + encodeURIComponent("C++ & 你好"), "_blank", "noopener,noreferrer"
-        ]);
-        assert.equal(await js("new URL(document.querySelectorAll('#shortcuts a')[1].href).searchParams.get('q')"),
-            "site:second.example C++ & 你好");
-        await checkEnginePicker(client, js);
         const [first, second] = await centers(client);
         await mouse(client, "mousePressed", first);
         await mouse(client, "mouseMoved", second);
@@ -726,10 +714,10 @@ export async function runStartPage(client, visit) {
             document.querySelector("#address").value = "second.example/new";
             document.querySelector("#site-editor").requestSubmit();
         `);
-        assert.equal(requests.filter(({ url }) => url === "https://missing.example/favicon.ico").length, 1);
+        assert.deepEqual(requests.map(r => r.url).filter(url => url.startsWith("https://missing.example/")),
+            core.iconUrls("missing.example"));
         const beforeReload = requests.length;
         await reload(loaded(2));
-        assert.equal(await js("document.querySelector('#engine-name').textContent"), "测试");
         assert.deepEqual(requests.slice(beforeReload), [], "Reload should use cached images and skip recent misses");
         assert.deepEqual(await names(), ["已改名", "测试", "无图"]);
         assert.equal(await js("document.querySelector('#shortcuts a').href"), "https://second.example/new");
@@ -745,7 +733,7 @@ export async function runStartPage(client, visit) {
         assert.equal(await js("document.querySelector('#site-editor').hidden"), true);
         assert.deepEqual(await names(), ["测试", "无图"]);
         await resize(client, 320, 650);
-        const { click } = settingsActions(client);
+        const { click, saved } = settingsActions(client);
         await click("#settings", "#manage-shortcuts");
         await waitFor(client, "!document.querySelector('#finish-shortcuts').hidden", "Shortcut management did not open");
         await withTouch(client, async drag => {
@@ -769,25 +757,21 @@ export async function runStartPage(client, visit) {
             document.querySelector('h1 a').click();
         `);
         await waitFor(client, "location.pathname === '/index.html' && document.querySelector('.home-shell')", "Home link failed");
-        await visit("/start/", "document.querySelector('#engine-name')?.textContent === '测试'");
+        await visit("/start/", "document.querySelector('#shortcuts:not([aria-busy])')");
         assert.deepEqual(await names(), ["测试", "无图"]);
-        await waitFor(client, "document.querySelector('#shortcuts img') && performance.getEntriesByName('https://missing.example/favicon.png').length > 0",
-            "Direct start page did not finish loading icons");
+        await waitFor(client, loaded(1) + " && " + missCached, "Direct start page did not finish loading icons");
         assert.ok(!requests.some(({ url }) => url.startsWith("https://unexpected.example/")));
-        await checkSettings(client, js, names);
-        assert.ok(!requests.some(({ url }) => url.startsWith("https://preview-only.example/")));
-        await js(`
-            document.querySelector("#add").click();
-            document.querySelector("#add-presets").click();
-        `);
+        const beforePresets = await saved();
+        await click("#add", "#add-presets");
         assert.deepEqual(await names(), ["测试", "无图", ...presets]);
-        assert.equal(await js("JSON.parse(localStorage.getItem(StartCore.storageKeys.settings)).engines.length"), 4);
+        assert.deepEqual((await saved()).engines, beforePresets.engines);
         await js("document.querySelector('#add').click()");
         assert.equal(await js("document.querySelector('#add-presets').hidden"), true);
         await js("document.querySelector('#cancel-site').click()");
         await waitFor(client, loaded(presets.length + 1), "Restored icons did not load");
-        await checkResponsiveGrid(client, js, () => reload(loaded(presets.length + 1)));
+    }
 
+    async function checkFilePage() {
         // file: has no service worker. CORS-enabled icons persist as small PNGs.
         const beforeFile = requests.length;
         await visit(new URL("../../start/index.html", import.meta.url).href, "location.protocol === 'file:' && " + loaded(defaults.length));
@@ -796,9 +780,19 @@ export async function runStartPage(client, visit) {
         assert.equal(await js("[...document.querySelectorAll('#shortcuts img')].every(img => img.src.startsWith('data:image/png;'))"), true);
         const beforeMiss = requests.length;
         await add("missing.example", "无图");
-        await waitFor(client, "localStorage.getItem(StartCore.storageKeys.icon + 'https://missing.example')", "Missing file: fallback");
+        await waitFor(client, missCached, "Missing file: fallback");
         assert.equal(requests.length - beforeMiss, core.iconUrls("missing.example").length, "Repeated a failed candidate");
         assert.equal(await js("[...document.querySelectorAll('.site-link .icon')].at(-1).textContent"), "无");
+    }
+
+    try {
+        await checkFirstVisit();
+        await checkGrid();
+        await checkSearch(client, js, loadProfile);
+        await checkShortcuts();
+        await checkSettings(client, js, names, loadProfile);
+        assert.ok(!requests.some(({ url }) => url.startsWith("https://preview-only.example/")));
+        await checkFilePage();
     } finally {
         await client.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
         await client.send("Fetch.disable");

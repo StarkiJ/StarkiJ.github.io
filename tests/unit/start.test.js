@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { initialSettings, missingPresets, readSettings, site, engine, destination, resolveQuery, iconUrls,
-    defaultLayout, gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
+    themeSeries, defaultLayout, gridMetrics, maxIconSize, exportBackup, importBackup, replaceEngine } =
     require("../../start/core.js");
 
 test("new tab targets keep URL parameters and treat pasted filenames literally", async () => {
@@ -125,7 +125,7 @@ test("site and engine edits validate addresses and shortcuts", () => {
 
 test("backups and local storage preserve the theme and both layouts regardless of grid capacity", () => {
     const profile = initialSettings();
-    profile.theme = "night";
+    profile.theme = Object.keys(themeSeries.海岸)[0];
     profile.sites.reverse();
     profile.engine = profile.engines[1];
     Object.assign(profile.layout, {

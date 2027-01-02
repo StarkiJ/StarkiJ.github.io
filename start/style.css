@@ -3,7 +3,7 @@
     --panel-shadow: color-mix(in srgb, var(--shadow) 16%, transparent);
     --raised-shadow: color-mix(in srgb, var(--shadow) 20%, transparent);
     --height: clamp(500px, 100svh, 1100px);
-    --water: calc(var(--height) * .47);
+    --water-ratio: .47;
     --bar-height: 60px;
     --icon-size: 50px;
     font: 16px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -39,7 +39,7 @@ svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width:
 #finish-shortcuts { position: fixed; z-index: 2; }
 #finish-shortcuts:not([hidden]) + #settings { visibility: hidden; }
 #settings:hover { background: color-mix(in srgb, var(--surface) 50%, transparent); }
-main { width: 92%; margin-inline: auto; padding: calc(var(--water) - var(--bar-height) / 2) 0 16px; }
+main { width: 92%; margin-inline: auto; padding: calc(var(--height) * var(--water-ratio) - var(--bar-height) / 2) 0 16px; }
 #network:not([hidden]) {
     display: flex;
     margin-top: auto;
@@ -329,20 +329,49 @@ label { display: block; font-size: 14px; font-weight: 500; margin-top: 14px; }
 #manager section { margin-top: 13px; border-top: 1px solid var(--line); padding-top: 9px; }
 #manager .actions { position: sticky; bottom: 0; margin-top: 12px; padding: 12px 0 18px; background: var(--surface); border-top: 1px solid var(--line); }
 #preview { margin-right: auto; }
-#manager.previewing { margin: 10px auto auto; padding-block: 0; }
+#manager.previewing {
+    width: fit-content;
+    margin: 5px auto auto;
+    padding: 0 6px 0 16px;
+    border-radius: 16px;
+    box-shadow: 0 3px 16px var(--panel-shadow);
+}
 #manager.previewing::backdrop { background: transparent; }
 #manager.previewing > :not(.actions) { display: none; }
-#manager.previewing .actions { border: 0; padding: 8px 0; margin: 0; }
+#manager.previewing .actions { border: 0; padding: 4px 0; margin: 0; }
+#manager.previewing button { min-height: 38px; }
 body:has(#manager[open]) #settings { visibility: hidden; }
+#theme-series {
+    display: flex;
+    margin-top: 9px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--mist);
+}
+#theme-series button {
+    flex: 1;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--muted);
+}
+#theme-series button:hover { color: var(--accent); }
+#theme-series button[aria-pressed=true] {
+    background: var(--surface);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: 0 1px 4px var(--panel-shadow);
+}
 #themes {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(28%, 1fr));
     gap: 10px;
     margin: 12px 2px 4px;
 }
-#themes label {
+#themes label:not([hidden]) {
     display: grid;
     position: relative;
+    max-width: 160px;
     margin: 0;
     border-radius: 10px;
     box-shadow: 0 0 0 1px var(--line);
@@ -422,7 +451,7 @@ body:has(#manager[open]) #settings { visibility: hidden; }
 }
 
 @media (max-width: 620px) {
-    :root { --water: calc(var(--height) * .44); }
+    main, #landscape { --water-ratio: .44; }
     #layout .desktop { display: none; }
     main { --bar-width: 100%; }
     h1 { font-size: 50px; top: calc(var(--height) * .25); }
