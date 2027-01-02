@@ -61,9 +61,20 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
         }
     }
 
-    function persist() {
+    function persist(changes) {
+        const key = core.storageKeys.settings;
+        let profile = settings;
+        // Keep unrelated edits made in other tabs. Imports replace the entire profile.
+        if (changes) {
+            try {
+                const latest = core.readSettings(localStorage.getItem(key));
+                profile = { ...latest, ...changes, layout: { ...latest.layout, ...changes.layout } };
+            } catch {
+                // A valid save can replace an unreadable profile.
+            }
+        }
         try {
-            localStorage.setItem(core.storageKeys.settings, JSON.stringify(settings));
+            localStorage.setItem(key, JSON.stringify(profile));
             byId("notice").textContent = "";
         } catch {
             byId("notice").textContent = "浏览器无法保存设置，本次更改仅在当前页面有效。";
@@ -220,11 +231,18 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
         finishSettings(true);
     };
 
+    function changesSince(original, edited) {
+        return Object.fromEntries(Object.entries(edited).filter(([key, value]) =>
+            value !== original[key] && JSON.stringify(value) !== JSON.stringify(original[key])));
+    }
+
     function finishSettings(save) {
         if (save) {
+            const changes = importing ? null : changesSince(settings, draft);
+            if (changes?.layout) changes.layout = changesSince(settings.layout, draft.layout);
             const networkChanged = draft.layout.showNetwork !== settings.layout.showNetwork;
             Object.assign(settings, draft);
-            persist();
+            persist(changes);
             if (networkChanged) updateNetwork();
         }
         draft = null;
@@ -238,7 +256,7 @@ function setupStartSettings(renderSites, positionSiteEditor, manageShortcuts, up
     }
 
     function requestClose() {
-        if (JSON.stringify(draft) === JSON.stringify(settings)) return finishSettings(false);
+        if (!Object.keys(changesSince(settings, draft)).length) return finishSettings(false);
         if (!manager.open) manager.showModal();
         confirmation.showModal();
     }

@@ -98,10 +98,10 @@
         if (to < 0 || to >= list.length) return;
         const [item] = list.splice(from, 1);
         list.splice(to, 0, item);
-        persist();
+        const site = list === settings.sites;
+        persist(site ? { sites: list } : { engines: list });
 
         // Move just this node so the other rows can finish sliding in place.
-        const site = list === settings.sites;
         if (site) closeSiteEditor();
         const rows = (site ? shortcuts : engineList).children;
         const row = rows[from];
@@ -161,7 +161,7 @@
     }
 
     function saveSites() {
-        persist();
+        persist({ sites: settings.sites });
         renderSites();
     }
 
@@ -269,8 +269,12 @@
         add.focus({ preventScroll: true });
     };
 
-    function saveEngines() {
-        persist();
+    function saveEngine(previous, next) {
+        const preferred = settings.engine;
+        core.replaceEngine(settings, previous, next);
+        const changes = { engines: settings.engines };
+        if (settings.engine !== preferred) changes.engine = settings.engine;
+        persist(changes);
         refreshLinks();
     }
 
@@ -311,15 +315,15 @@
             remove.setAttribute("aria-label", remove.title);
             select.onclick = () => {
                 settings.engine = item;
-                saveEngines();
+                persist({ engine: item });
+                refreshLinks();
                 engineMenu.hidePopover();
                 if (matchMedia("(pointer: fine)").matches) query.focus();
             };
             modify.onclick = () => editEngine(item);
             remove.onclick = () => {
                 if (!confirm("删除搜索引擎「" + label + "」？")) return;
-                core.replaceEngine(settings, item, null);
-                saveEngines();
+                saveEngine(item, null);
                 listEngines();
                 focusEngine();
             };
@@ -363,13 +367,12 @@
         event.preventDefault();
         try {
             const item = core.engine({ name: name.value, pattern: pattern.value, alias: alias.value });
-            core.replaceEngine(settings, editingEngine, item);
+            saveEngine(editingEngine, item);
         } catch (err) {
             error.textContent = err.message;
             return;
         }
         editor.close();
-        saveEngines();
     };
 
     editor.querySelectorAll(".close").forEach(button => {
